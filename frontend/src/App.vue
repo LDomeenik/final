@@ -1,11 +1,12 @@
-<script setup></script>
+<!--
+  앱의 최상위 화면입니다.
+  지금은 레이아웃 확인용이고, 라우터를 만들면 <RouterView />로 바꿉니다.
+-->
 
 <template>
-  <h1>You did it!</h1>
-  <p>
-    Visit <a href="https://vuejs.org/" target="_blank" rel="noopener">vuejs.org</a> to read the
-    documentation
-  </p>
+  <DefaultLayout />
 </template>
 
-<style scoped></style>
+<script setup>
+import DefaultLayout from '@/layouts/DefaultLayout.vue'
+</script>
