@@ -1,8 +1,85 @@
+/*
+ * 페이지 주소와 화면을 연결하고, 로그인이 필요한 화면을 막는 파일입니다.
+ * 새 화면을 추가하려면 routes 배열에 주소와 화면 파일을 추가합니다.
+ */
+
 import { createRouter, createWebHistory } from 'vue-router'
+
+import { getToken } from '@/api/token'
+import BlankLayout from '@/layouts/BlankLayout.vue'
+import DefaultLayout from '@/layouts/DefaultLayout.vue'
+
+const routes = [
+  // 상단 메뉴 없는 화면 (로그인 없이 접근 가능)
+  {
+    path: '/',
+    component: BlankLayout,
+    children: [
+      { path: '', name: 'start', component: () => import('@/views/start/StartView.vue') },
+      { path: 'login', name: 'login', component: () => import('@/views/auth/LoginView.vue') },
+      { path: 'signup', name: 'signup', component: () => import('@/views/auth/SignupView.vue') },
+    ],
+  },
+
+  // 상단 메뉴 있는 화면 (기본은 로그인 필요)
+  {
+    path: '/',
+    component: DefaultLayout,
+    meta: { requiresAuth: true },
+    children: [
+      { path: 'home', name: 'home', component: () => import('@/views/home/HomeView.vue') },
+      { path: 'fridge', name: 'fridge', component: () => import('@/views/fridge/FridgeView.vue') },
+      {
+        path: 'recipes',
+        name: 'recipes',
+        component: () => import('@/views/recipe/RecipeListView.vue'),
+      },
+      {
+        path: 'recipes/:id',
+        name: 'recipe-detail',
+        component: () => import('@/views/recipe/RecipeDetailView.vue'),
+        meta: { requiresAuth: false }, // 비회원도 열람 가능 (REC-03)
+      },
+      {
+        path: 'community',
+        name: 'community',
+        component: () => import('@/views/community/CommunityView.vue'),
+      },
+      { path: 'report', name: 'report', component: () => import('@/views/report/ReportView.vue') },
+      {
+        path: 'notifications',
+        name: 'notifications',
+        component: () => import('@/views/notification/NotificationView.vue'),
+      },
+      { path: 'mypage', name: 'mypage', component: () => import('@/views/mypage/MyPageView.vue') },
+    ],
+  },
+
+  // 없는 주소
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    component: () => import('@/views/common/NotFoundView.vue'),
+  },
+]
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
-  routes: [],
+  routes,
+  scrollBehavior: () => ({ top: 0 }), // 페이지 이동 시 맨 위로
+})
+
+// 로그인이 필요한 화면인데 토큰이 없으면 로그인 화면으로 (가려던 주소는 redirect에 저장)
+router.beforeEach((to) => {
+  // 자식 화면의 설정이 부모보다 우선 (예: 레시피 상세는 비회원 허용)
+  const requiresAuth = to.matched.reduce(
+    (result, record) => record.meta.requiresAuth ?? result,
+    false,
+  )
+
+  if (requiresAuth && !getToken()) {
+    return { name: 'login', query: { redirect: to.fullPath } }
+  }
 })
 
 export default router
