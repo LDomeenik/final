@@ -559,7 +559,7 @@ Foreign Key:
 그레인(1행 정의): 1 row = 사용자 1명의 재료 구매 1건 (소분하면 나뉜 1건)
 
 Indexes:
-	- idx_inventory_user_status_expiry (user_id, status, expected_expiry_date): 임박 재료 조회용
+	- idx_inv_user_status_expiry (user_id, status, expected_expiry_date): 임박 재료 조회용
 
 설계 목적:
 	- 재료별 남은 양, 보관 상태, 예상 소비기한을 관리

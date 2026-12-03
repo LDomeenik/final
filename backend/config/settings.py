@@ -42,6 +42,8 @@ INSTALLED_APPS = [
     "corsheaders",
     "accounts",
     "ingredients",
+    "captures",
+    "inventory",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
