@@ -1,11 +1,15 @@
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+from django.db import IntegrityError, transaction
 from django.db.models.functions import Collate
+from rest_framework import serializers, status
+from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from .models import Region, User
+from .serializers import SignupSerializer
 
 
 # 시·군·구 목록 (회원가입 지역 선택용)
@@ -65,7 +69,7 @@ def check_email(request):
     try:
         validate_email(email)
     except ValidationError:
-        return Response({"available": False, "message": "이메일 형식을 확인해 주세요"})
+        return Response({"available": False, "message": "이메일 형식을 확인해 주세요."})
 
     # 2. 중복 확인 (대소문자만 다른 이메일도 같은 것으로 봄)
     if User.objects.filter(email__iexact=email).exists():
@@ -96,3 +100,54 @@ def check_nickname(request):
         return Response({"available": False, "message": "이미 사용 중인 닉네임이에요."})
 
     return Response({"available": True, "message": "사용할 수 있는 닉네임이에요."})
+
+
+# 회원가입 (가입 즉시 로그인 상태가 되도록 토큰까지 발급)
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def signup(request):
+    # 1. 입력 검사 (불합격이면 여기서 바로 400 응답)
+    serializer = SignupSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+
+    # 2. 사용자 저장 + 토큰 발급 (둘 중 하나라도 실패하면 둘 다 취소)
+    try:
+        with transaction.atomic():
+            user = User.objects.create_user(
+                email=data["email"],
+                password=data["password"],
+                nickname=data["nickname"],
+                region=data.get("region_code"),
+                household_size=data.get("household_size"),
+                preferred_cuisines=data.get("preferred_cuisines", []),
+            )
+            token = Token.objects.create(user=user)
+    except IntegrityError:
+        # 검사 통과 후 저장 사이에 같은 이메일·닉네임이 먼저 가입된 경우
+        raise serializers.ValidationError("이미 사용 중인 이메일 또는 닉네임이에요.")
+
+    # 3. 명세의 응답 모양으로 옮겨 담음
+    region = None
+    if user.region is not None:
+        region = {
+            "region_code": user.region.region_code,
+            "sido_name": user.region.sido_name,
+            "sigungu_name": user.region.sigungu_name,
+        }
+
+    user_data = {
+        "id": user.id,
+        "email": user.email,
+        "nickname": user.nickname,
+        "profile_image_url": None,
+        "region": region,
+    }
+
+    return Response(
+        {
+            "user": user_data,
+            "token": token.key,
+        },
+        status=status.HTTP_201_CREATED,
+    )
