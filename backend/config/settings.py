@@ -155,5 +155,5 @@ REST_FRAMEWORK = {
         "rest_framework.renderers.BrowsableAPIRenderer",
     ],
     # 에러 응답을 {"error": {...}} 형식으로 통일
-    "EXCEPTITIOM_HANDLER": "common.exceptions.custom_exception_handler",
+    "EXCEPTION_HANDLER": "common.exceptions.custom_exception_handler",
 }
