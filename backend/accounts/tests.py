@@ -1,1 +1,160 @@
-# Create your tests here.
+from django.urls import reverse
+from rest_framework import status
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APITestCase
+
+from .models import Region, User
+
+
+# 시·군·구 목록
+class RegionListTests(APITestCase):
+    def setUp(self):
+        Region.objects.create(region_code="30200", sido_name="대전광역시", sigungu_name="유성구")
+        Region.objects.create(region_code="30110", sido_name="대전광역시", sigungu_name="동구")
+        Region.objects.create(
+            region_code="51110",
+            sido_name="강원특별자치도",
+            sigungu_name="춘천시",
+        )
+        Region.objects.create(
+            region_code="99999",
+            sido_name="대전광역시",
+            sigungu_name="폐지구",
+            is_active=False,
+        )
+
+    def test_시도별로_묶어서_가나다순으로_반환(self):
+        response = self.client.get(reverse("region_list"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        results = response.data["results"]
+        self.assertEqual(results[0]["sido_name"], "강원특별자치도")
+        self.assertEqual(results[1]["sido_name"], "대전광역시")
+
+        daejeon_names = []
+        for sigungu in results[1]["sigungu"]:
+            daejeon_names.append(sigungu["sigungu_name"])
+        self.assertEqual(daejeon_names, ["동구", "유성구"])
+
+    def test_사용하지_않는_지역은_빠짐(self):
+        response = self.client.get(reverse("region_list"))
+
+        self.assertNotIn("폐지구", response.content.decode())
+
+
+# 이메일·닉네임 중복 확인
+class CheckDuplicateTests(APITestCase):
+    def setUp(self):
+        User.objects.create_user(email="taken@example.com", password="x", nickname="dang")
+
+    def test_이메일_형식_오류(self):
+        response = self.client.get(reverse("check_email"), {"email": "abc"})
+
+        self.assertFalse(response.data["available"])
+
+    def test_이메일_대소문자만_달라도_사용_중(self):
+        response = self.client.get(reverse("check_email"), {"email": " TAKEN@example.com "})
+
+        self.assertFalse(response.data["available"])
+        self.assertEqual(response.data["message"], "이미 사용 중인 이메일이에요.")
+
+    def test_새_이메일은_사용_가능(self):
+        response = self.client.get(reverse("check_email"), {"email": "new@example.com"})
+
+        self.assertTrue(response.data["available"])
+
+    def test_닉네임_길이_오류(self):
+        response = self.client.get(reverse("check_nickname"), {"nickname": "a"})
+        self.assertFalse(response.data["available"])
+
+        response = self.client.get(reverse("check_nickname"), {"nickname": "a" * 21})
+        self.assertFalse(response.data["available"])
+
+    def test_닉네임_대소문자만_달라도_사용_중(self):
+        response = self.client.get(reverse("check_nickname"), {"nickname": "DANG"})
+
+        self.assertFalse(response.data["available"])
+
+    def test_새_닉네임은_사용_가능(self):
+        response = self.client.get(reverse("check_nickname"), {"nickname": "냉장고"})
+
+        self.assertTrue(response.data["available"])
+
+
+# 회원가입
+class SignupTests(APITestCase):
+    def setUp(self):
+        Region.objects.create(region_code="30200", sido_name="대전광역시", sigungu_name="유성구")
+        Region.objects.create(
+            region_code="99999",
+            sido_name="대전광역시",
+            sigungu_name="폐지구",
+            is_active=False,
+        )
+        self.url = reverse("signup")
+        self.data = {
+            "email": "jongyun@example.com",
+            "password": "fridge1234!",
+            "password_confirm": "fridge1234!",
+            "nickname": "냉장고지킴이",
+            "region_code": "30200",
+            "household_size": 1,
+            "preferred_cuisines": ["국&찌개", "반찬"],
+        }
+
+    def test_가입_성공(self):
+        response = self.client.post(self.url, self.data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        user = User.objects.get(email="jongyun@example.com")
+        self.assertTrue(user.check_password("fridge1234!"))
+        self.assertEqual(user.preferred_cuisines, ["국&찌개", "반찬"])
+
+        # 응답 모양과 토큰
+        self.assertEqual(response.data["user"]["region"]["sigungu_name"], "유성구")
+        self.assertIsNone(response.data["user"]["profile_image_url"])
+        self.assertEqual(response.data["token"], Token.objects.get(user=user).key)
+        self.assertNotIn("password", response.data["user"])
+
+    def test_지역_없이_가입(self):
+        del self.data["region_code"]
+
+        response = self.client.post(self.url, self.data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(response.data["user"]["region"])
+
+    def test_이메일_대소문자만_달라도_중복(self):
+        User.objects.create_user(email="jongyun@example.com", password="x", nickname="other")
+        self.data["email"] = "JONGYUN@example.com"
+
+        response = self.client.post(self.url, self.data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("이미 사용 중인 이메일이에요.", response.content.decode())
+
+    def test_비밀번호_불일치(self):
+        self.data["password_confirm"] = "different1234!"
+
+        response = self.client.post(self.url, self.data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("비밀번호가 일치하지 않아요.", response.content.decode())
+
+    def test_약한_비밀번호(self):
+        self.data["password"] = "12345678"
+        self.data["password_confirm"] = "12345678"
+
+        response = self.client.post(self.url, self.data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.filter(email="jongyun@example.com").exists())
+
+    def test_사용하지_않는_지역(self):
+        self.data["region_code"] = "99999"
+
+        response = self.client.post(self.url, self.data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("지역을 다시 선택해 주세요.", response.content.decode())
