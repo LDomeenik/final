@@ -8,6 +8,25 @@ from datetime import timedelta
 from ingredients.models import Ingredient
 
 
+# 보관 위치별 기준 일수
+def get_storage_days(ingredient, storage):
+    """
+    보관 위치에 맞는 기준 일수를 돌려줍니다.
+
+    - ingredient: 표준 재료 (Ingredient)
+    - storage: 보관 위치 (fridge / freezer / room)
+    - 반환: 일수 (int), 그 위치에 보관할 수 없으면 None
+    """
+
+    days_by_storage = {
+        Ingredient.Storage.FRIDGE: ingredient.fridge_days,
+        Ingredient.Storage.FREEZER: ingredient.freezer_days,
+        Ingredient.Storage.ROOM: ingredient.room_days,
+    }
+
+    return days_by_storage[storage]
+
+
 # 예상 소비기한 계산
 def calculate_expiry_date(ingredient, storage, purchase_date):
     """
@@ -20,14 +39,7 @@ def calculate_expiry_date(ingredient, storage, purchase_date):
     """
 
     # 보관 위치별 기준 일수
-    days_by_storage = {
-        Ingredient.Storage.FRIDGE: ingredient.fridge_days,
-        Ingredient.Storage.FREEZER: ingredient.freezer_days,
-        Ingredient.Storage.ROOM: ingredient.room_days,
-    }
-
-    # storage에 맞는 일수 꺼내기
-    days = days_by_storage[storage]
+    days = get_storage_days(ingredient, storage)
 
     # 일수가 None이면 처리
     if days is None:
