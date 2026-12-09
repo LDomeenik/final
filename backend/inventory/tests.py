@@ -3,12 +3,14 @@
 """
 
 from datetime import date
+from decimal import Decimal
 
 from django.test import TestCase
 
 from ingredients.models import Ingredient, IngredientGroup
 
 from .services import calculate_expiry_date
+from .units import convert_to_default_unit
 
 
 # 예상 소비기한 계산
@@ -42,3 +44,65 @@ class CalculateExpiryDateTests(TestCase):
     def test_보관할_수_없는_위치면_ValueError(self):
         with self.assertRaises(ValueError):
             calculate_expiry_date(self.egg, Ingredient.Storage.FREEZER, date(2026, 12, 8))
+
+
+# 기본 단위로 변환
+class ConvertToDefaultUnitTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        # 테스트용 재료: 대파(g), 우유(ml), 계란(개)
+        cls.green_onion = cls.make_ingredient("대파", Ingredient.QuantityMode.AMOUNT, "g")
+        cls.milk = cls.make_ingredient("우유", Ingredient.QuantityMode.AMOUNT, "ml")
+        cls.egg = cls.make_ingredient("계란", Ingredient.QuantityMode.COUNT, "개")
+
+    @staticmethod
+    def make_ingredient(name, quantity_mode, default_unit):
+        # 단위 테스트에 필요 없는 값은 고정 값으로 채움
+        group = IngredientGroup.objects.create(group_name=name, category="테스트")
+        return Ingredient.objects.create(
+            group=group,
+            ingredient_name=name,
+            default_storage=Ingredient.Storage.FRIDGE,
+            fridge_days=7,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=quantity_mode,
+            default_unit=default_unit,
+        )
+
+    def test_kg을_g으로_바꿈(self):
+        result = convert_to_default_unit(self.green_onion, Decimal("1.5"), "KG")
+
+        self.assertEqual(result, Decimal("1500"))
+
+    def test_특수기호_리터를_ml로_바꿈(self):
+        result = convert_to_default_unit(self.milk, 1, "ℓ")
+
+        self.assertEqual(result, 1000)
+
+    def test_구는_개와_같음(self):
+        result = convert_to_default_unit(self.egg, 15, "구")
+
+        self.assertEqual(result, 15)
+
+    def test_개입은_개와_같음(self):
+        result = convert_to_default_unit(self.egg, 8, "개입")
+
+        self.assertEqual(result, 8)
+
+    def test_단위가_없으면_그대로(self):
+        result = convert_to_default_unit(self.egg, 5, None)
+
+        self.assertEqual(result, 5)
+
+    def test_공백만_있으면_그대로(self):
+        result = convert_to_default_unit(self.egg, 5, "  ")
+
+        self.assertEqual(result, 5)
+
+    def test_종류가_다르면_ValueError(self):
+        with self.assertRaises(ValueError):
+            convert_to_default_unit(self.milk, 200, "g")
+
+    def test_모르는_단위면_ValueError(self):
+        with self.assertRaises(ValueError):
+            convert_to_default_unit(self.green_onion, 1, "단")
