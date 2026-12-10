@@ -63,6 +63,40 @@ DEFAULT_ERRORS = {
 }
 
 
+# 중첩된 입력값 오류를 "items.1.quantity" 같은 한 단계 키로 펼침
+def flatten_errors(data, prefix=""):
+    """
+    serializer 오류를 API 명세 형식으로 펼칩니다.
+
+    - data: serializer.errors (dict / list / 오류 메시지 목록이 섞인 구조)
+    - prefix: 앞에 붙일 위치 (재귀 호출용)
+    - 반환: {"items.1.quantity": ["..."], "nickname": ["..."]}
+
+    예) {"items": {1: {"quantity": ["..."]}}} → {"items.1.quantity": ["..."]}
+        {"items": ["..."]}                    → {"items": ["..."]}  (목록 자체의 오류)
+    """
+    flat = {}
+
+    # 딕셔너리: 키를 위치에 이어 붙이며 안으로 들어감 (리스트 항목 번호는 정수 키로 옴)
+    if isinstance(data, dict):
+        for key, value in data.items():
+            path = f"{prefix}.{key}" if prefix else str(key)
+            flat.update(flatten_errors(value, path))
+        return flat
+
+    # 리스트: 메시지 목록이면 그 위치의 오류, 항목별 오류 목록이면 번호를 붙여 들어감
+    if isinstance(data, list):
+        if all(not isinstance(item, (dict, list)) for item in data):
+            return {prefix or "non_field_errors": [str(item) for item in data]}
+        for index, item in enumerate(data):
+            if item:  # 오류 없는 항목({})은 건너뜀
+                flat.update(flatten_errors(item, f"{prefix}.{index}"))
+        return flat
+
+    # 메시지 하나
+    return {prefix or "non_field_errors": [str(data)]}
+
+
 # 공통 에러 응답 처리기
 def custom_exception_handler(exc, context):
     """
@@ -89,10 +123,10 @@ def custom_exception_handler(exc, context):
     error = {"code": code}
 
     if isinstance(exc, ValidationError):
-        # 필드별 오류를 fields에 담음 (필드가 없는 오류는 non_field_errors로)
-        data = response.data
+        # 필드별 오류를 "items.1.quantity"처럼 펼쳐 fields에 담음
+        # (필드가 없는 오류는 non_field_errors로)
         error["message"] = message
-        error["fields"] = data if isinstance(data, dict) else {"non_field_errors": data}
+        error["fields"] = flatten_errors(response.data)
     else:
         # raise ConflictError("이미 처리된 재료예요.")처럼 직접 넘긴 문구가 있으면 그 문구를 사용
         detail = response.data.get("detail") if isinstance(response.data, dict) else None

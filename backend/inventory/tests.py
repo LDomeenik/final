@@ -1,1 +1,303 @@
-# Create your tests here.
+"""
+재고 기능 테스트입니다.
+"""
+
+from datetime import date
+from decimal import Decimal
+
+import time_machine
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
+from rest_framework.test import APIClient
+
+from ingredients.models import Ingredient, IngredientGroup
+
+from .models import InventoryEvent, InventoryItem
+from .services import (
+    calculate_days_left,
+    calculate_expiry_date,
+    create_inventory_items,
+    get_available_storages,
+)
+from .units import convert_to_default_unit
+
+
+# 예상 소비기한 계산
+class CalculateExpiryDateTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        # 테스트용 데이터: 계란 (냉장 21일, 냉동·실온 불가)
+        group = IngredientGroup.objects.create(group_name="계란", category="유제품·계란")
+        cls.egg = Ingredient.objects.create(
+            group=group,
+            ingredient_name="계란",
+            default_storage=Ingredient.Storage.FRIDGE,
+            fridge_days=21,
+            freezer_days=None,
+            room_days=None,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=Ingredient.QuantityMode.COUNT,
+            default_unit="개",
+        )
+
+    def test_구매일에_보관_위치별_일수를_더함(self):
+        result = calculate_expiry_date(self.egg, Ingredient.Storage.FRIDGE, date(2026, 12, 8))
+
+        self.assertEqual(result, date(2026, 12, 29))
+
+    def test_달과_해가_넘어가도_계산됨(self):
+        result = calculate_expiry_date(self.egg, Ingredient.Storage.FRIDGE, date(2026, 12, 25))
+
+        self.assertEqual(result, date(2027, 1, 15))
+
+    def test_보관할_수_없는_위치면_ValueError(self):
+        with self.assertRaises(ValueError):
+            calculate_expiry_date(self.egg, Ingredient.Storage.FREEZER, date(2026, 12, 8))
+
+    def test_일수가_있는_위치만_보관_가능(self):
+        self.assertEqual(get_available_storages(self.egg), ["fridge"])
+
+
+# 기본 단위로 변환
+class ConvertToDefaultUnitTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        # 테스트용 재료: 대파(g), 우유(ml), 계란(개)
+        cls.green_onion = cls.make_ingredient("대파", Ingredient.QuantityMode.AMOUNT, "g")
+        cls.milk = cls.make_ingredient("우유", Ingredient.QuantityMode.AMOUNT, "ml")
+        cls.egg = cls.make_ingredient("계란", Ingredient.QuantityMode.COUNT, "개")
+
+    @staticmethod
+    def make_ingredient(name, quantity_mode, default_unit):
+        # 단위 테스트에 필요 없는 값은 고정 값으로 채움
+        group = IngredientGroup.objects.create(group_name=name, category="테스트")
+        return Ingredient.objects.create(
+            group=group,
+            ingredient_name=name,
+            default_storage=Ingredient.Storage.FRIDGE,
+            fridge_days=7,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=quantity_mode,
+            default_unit=default_unit,
+        )
+
+    def test_kg을_g으로_바꿈(self):
+        result = convert_to_default_unit(self.green_onion, Decimal("1.5"), "KG")
+
+        self.assertEqual(result, Decimal("1500"))
+
+    def test_특수기호_리터를_ml로_바꿈(self):
+        result = convert_to_default_unit(self.milk, 1, "ℓ")
+
+        self.assertEqual(result, 1000)
+
+    def test_구는_개와_같음(self):
+        result = convert_to_default_unit(self.egg, 15, "구")
+
+        self.assertEqual(result, 15)
+
+    def test_개입은_개와_같음(self):
+        result = convert_to_default_unit(self.egg, 8, "개입")
+
+        self.assertEqual(result, 8)
+
+    def test_단위가_없으면_그대로(self):
+        result = convert_to_default_unit(self.egg, 5, None)
+
+        self.assertEqual(result, 5)
+
+    def test_공백만_있으면_그대로(self):
+        result = convert_to_default_unit(self.egg, 5, "  ")
+
+        self.assertEqual(result, 5)
+
+    def test_종류가_다르면_ValueError(self):
+        with self.assertRaises(ValueError):
+            convert_to_default_unit(self.milk, 200, "g")
+
+    def test_모르는_단위면_ValueError(self):
+        with self.assertRaises(ValueError):
+            convert_to_default_unit(self.green_onion, 1, "단")
+
+    def test_기본_단위가_없는_재료면_ValueError(self):
+        salt = self.make_ingredient("소금", Ingredient.QuantityMode.PRESENCE, None)
+
+        with self.assertRaises(ValueError):
+            convert_to_default_unit(salt, 1, "g")
+
+
+# 남은 일수 계산
+class CalculateDaysLeftTests(SimpleTestCase):
+    def test_기한_전이면_양수(self):
+        self.assertEqual(calculate_days_left(date(2026, 12, 13), today=date(2026, 12, 10)), 3)
+
+    def test_기한_당일이면_0(self):
+        self.assertEqual(calculate_days_left(date(2026, 12, 10), today=date(2026, 12, 10)), 0)
+
+    def test_기한이_지나면_음수(self):
+        self.assertEqual(calculate_days_left(date(2026, 12, 9), today=date(2026, 12, 10)), -1)
+
+
+# 재고 등록 서비스
+class CreateInventoryItemsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        # 테스트용 데이터: 사용자 1명, 계란 (냉장 21일, 냉동·실온 불가)
+        cls.user = get_user_model().objects.create_user(
+            email="tester@example.com",
+            password="pass1234!",
+            nickname="테스터",
+        )
+        group = IngredientGroup.objects.create(group_name="계란", category="유제품·계란")
+        cls.egg = Ingredient.objects.create(
+            group=group,
+            ingredient_name="계란",
+            default_storage=Ingredient.Storage.FRIDGE,
+            fridge_days=21,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=Ingredient.QuantityMode.COUNT,
+            default_unit="개",
+        )
+
+    def make_data(self, storage, purchase_date=date(2026, 12, 10)):
+        # serializer가 정리한 뒤의 모양 (계란 10개, 5,000원)
+        return {
+            "ingredient": self.egg,
+            "quantity": Decimal("10"),
+            "unit": "개",
+            "purchase_date": purchase_date,
+            "storage": storage,
+            "price": 5000,
+        }
+
+    # 오늘을 12/10(한국 시간)로 고정
+    @time_machine.travel("2026-12-10 12:00 +0900")
+    def test_재고와_created_이벤트를_함께_만듦(self):
+        # 구매일 12/5 (등록일 12/10과 다르게 해서 days_left가 오늘 기준인지 확인)
+        created = create_inventory_items(self.user, [self.make_data("fridge", date(2026, 12, 5))])
+
+        # 재고: 최초 수량 = 남은 수량, 소비기한 = 12/5 + 21일
+        self.assertEqual(len(created), 1)
+        item = created[0]
+        self.assertEqual(item.user, self.user)
+        self.assertEqual(item.initial_quantity, Decimal("10"))
+        self.assertEqual(item.remaining_quantity, Decimal("10"))
+        self.assertEqual(item.purchase_price, 5000)
+        self.assertEqual(item.expected_expiry_date, date(2026, 12, 26))
+        self.assertEqual(item.status, InventoryItem.Status.ACTIVE)
+
+        # 이벤트: 정확히 1건 (아니면 get()에서 오류)
+        event = item.events.get()
+        self.assertEqual(event.event_type, InventoryEvent.EventType.CREATED)
+        self.assertEqual(event.quantity_delta, Decimal("10"))
+        self.assertEqual(event.storage_after, Ingredient.Storage.FRIDGE)
+        self.assertEqual(event.expiry_after, date(2026, 12, 26))
+        self.assertEqual(event.days_left, 16)  # 12/26 - 12/10
+        self.assertEqual(event.effective_date, date(2026, 12, 10))
+
+    def test_한_건이라도_실패하면_전부_저장하지_않음(self):
+        # 두 번째 건은 계란 냉동 (serializer를 거치지 않고 직접 넣어 서비스의 안전장치를 확인)
+        items = [self.make_data("fridge"), self.make_data("freezer")]
+
+        with self.assertRaises(ValueError):
+            create_inventory_items(self.user, items)
+
+        self.assertEqual(InventoryItem.objects.count(), 0)
+        self.assertEqual(InventoryEvent.objects.count(), 0)
+
+
+# 재료 직접 추가 API (POST /api/v1/inventory-items/)
+class InventoryItemCreateAPITests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        # 테스트용 데이터: 사용자, 계란(개수·냉장만), 대파(g·채소)
+        cls.user = get_user_model().objects.create_user(
+            email="api@example.com",
+            password="pass1234!",
+            nickname="API테스터",
+        )
+        egg_group = IngredientGroup.objects.create(group_name="계란", category="유제품·계란")
+        cls.egg = Ingredient.objects.create(
+            group=egg_group,
+            ingredient_name="계란",
+            default_storage=Ingredient.Storage.FRIDGE,
+            fridge_days=21,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=Ingredient.QuantityMode.COUNT,
+            default_unit="개",
+        )
+        onion_group = IngredientGroup.objects.create(group_name="대파", category="채소·과일")
+        cls.green_onion = Ingredient.objects.create(
+            group=onion_group,
+            ingredient_name="대파",
+            default_storage=Ingredient.Storage.FRIDGE,
+            fridge_days=7,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=Ingredient.QuantityMode.AMOUNT,
+            default_unit="g",
+        )
+        cls.url = reverse("inventory_item_list")
+
+    def setUp(self):
+        # 로그인한 상태로 요청 (인증 방식이 JWT로 바뀌어도 이 테스트는 그대로)
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    @time_machine.travel("2026-12-10 12:00 +0900")
+    def test_정상이면_201과_냉장고_형식으로_응답(self):
+        body = {"items": [{"ingredient_id": self.green_onion.pk, "quantity": "0.5", "unit": "kg"}]}
+
+        response = self.client.post(self.url, body, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        item = response.json()["created_items"][0]
+        self.assertEqual(item["zone"], "vegetable")
+        self.assertEqual(item["quantity"]["remaining"], 500)
+        self.assertEqual(item["quantity"]["text"], "많음")
+        self.assertEqual(
+            item["expiry"],
+            {
+                "expected_date": "2026-12-17",
+                "days_left": 7,
+                "status": "ok",
+                "source": "auto",
+            },
+        )
+        self.assertEqual(InventoryItem.objects.filter(user=self.user).count(), 1)
+
+    def test_검증_오류면_400과_항목_위치로_응답하고_아무것도_저장하지_않음(self):
+        body = {
+            "items": [
+                {"ingredient_id": self.green_onion.pk, "quantity": 100},
+                {
+                    "ingredient_id": self.egg.pk,
+                    "quantity": 10,
+                    "purchase_date": "2099-01-01",
+                    "storage": "freezer",
+                },
+            ]
+        }
+
+        response = self.client.post(self.url, body, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        error = response.json()["error"]
+        self.assertEqual(error["code"], "validation_error")
+        self.assertEqual(set(error["fields"]), {"items.1.purchase_date", "items.1.storage"})
+        self.assertEqual(InventoryItem.objects.count(), 0)  # 0번 항목도 저장되지 않음
+
+    def test_빈_목록이면_400(self):
+        response = self.client.post(self.url, {"items": []}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("items", response.json()["error"]["fields"])
+
+    def test_로그인하지_않으면_401(self):
+        self.client.force_authenticate(user=None)
+        body = {"items": [{"ingredient_id": self.egg.pk, "quantity": 10}]}
+
+        response = self.client.post(self.url, body, format="json")
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["error"]["code"], "not_authenticated")
