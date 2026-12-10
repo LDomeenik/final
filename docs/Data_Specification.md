@@ -15,7 +15,8 @@
 - 알림 데이터: 서비스 내 알림
 - 리포트 View: 오늘의 변화, 주간 리포트, 월간 가계부, 재료별 활용률
 
-데이터베이스는 PostgreSQL(+ pgvector)을 사용하며, 사용자 테이블은 Django 커스텀 User 모델을 사용합니다.
+데이터베이스는 PostgreSQL(+ pgvector, pg_trgm)을 사용하며, 사용자 테이블은 Django 커스텀 User 모델을 사용합니다.
+pgvector는 pgvector-python(pgvector.django)으로, pg_trgm은 django.contrib.postgres로 ORM에서 사용합니다.
 확장 기능에서 사용할 테이블은 문서 마지막의 부록에 정리합니다.
 ```
 
@@ -37,21 +38,29 @@
 - **레시피 분량은 텍스트로 보존하고, 차감량은 사용자가 선택**
   - 레시피 재료는 재료명·재료 그룹 매칭까지만 구조화하고 분량은 원문 텍스트로 저장
   - 완료 체크 시 재료별로 "다 씀 / 절반 / 조금 / 안 씀"을 선택하여 차감
-- **인식 결과와 외부 데이터는 원본을 보존**
+- **인식 결과와 외부 데이터는 원본을 보존 (개인정보는 받지 않음)**
   - LLM 인식 원본과 사용자 수정 결과, 공공 레시피 API 원본 응답, RAG 추천의 LLM 응답 원본을 함께 저장
+  - LLM 응답은 Pydantic 스키마로 검증한 뒤 저장하며, 캡처 인식 스키마에는 이름·주소·연락처 필드를 두지 않음
+  - 캡처 원본 이미지는 확정 후 7일이 지나면 삭제 (인식 결과는 유지)
 - **금액은 원(KRW) 단위 정수로 저장하고 스냅샷으로 기록**
   - 재고에는 품목별 실 결제 금액(purchase_price)을 저장
   - 소비·폐기·나눔 이벤트에는 발생 시점의 금액(구매 가격 × 변화 비율)을 저장하여, 이후 수량이 수정되어도 리포트 값이 바뀌지 않도록 함
-  - 주문 단위 할인과 배송비는 품목에 배분하지 않고 캡처(주문) 단위로 별도 저장
+  - 주문 단위 할인과 배송비는 품목에 배분하지 않고 캡처(주문) 단위로 별도 저장하며, 식비에는 식재료 금액 비율만큼만 반영
 - **이력은 삭제하지 않고 이벤트로 기록**
   - 재고 변경, 추천 노출, 점수 변화를 모두 이벤트로 남기고, 잘못된 처리는 반대 방향의 취소 이벤트로 바로잡음
+  - 취소 이벤트는 원래 이벤트의 반영일(effective_date)과 주(week_start)로 기록하여, 리포트와 점수에서 처리가 없었던 것과 같게 함
+  - 잘못 등록한 재고는 등록 취소(status = cancelled)로 남기고 리포트·점수·추천에서 제외
   - 게시글·댓글은 소프트 삭제, 회원 탈퇴는 비활성화 방식
+- **재고 변경은 잠금과 제약으로 보호**
+  - 재고를 바꾸는 처리는 트랜잭션 안에서 select_for_update로 재고 행을 잠근 뒤 상태·수량을 다시 확인 (여러 건이면 item_id 순으로 잠금)
+  - 마지막 안전장치로 남은 수량에 CHECK 제약 (0 이상)
 - **점수는 이벤트 합계로 계산하고 주간 점수에 캐시**
   - 점수 변화는 score_event에 사유와 함께 기록하고, 홈 화면용 현재 점수는 weekly_score에 함께 갱신
 - **게시글은 공통 테이블 + 게시판별 상세 테이블**
   - 댓글·이미지·반응은 공통 게시글(post)에 연결하고, 피드와 나눔 전용 정보는 각 상세 테이블에 저장
 - **날짜 기준은 한국 시간**
   - 시각은 TIMESTAMPTZ로 저장하고, 일·주 단위 집계와 주간 점수는 Asia/Seoul 기준으로 계산 (한 주 = 월요일 00:00 ~ 일요일 23:59)
+  - 오늘의 냉장고 카드의 "하루"만 예외적으로 05시 기준 (야식 시간대가 자정을 넘기 때문)
 - **리포트 계산은 View로 정의**
   - 식비·폐기 금액·활용률 계산식을 View로 고정하여 화면, API, 분석에서 같은 기준을 사용
 
@@ -94,10 +103,13 @@ Unique: email, nickname
 적재 규칙:
 	- AbstractUser의 username 필드는 사용하지 않음
 	- 비밀번호는 Django 해시로 저장 (확장 시 소셜 가입자는 사용할 수 없는 비밀번호로 설정)
-	- 로그인 토큰은 DRF 기본 토큰 테이블(authtoken_token)에 저장 (MVP는 만료 없음)
+	- 로그인은 JWT(simplejwt)로 처리하며 토큰은 DB에 저장하지 않음
+	  (로그아웃·refresh 회전으로 무효화된 refresh 토큰은 simplejwt의 token_blacklist 테이블에 기록)
 	- 탈퇴 시 행을 삭제하지 않고 is_active = FALSE, withdrawn_at 기록,
 	  닉네임은 "탈퇴한 사용자#{id}"로 변경, 이메일은 NULL, 프로필 이미지·소개는 빈 문자열로 비움
-	- 비공개(is_public = FALSE)이면 피드 게시글과 점수는 팔로워에게만 노출 (나눔 게시글은 항상 공개)
+	- 비공개(is_public = FALSE)이면 피드 게시글·점수·뱃지는 승인된 팔로워(follow.status = accepted)와 본인에게만 노출 (나눔 게시글은 항상 공개)
+	- 비공개 계정에 대한 팔로우는 요청(requested) 후 승인해야 accepted가 됨
+	- 공개 → 비공개로 바꾸면 기존 팔로워는 유지, 비공개 → 공개로 바꾸면 대기 중인 요청을 모두 자동 승인
 	- preferred_cuisines 값은 공공 레시피의 요리 종류(recipe.dish_type)와 같은 값을 사용 (밥 / 국&찌개 / 반찬 / 일품 / 후식)
 	- 점수·뱃지는 이 테이블에 저장하지 않고 weekly_score, user_badge에서 조회
 ```
@@ -108,12 +120,12 @@ Unique: email, nickname
 | **email** | VARCHAR(254) | Y | UQ | 로그인 이메일 | 탈퇴 시 NULL |
 | **password** | VARCHAR(128) | N | | 비밀번호 해시 | Django 기본 |
 | **nickname** | VARCHAR(20) | N | UQ | 닉네임 | |
-| **profile_image_path** | VARCHAR(300) | N | | 프로필 이미지 경로 | 외부 스토리지, 없으면 빈 문자열 (기본값 '') |
+| **profile_image_path** | VARCHAR(300) | N | | 프로필 이미지 경로 | default_storage 기준 경로, 없으면 빈 문자열 (기본값 '') |
 | **bio** | VARCHAR(100) | N | | 한 줄 소개 | 없으면 빈 문자열 (기본값 '') |
 | **household_size** | SMALLINT | Y | | 가구 인원 | 추천 인분 참고 |
 | **preferred_cuisines** | JSONB | N | | 선호 요리 종류 | 예: ["국&찌개", "반찬"], 기본값 [] |
 | **region_code** | VARCHAR(5) | Y | FK | 활동 지역 (시·군·구) | |
-| **is_public** | BOOLEAN | N | | 프로필 공개 여부 | 기본값 TRUE |
+| **is_public** | BOOLEAN | N | | 프로필 공개 여부 | 기본값 TRUE, FALSE면 팔로우 승인 필요 |
 | **is_active** | BOOLEAN | N | | 활성 여부 | 탈퇴 시 FALSE |
 | **is_staff** | BOOLEAN | N | | 관리자 화면 접근 | Django 기본 |
 | **is_superuser** | BOOLEAN | N | | 최고 관리자 | Django 기본 |
@@ -155,7 +167,8 @@ Primary Key: region_code
 식약처 소비기한 참고값은 오픈 API로 제공되지 않고 가공식품 위주이므로,
 자주 구매하는 재료 100~150개를 직접 구축합니다.
 가공식품은 식약처 참고값 안내서를, 신선식품은 일반 보관 기준을 참고하며,
-LLM으로 초안을 만든 뒤 사람이 검수하여 Django Admin으로 관리합니다.
+LLM으로 초안을 만든 뒤 사람이 스프레드시트에서 검수하고,
+django-import-export로 Django Admin에 가져와 관리합니다.
 ```
 
 ### 기준 데이터 테이블 목록
@@ -176,6 +189,9 @@ LLM으로 초안을 만든 뒤 사람이 검수하여 Django Admin으로 관리�
 Primary Key: group_id
 
 Unique: group_name
+
+Indexes:
+	- idx_group_name_trgm (group_name, GIN trigram): 재료 칩 검색용
 
 설계 목적:
 	- 레시피 재료가 참조하는 매칭 단위
@@ -211,15 +227,19 @@ Foreign Key: group_id → ingredient_group.group_id
 
 Unique: ingredient_name
 
+Indexes:
+	- idx_ingredient_name_trgm (ingredient_name, GIN trigram): 자동완성·유사도 검색용
+
 설계 목적:
 	- 재고에 등록되는 실제 재료 단위이자 소비기한 기준값의 단위
-	- 보관 위치별 소비기한 일수와 개봉 후 일수를 함께 관리하여 보관 상태 변경 시 재계산에 활용
+	- 보관 위치별 소비기한 일수, 개봉 후 일수, 해동 후 일수를 함께 관리하여 보관 상태 변경 시 재계산에 활용
 	- 수량 관리 방식(count / amount / presence)을 재료별로 지정
 
 적재 규칙:
 	- 소비기한 기준값 또는 기본 보관 위치가 다르면 별도 재료로 분리
 	- 기준값 출처를 expiry_basis로 구분 (mfds_ref: 식약처 참고값 / general: 일반 보관 기준 / adjusted: 사용 이력으로 보정)
 	- 해당 보관 방식이 적합하지 않은 경우 일수를 NULL로 둠 (예: 계란 냉동) → 그 보관 위치로는 옮길 수 없음
+	- thawed_days: 냉동에서 꺼낸 뒤(해동) 냉장·실온 소비기한 일수, NULL이면 1일로 계산
 	- presence 재료(양념류)는 default_unit을 NULL로 두고 완료 체크 차감 대상에서 제외
 ```
 
@@ -233,6 +253,7 @@ Unique: ingredient_name
 | **freezer_days** | SMALLINT | Y | | 냉동 보관 시 소비기한 일수 | |
 | **room_days** | SMALLINT | Y | | 실온 보관 시 소비기한 일수 | |
 | **opened_days** | SMALLINT | Y | | 개봉 후 소비기한 일수 | 개봉 개념이 없으면 NULL |
+| **thawed_days** | SMALLINT | Y | | 해동 후 소비기한 일수 | NULL이면 1일 |
 | **expiry_basis** | VARCHAR(10) | N | | 기준값 출처 | mfds_ref / general / adjusted |
 | **quantity_mode** | VARCHAR(10) | N | | 수량 관리 방식 | count / amount / presence |
 | **default_unit** | VARCHAR(5) | Y | | 표준 단위 | 개 / g / ml, presence는 NULL |
@@ -250,6 +271,9 @@ Foreign Key: ingredient_id → ingredient.ingredient_id
 
 Unique: alias_text
 
+Indexes:
+	- idx_alias_text_trgm (alias_text, GIN trigram): 정확 일치가 없을 때 유사 상품명 검색용
+
 설계 목적:
 	- 캡처에서 인식된 상품명을 표준 재료로 매핑하는 사전
 	- 사용자가 확인 화면에서 확정한 매핑을 누적하여 정규화 정확도를 점진적으로 개선
@@ -257,6 +281,7 @@ Unique: alias_text
 
 적재 규칙:
 	- alias_text는 공백 정리 및 소문자 처리 후 저장
+	- 정규화 순서: alias_text 정확 일치 → pg_trgm 유사도(임계값 이상 상위 1개) → LLM 제안
 	- source로 매핑 출처를 구분 (seed: 초기 구축 / llm: LLM 제안 / user: 사용자 확정)
 	- 동일 상품명이 다시 확정되면 confirmed_count를 증가
 ```
@@ -283,7 +308,8 @@ Unique: alias_text
 적재 시 LLM으로 재료를 한 줄씩 분리하고 재료 그룹에 매칭한 뒤 Admin에서 검수합니다.
 분량은 숫자로 변환하지 않고 원문 텍스트로 보존합니다.
 
-RAG 검색을 위해 메뉴명과 재료 문자열을 임베딩하여 pgvector 컬럼에 저장합니다.
+한 문장 요청 추천의 의미 검색을 위해 메뉴명·요리 종류·조리 방법·재료명을 임베딩하여 pgvector 컬럼에 저장합니다.
+자동 추천은 재료 그룹 겹침 점수로 후보를 찾으므로 임베딩을 사용하지 않습니다.
 ```
 
 ### 외부 데이터 수집 기준 (COOKRCP01)
@@ -330,7 +356,8 @@ Foreign Key: author_id → users.id (NULL 허용)
 Unique: (source, source_recipe_id) — source = public인 행에만 적용 (부분 유니크 인덱스)
 
 Indexes:
-	- idx_recipe_embedding (embedding): pgvector 유사도 검색용 (HNSW 등)
+	- idx_recipe_embedding (embedding): pgvector 유사도 검색용 (HnswIndex, 코사인 거리)
+	- idx_recipe_name_trgm (recipe_name, GIN trigram): 레시피 검색용
 
 설계 목적:
 	- 추천 후보와 사용자 공유 레시피를 같은 구조로 저장하여 상세 화면, 완료 체크, 피드 연결을 공통으로 처리
@@ -344,7 +371,8 @@ Indexes:
 	- is_recommendable: RAG 추천 후보 포함 여부 (공공 레시피 기본 TRUE, 사용자 레시피는 MVP에서 FALSE)
 	- is_active: 사용 여부 (재료 매칭이 부실한 공공 레시피, 삭제된 게시글의 사용자 레시피는 FALSE)
 	- 레시피가 비활성화되어도 이미 완료한 기록(recipe_completion)은 그대로 유지
-	- embedding_text = 메뉴명 + 요리 종류 + 재료명 목록, 이 텍스트의 SHA-256 해시를 embedding_text_hash에 저장
+	- embedding_text = 메뉴명 + 요리 종류 + 조리 방법 + 재료명 목록, 이 텍스트의 SHA-256 해시를 embedding_text_hash에 저장
+	- 맛·식감·특징 문구(LLM 생성)를 embedding_text에 더할지는 요청 문장 평가 결과로 결정
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -382,8 +410,11 @@ Foreign Key:
 
 그레인(1행 정의): 1 row = 1 레시피의 재료 1개
 
+Indexes:
+	- idx_recipe_ingredient_group (group_id, recipe_id): 재료 그룹 겹침 점수 계산용
+
 설계 목적:
-	- 레시피 재료를 재료 그룹과 연결하여 보유 재료 표시("5개 중 4개 보유"), RAG 검색 키워드, 완료 체크 대상 재료 판별, 비회원 레시피 매칭에 사용
+	- 레시피 재료를 재료 그룹과 연결하여 보유 재료 표시("5개 중 4개 보유"), 자동 추천 후보 검색(재료 그룹 겹침 점수), 완료 체크 대상 재료 판별, 비회원 레시피 매칭에 사용
 	- 분량은 화면 표시용 원문 텍스트로만 보존 (차감량은 완료 체크 시 사용자가 선택)
 
 적재 규칙:
@@ -418,6 +449,9 @@ Foreign Key:
 인식 결과는 LLM이 추출한 원본 값과, 사용자가 확인 화면에서 수정한 확정 값을
 같은 행에 함께 저장합니다.
 두 값의 차이를 비교하여 인식 정확도와 정규화 정확도를 측정합니다.
+
+캡처 이미지는 외부 AI API로 전송되며, 확정 후 7일이 지나면 원본을 삭제합니다.
+인식 스키마에는 이름·주소·연락처 필드를 두지 않아 개인정보를 받지 않습니다.
 ```
 
 ### 입력 데이터 테이블 목록
@@ -438,34 +472,49 @@ Primary Key: capture_id
 
 Foreign Key: user_id → users.id
 
+Indexes:
+	- idx_capture_user_hash (user_id, image_hash): 같은 이미지 재업로드 확인용
+	- idx_capture_user_order (user_id, platform, purchase_date, order_total_amount): 같은 주문 중복 확인용
+
 설계 목적:
 	- 캡처 이미지 원본 경로와 인식 처리 상태를 관리
 	- LLM 응답 원본과 모델 정보를 보존하여 프롬프트·모델 변경 시 비교에 활용
+	- 같은 캡처·같은 주문의 중복 등록을 경고
 
 적재 규칙:
-	- 이미지 파일은 외부 스토리지에 저장하고 경로만 저장
+	- 이미지 파일은 default_storage에 저장하고 경로만 저장 (개발·시연은 media 폴더)
+	- 업로드 시 이미지의 SHA-256을 image_hash에 저장, 같은 사용자의 확정된 캡처와 해시가 같으면 LLM 호출 전에 중복 경고
 	- 인식은 업로드 요청 안에서 동기로 처리 (서버 시간 제한 20초)
+	- LLM 응답은 Pydantic 스키마로 검증한 뒤 llm_response에 저장 (스키마에 없는 필드는 버림)
 	- status 흐름: uploaded → recognized → confirmed (실패 시 failed)
 	- 인식 실패 시 error_message를 저장하고 재처리 가능하도록 이미지는 보존
 	- 확인 화면의 수정 내용은 저장 시 한 번에 반영 (확정 전 중간 저장 없음)
 	- 주문 단위 금액(총 결제 금액, 할인, 배송비)은 품목에 배분하지 않고 이 테이블에만 저장
-	- 총 결제 금액은 품목 금액 합계와 비교하여 인식 누락 검증에 활용
+	- 확정 시 식재료 비율 = 제외하지 않은 품목 금액 합계 ÷ 전체 품목 금액 합계로
+	  food_discount_amount, food_delivery_fee를 계산해 저장 (원 단위 반올림, 품목 금액 합계가 0이면 0)
+	- 총 결제 금액은 품목 금액 합계(제외 품목 포함) - 할인 + 배송비와 비교하여 인식 누락 검증에 활용
+	- 확정 시 구매처·구매일·총 결제 금액이 같은 확정 캡처가 있으면 중복 주문 경고 (저장은 가능)
+	- 확정 후 7일이 지나면 매일 배치에서 원본 이미지를 삭제하고 image_path = NULL, image_deleted_at 기록
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
 | :--- | --- | --- | --- | --- | --- |
 | **capture_id** | BIGSERIAL | N | PK | 캡처 식별자 | |
 | **user_id** | BIGINT | N | FK | 사용자 | |
-| **image_path** | VARCHAR(300) | N | | 이미지 저장 경로 | |
+| **image_path** | VARCHAR(300) | Y | | 이미지 저장 경로 | 삭제 후 NULL |
+| **image_hash** | CHAR(64) | N | | 이미지 SHA-256 | 중복 업로드 확인용 |
+| **image_deleted_at** | TIMESTAMPTZ | Y | | 원본 삭제 시각 | |
 | **platform** | VARCHAR(20) | Y | | 인식된 구매처 | coupang, kurly 등 |
-| **purchase_date** | DATE | Y | | 인식된 구매일 | 인식 실패 시 업로드일로 대체 가능 |
+| **purchase_date** | DATE | Y | | 인식된 구매일 | 주문일 기준, 인식 실패 시 업로드일로 대체 가능 |
 | **order_total_amount** | INT | Y | | 총 결제 금액 (원) | 품목 합계 검증용 |
 | **order_discount_amount** | INT | Y | | 주문 단위 할인 금액 (원) | 쿠폰, 즉시할인 등 |
-| **delivery_fee** | INT | Y | | 배송비 (원) | 식비 집계 별도 항목 |
+| **delivery_fee** | INT | Y | | 배송비 (원) | |
+| **food_discount_amount** | INT | Y | | 식비에 반영할 할인 (원) | 확정 시 식재료 비율로 계산 |
+| **food_delivery_fee** | INT | Y | | 식비에 반영할 배송비 (원) | 확정 시 식재료 비율로 계산 |
 | **status** | VARCHAR(10) | N | | 처리 상태 | uploaded / recognized / confirmed / failed |
 | **llm_model** | VARCHAR(50) | Y | | 사용한 모델명 | |
 | **prompt_version** | VARCHAR(20) | Y | | 프롬프트 버전 | |
-| **llm_response** | JSONB | Y | | LLM 응답 원본 | |
+| **llm_response** | JSONB | Y | | LLM 응답 원본 (스키마 검증 후) | |
 | **error_message** | TEXT | Y | | 실패 사유 | |
 | **created_at** | TIMESTAMPTZ | N | | 업로드 시각 | |
 | **confirmed_at** | TIMESTAMPTZ | Y | | 사용자 확정 시각 | |
@@ -489,10 +538,15 @@ Foreign Key:
 	- 상품명 인식 정확도, 재료 정규화 정확도, 수량·가격 인식 정확도를 행 단위로 측정
 
 적재 규칙:
+	- 품목 금액은 실제로 낸 할인가 기준
+	- 수량: LLM은 묶음 수(pack_count)·단위 용량(unit_amount)·단위(unit)를 숫자로 나눠 반환하고,
+	  서버가 곱셈·단위 변환으로 predicted_quantity를 계산 (분해값은 llm_response에 보존)
+	- 내용량이 두 가지로 표기되면(예: 8개입·224g) 둘 다 받아 재료의 quantity_mode에 맞는 값을 서버가 선택
 	- predicted_* 컬럼은 인식 직후 저장하고 이후 수정하지 않음
 	- confirmed_* 컬럼은 사용자가 확인 화면에서 저장할 때 채움
 	- 사용자가 식재료가 아니라고 제외한 상품은 is_excluded = TRUE로 남김 (삭제하지 않음)
 	- 확정된 품목은 inventory_item으로 생성되며, 확정 상품명은 product_alias에 누적
+	- 생성된 재고를 등록 취소해도 capture_item은 그대로 둠 (인식 평가 데이터)
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -502,7 +556,7 @@ Foreign Key:
 | **raw_product_name** | VARCHAR(200) | N | | 인식된 상품명 원문 | |
 | **raw_quantity_text** | VARCHAR(50) | Y | | 인식된 수량 원문 | 예: 2L x 6, 30구 |
 | **predicted_ingredient_id** | BIGINT | Y | FK | 예측 표준 재료 | 정규화 실패 시 NULL |
-| **predicted_quantity** | NUMERIC(10,2) | Y | | 예측 수량 | 표준 단위 기준 |
+| **predicted_quantity** | NUMERIC(10,2) | Y | | 예측 수량 | 표준 단위 기준, 서버 계산 |
 | **predicted_unit** | VARCHAR(5) | Y | | 예측 단위 | |
 | **predicted_price** | INT | Y | | 예측 품목 결제 금액 (원) | 품목 행 금액 |
 | **confirmed_ingredient_id** | BIGINT | Y | FK | 확정 표준 재료 | |
@@ -556,6 +610,9 @@ Foreign Key:
 	- capture_item_id → capture_item.capture_item_id (NULL 허용)
 	- parent_item_id → inventory_item.item_id (NULL 허용)
 
+Constraints:
+	- CHECK (remaining_quantity IS NULL OR remaining_quantity >= 0)
+
 그레인(1행 정의): 1 row = 사용자 1명의 재료 구매 1건 (소분하면 나뉜 1건)
 
 Indexes:
@@ -567,12 +624,15 @@ Indexes:
 
 적재 규칙:
 	- 캡처 확정 시 생성 (직접 추가한 재료는 capture_item_id가 NULL)
-	- quantity_mode가 presence인 재료는 수량 컬럼을 NULL로 둠
-	- 상태(status)는 active / used_up / discarded / shared 중 하나이며, 행은 삭제하지 않음
-	- remaining_quantity가 0 이하가 되면 status를 used_up으로 변경
+	- quantity_mode가 presence인 재료는 수량 컬럼을 NULL로 둠 (수량이 들어오면 무시하고 "있음"으로 저장)
+	- 상태(status)는 active / used_up / discarded / shared / cancelled 중 하나이며, 행은 삭제하지 않음
+	- remaining_quantity가 0이 되면 status를 used_up으로 변경
 	- 나눔 게시글의 거래 상태가 완료되면 status를 shared로 변경
+	- 등록 취소: created 이후 다른 이벤트가 없는 재고만 가능 (시간 제한 없음), status = cancelled,
+	  리포트(구매 금액 포함)·점수·추천·냉장고 화면에서 제외
 	- purchase_price는 capture_item.confirmed_price를 그대로 반영 (직접 추가 시 사용자 입력, 미입력 시 NULL)
 	- 남은 가치(remaining_value) = purchase_price × remaining_quantity / initial_quantity (쿼리로 계산)
+	- 재고를 바꾸는 모든 처리는 트랜잭션 안에서 이 행을 select_for_update로 잠근 뒤 상태·수량을 다시 확인
 
 소분 규칙 (한 건의 일부만 보관 위치 변경):
 	- 원래 건: initial_quantity·remaining_quantity를 옮긴 수량만큼 줄이고, purchase_price를 새 건 가격만큼 줄임
@@ -586,11 +646,17 @@ Indexes:
 	- 등록 시: purchase_date + 보관 위치별 일수 (ingredient.fridge_days 등)
 	- 보관 위치 변경 시 (소분한 새 건도 같은 규칙):
 		· 냉동으로 옮기면 변경일 + freezer_days
+		· 냉동에서 꺼내면(해동) MIN(현재 예상 소비기한, 변경일 + thawed_days(NULL이면 1일))
 		· 그 외에는 MIN(현재 예상 소비기한, 변경일 + 새 보관 위치 일수) (보관 위치를 바꿔서 기한이 늘어나지 않도록)
 		· 예상 소비기한이 지난 재고는 냉동으로 옮길 수 없음
 	- 개봉 시: MIN(현재 예상 소비기한, 개봉일 + opened_days)
 	- 사용자가 직접 날짜를 수정하면 expiry_source = manual로 표시하고 자동 재계산 대상에서 제외
 	- 임박 기준: 예상 소비기한까지 남은 일수가 3일 이하 (점수 규칙의 조건 값과 동일하게 관리)
+
+기한 경과 확인 규칙 (BAT-02):
+	- check_requested_at: 기한 경과로 "아직 있나요?" 요청을 보낸 시각 (NULL이면 아직 요청 전)
+	- "아직 있어요" 응답 시 last_checked_at 갱신, 3일 뒤 배치에서 check_requested_at을 다시 기록하고 요청을 다시 보냄
+	- 방치 감점 횟수는 score_event(item_id, neglected)에서 셈 (재료 1건당 최대 3일)
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -600,9 +666,9 @@ Indexes:
 | **ingredient_id** | BIGINT | N | FK | 표준 재료 | |
 | **capture_item_id** | BIGINT | Y | FK | 원본 인식 품목 | 직접 추가 시 NULL |
 | **parent_item_id** | BIGINT | Y | FK | 소분 전 원래 재고 | 소분한 새 건만 |
-| **purchase_date** | DATE | N | | 구매일 | |
+| **purchase_date** | DATE | N | | 구매일 | 미래 날짜 불가 |
 | **initial_quantity** | NUMERIC(10,2) | Y | | 최초 수량 | presence 재료는 NULL |
-| **remaining_quantity** | NUMERIC(10,2) | Y | | 남은 수량 | presence 재료는 NULL |
+| **remaining_quantity** | NUMERIC(10,2) | Y | | 남은 수량 | presence 재료는 NULL, 0 이상 |
 | **unit** | VARCHAR(5) | Y | | 표준 단위 | 개 / g / ml |
 | **purchase_price** | INT | Y | | 구매 가격 (원) | 품목 실 결제 금액 |
 | **storage** | VARCHAR(10) | N | | 현재 보관 위치 | fridge / freezer / room |
@@ -610,9 +676,10 @@ Indexes:
 | **opened_at** | DATE | Y | | 개봉일 | |
 | **expected_expiry_date** | DATE | N | | 예상 소비기한 | |
 | **expiry_source** | VARCHAR(10) | N | | 소비기한 산정 출처 | auto / manual |
-| **status** | VARCHAR(10) | N | | 재고 상태 | active / used_up / discarded / shared |
+| **status** | VARCHAR(10) | N | | 재고 상태 | active / used_up / discarded / shared / cancelled |
+| **check_requested_at** | TIMESTAMPTZ | Y | | "아직 있나요?" 요청 시각 | 배치 중복 방지 |
 | **last_checked_at** | TIMESTAMPTZ | Y | | 마지막 "아직 있나요?" 응답 시각 | 방치 감점 중단 판단 |
-| **created_at** | TIMESTAMPTZ | N | | 등록 시각 | |
+| **created_at** | TIMESTAMPTZ | N | | 등록 시각 | 가점 조건(등록 다음 날부터) 판단 |
 | **updated_at** | TIMESTAMPTZ | N | | 수정 시각 | |
 
 - **화면 표시 단계 (API에서 계산)**
@@ -624,6 +691,7 @@ Indexes:
 | 있음 | status = active | quantity_mode = presence |
 
 - 사용자가 단계 버튼으로 남은 양을 고치면 처음 양의 80% / 50% / 20%로 저장합니다. (이미 그 단계 안이면 바꾸지 않음)
+- 요리 완료의 "다 씀 / 절반 / 조금"은 **현재 남은 양** 기준이고, 남은 양 수정의 "많음 / 반쯤 / 조금"은 **처음 양** 기준입니다. 화면 문구로 구분합니다. (완료: "남은 양의 절반 사용", 수정: "지금 남은 양")
 - 냉장고 그림의 칸(zone)은 storage와 ingredient_group.category로 API에서 계산하며 저장하지 않습니다. (냉장고 안 칸끼리 끌어서 옮긴 위치도 저장하지 않음)
 
 #### inventory_event
@@ -644,7 +712,7 @@ Foreign Key:
 
 Indexes:
 	- idx_inventory_event_item (item_id, created_at): 재고별 이력 조회용
-	- idx_inventory_event_type_time (event_type, created_at): 일·주 단위 리포트 집계용
+	- idx_inventory_event_type_date (event_type, effective_date): 일·주 단위 리포트 집계용
 
 설계 목적:
 	- 재고의 모든 변경을 이벤트로 기록하여 재고 정합성 추적
@@ -653,7 +721,7 @@ Indexes:
 
 적재 규칙:
 	- event_type별 기록 내용
-		· created: 재고 등록
+		· created: 재고 등록 (days_left에 등록 시점의 남은 일수 기록 → 임박 가점 조건 판단)
 		· consumed: 레시피 완료에 따른 차감 (completion_id, usage_level 기록)
 		· adjusted: 사용자의 남은 양 수정 (줄이기·늘리기)
 		· storage_changed: 보관 위치 변경 (구매 건 통째로)
@@ -664,6 +732,9 @@ Indexes:
 		· shared: 나눔 완료 처리 (post_id 연결)
 		· check_response: 기한 경과 확인 응답
 		· reverted: 잘못된 처리의 취소 (reverted_event_id로 원래 이벤트 연결)
+	- effective_date: 리포트 집계 날짜 (한국 시간)
+		· 일반 이벤트는 발생일
+		· reverted는 원래 이벤트의 effective_date (취소가 원래 날짜에 반영되도록)
 	- consumed의 usage_level과 차감량
 		· amount 재료: all / half / little = 현재 남은 양의 100% / 50% / 25% 차감 (none은 이벤트를 만들지 않음)
 		· count 재료: 사용자가 입력한 개수만큼 차감 (usage_level = count)
@@ -678,7 +749,9 @@ Indexes:
 	- check_response로 used_up·discarded 응답을 받으면 해당 event_type의 이벤트를 함께 생성하여 금액 집계 기준을 하나로 유지
 	- check_response는 response 컬럼에 still_have / used_up / discarded 중 하나를 기록
 	- reverted는 원래 이벤트의 quantity_delta·value_delta를 반대 부호로 기록하고, 재고 상태를 원래대로 되돌림
-	  (취소 대상: consumed, adjusted, used_up, discarded / storage_changed·split·opened는 취소하지 않음)
+		· 취소 대상: consumed, adjusted, used_up, discarded (24시간 이내 + 원래 주가 확정되기 전)
+		· 등록 취소: created (이후 다른 이벤트가 없을 때만, 시간 제한 없음) → 재고 status = cancelled
+		· storage_changed·split·opened는 취소하지 않음
 	- 이벤트는 수정·삭제하지 않음
 ```
 
@@ -694,12 +767,13 @@ Indexes:
 | **storage_after** | VARCHAR(10) | Y | | 변경 후 보관 위치 | storage_changed·split 시 |
 | **expiry_before** | DATE | Y | | 변경 전 예상 소비기한 | |
 | **expiry_after** | DATE | Y | | 변경 후 예상 소비기한 | |
-| **days_left** | SMALLINT | Y | | 이벤트 시점의 남은 일수 | 임박 소진 판단·분석용 |
+| **days_left** | SMALLINT | Y | | 이벤트 시점의 남은 일수 | 임박 소진 판단·분석용, created는 등록 시점 |
 | **response** | VARCHAR(15) | Y | | 확인 응답 | still_have / used_up / discarded |
 | **completion_id** | BIGINT | Y | FK | 연결된 레시피 완료 | consumed 시 |
 | **post_id** | BIGINT | Y | FK | 연결된 나눔 게시글 | shared 시 |
 | **reverted_event_id** | BIGINT | Y | FK | 취소 대상 이벤트 | reverted 시 |
 | **related_item_id** | BIGINT | Y | FK | 소분 상대 재고 | split 시 |
+| **effective_date** | DATE | N | | 리포트 집계 날짜 | reverted는 원래 이벤트 날짜 |
 | **created_at** | TIMESTAMPTZ | N | | 발생 시각 | |
 
 ---
@@ -710,7 +784,12 @@ Indexes:
 추천 데이터는 RAG 레시피 추천의 요청·검색·생성 과정과
 추천 결과의 노출·클릭·완료를 기록하는 영역입니다.
 
-추천 요청 1회마다 입력 스냅샷, 검색 후보, LLM 응답 원본, 성능 지표를 저장하여
+추천은 두 가지 방식입니다.
+- 자동 추천: 임박·보유 재료 그룹과 레시피 재료 그룹의 겹침 점수로 후보를 검색
+- 한 문장 요청 추천: 재료 겹침 상위 후보와 요청 문장 임베딩 유사도 상위 후보를 합쳐 가중합 점수로 후보를 선정
+두 방식 모두 LLM이 후보 중에서 고르고 이유를 생성합니다.
+
+추천 요청 1회마다 입력 스냅샷, 요청 문장, 검색 후보, LLM 응답 원본, 성능 지표를 저장하여
 검색 품질, 추천 성과, LLM 신뢰성, 비용·속도를 측정합니다.
 노출 시점의 정보는 이후 재현할 수 없으므로 MVP 단계부터 저장하며,
 이후 개인화 랭킹 모델(CatBoost)의 학습 데이터로도 사용합니다.
@@ -742,39 +821,51 @@ Foreign Key:
 
 Indexes:
 	- idx_request_user_time (user_id, created_at): 사용자별 요청 조회용
-	- idx_request_welcome (user_id, trigger, meal_slot, created_at): 오늘 시간대별 환영 카드 노출 여부 확인용
+	- idx_request_welcome (user_id, trigger, meal_slot, created_at): 시간대별 환영 카드 노출 여부 확인용
 	- idx_request_cache (user_id, inventory_hash, created_at): 캐시 조회용
 
 설계 목적:
-	- RAG 추천 1회의 입력(재고 스냅샷), 검색 결과(후보), 생성 결과(LLM 응답)를 함께 보존
+	- RAG 추천 1회의 입력(재고 스냅샷, 요청 문장), 검색 결과(후보), 생성 결과(LLM 응답)를 함께 보존
 	- 검색 품질, LLM 검증 오류, 대체 추천 비율, 응답 시간, 토큰 사용량을 측정
 
 적재 규칙:
-	- trigger로 요청 경로를 구분 (welcome: 오늘의 냉장고 카드 / home: 홈 추천 / refresh: 새로고침 / ingredient: 특정 재료로 추천)
-	- meal_slot은 한국 시간 기준 시간대 (breakfast 05~10시 / lunch 10~14시 / snack 14~17시, 22~05시 / dinner 17~22시)
+	- trigger로 요청 경로를 구분
+		· welcome: 오늘의 냉장고 카드
+		· home: 레시피 화면·홈 자동 추천
+		· refresh: 새로 추천 받기 (캐시 사용 안 함, 이전 노출 레시피 후순위)
+		· ingredient: 특정 재료로 추천
+		· query: 한 문장 요청 추천 (query_text 필수)
+	- meal_slot은 한국 시간 기준 시간대
+	  (breakfast 05~10시 / lunch 10~14시 / snack 14~17시 / dinner 17~22시 / late_night 22~05시)
+	- welcome 카드의 "하루"는 05시 기준 (00~05시 요청은 전날로 봄), dismissed도 같은 기준
 	- input_snapshot: 임박 재료 [{item_id, ingredient_id, days_left, remaining_value}], 보유 재료 그룹 목록
-	- inventory_hash: 임박 재료와 보유 재료 그룹 조합의 해시, 같은 날 같은 해시의 성공 요청이 있으면 결과를 재사용 (cache_hit = TRUE, cached_from 연결)
-	- candidates: 검색 후보 [{recipe_id, similarity, keyword_hit, rank}]
-	- LLM 응답에 후보 밖 recipe_id가 있으면 validation_errors에 기록하고 해당 항목은 제외
+	- query_text: 사용자가 입력한 요청 문장 (100자 이내), 프롬프트에는 지시가 아닌 데이터로 전달
+	- inventory_hash: 임박 재료·보유 재료 그룹 조합 + meal_slot의 해시,
+	  같은 날 같은 해시의 성공 요청이 있으면 결과를 재사용 (cache_hit = TRUE, cached_from 연결)
+	- query·refresh 요청은 캐시를 쓰지 않음
+	- candidates: 검색 후보 [{recipe_id, overlap_score, similarity, score, rank}] (similarity는 query만)
+	- LLM 응답은 Pydantic 스키마로 검증하고, 후보 밖 recipe_id가 있으면 validation_errors에 기록하고 해당 항목은 제외
 	- LLM 호출 실패 또는 유효 항목이 없으면 검색 상위 후보로 대체 추천하고 status = fallback
-	- 환영 카드에서 "오늘은 그만 보기"를 누르면 dismissed = TRUE, 같은 날에는 환영 카드를 다시 띄우지 않음
+	- query 요청에서 관련 후보가 없거나 LLM이 요리와 무관한 요청으로 판단하면 status = off_topic (노출 없음)
+	- 환영 카드에서 "오늘은 그만 보기"를 누르면 dismissed = TRUE, 같은 하루에는 환영 카드를 다시 띄우지 않음
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
 | :--- | --- | --- | --- | --- | --- |
 | **request_id** | UUID | N | PK | 추천 요청 식별자 | |
 | **user_id** | BIGINT | N | FK | 사용자 | |
-| **trigger** | VARCHAR(15) | N | | 요청 경로 | welcome / home / refresh / ingredient |
-| **meal_slot** | VARCHAR(10) | Y | | 시간대 | breakfast / lunch / snack / dinner |
+| **trigger** | VARCHAR(15) | N | | 요청 경로 | welcome / home / refresh / ingredient / query |
+| **meal_slot** | VARCHAR(10) | Y | | 시간대 | breakfast / lunch / snack / dinner / late_night |
+| **query_text** | VARCHAR(100) | Y | | 요청 문장 | query만 |
 | **input_snapshot** | JSONB | N | | 입력 재고 스냅샷 | |
-| **inventory_hash** | CHAR(64) | N | | 재고 조합 해시 | 캐시 키 |
-| **retrieval_version** | VARCHAR(20) | N | | 검색 방식 버전 | 예: hybrid_v1 |
+| **inventory_hash** | CHAR(64) | N | | 재고 조합 + 시간대 해시 | 캐시 키 |
+| **retrieval_version** | VARCHAR(20) | N | | 검색 방식 버전 | 예: overlap_v1, hybrid_v1 |
 | **candidates** | JSONB | Y | | 검색 후보 목록 | |
 | **llm_model** | VARCHAR(50) | Y | | LLM 모델명 | |
 | **prompt_version** | VARCHAR(20) | Y | | 프롬프트 버전 | |
 | **llm_response** | JSONB | Y | | LLM 응답 원본 | |
-| **validation_errors** | JSONB | Y | | 검증 오류 | 후보 밖 ID 등 |
-| **status** | VARCHAR(10) | N | | 처리 상태 | success / fallback / failed |
+| **validation_errors** | JSONB | Y | | 검증 오류 | 후보 밖 ID, 스키마 오류 등 |
+| **status** | VARCHAR(10) | N | | 처리 상태 | success / fallback / off_topic / failed |
 | **cache_hit** | BOOLEAN | N | | 캐시 사용 여부 | 기본값 FALSE |
 | **cached_from** | UUID | Y | FK | 재사용한 원래 요청 | |
 | **retrieval_ms** | INT | Y | | 검색 소요 시간 (ms) | |
@@ -808,7 +899,7 @@ Indexes:
 적재 규칙:
 	- rank는 LLM이 정한 최종 순서 (fallback이면 검색 순서)
 	- 오늘의 냉장고 카드는 실제로 보여준 레시피만 노출로 기록 (처음 1개, "다른 추천 보기"를 누를 때마다 다음 순위 1개)
-	- features에는 노출 시점의 매칭 재료 수, 임박 재료 수, 최소 남은 일수, 검색 유사도 등을 저장
+	- features에는 노출 시점의 매칭 재료 수, 임박 재료 수, 최소 남은 일수, 겹침 점수, 검색 유사도 등을 저장
 	- 사용자가 추천 카드에서 레시피 상세로 이동하면 is_clicked = TRUE (클릭 기록 API)
 	- 완료 여부는 recipe_completion과 조인하여 판단
 ```
@@ -838,6 +929,8 @@ Foreign Key:
 	- recipe_id → recipe.recipe_id
 	- impression_id → recommendation_impression.impression_id (NULL 허용)
 
+Unique: request_key
+
 설계 목적:
 	- 레시피 완료 체크를 기록하고 재고 차감·점수 산정의 기준으로 사용
 	- 추천 노출과 연결하여 추천 성과(노출 대비 완료율)를 측정
@@ -845,7 +938,9 @@ Foreign Key:
 
 적재 규칙:
 	- 완료 확인 화면에서 레시피 재료 중 보유 재고만 표시하고, 같은 재료 그룹의 재고가 여러 건이면 예상 소비기한이 빠른 것을 기본 선택
+	- request_key: 프론트가 완료 확인 화면을 열 때 만든 UUID, 같은 키로 다시 요청하면 새로 만들지 않고 처음 결과를 응답 (중복 제출 방지)
 	- 재료별 사용량 선택에 따라 inventory_event(consumed)를 생성하고 completion_id로 연결
+	- 차감할 재고는 item_id 순으로 select_for_update로 잠근 뒤 처리
 	- 차감된 이벤트의 value_delta 합계와 임박 재료 수를 요약 컬럼에 저장 (피드 배지·점수 사유 표시용)
 	- 추천을 거치지 않고 검색·피드에서 완료한 경우 impression_id는 NULL
 ```
@@ -856,6 +951,7 @@ Foreign Key:
 | **user_id** | BIGINT | N | FK | 사용자 | |
 | **recipe_id** | BIGINT | N | FK | 완료한 레시피 | |
 | **impression_id** | BIGINT | Y | FK | 연결된 추천 노출 | |
+| **request_key** | UUID | N | UQ | 중복 제출 방지 키 | 프론트 생성 |
 | **servings** | NUMERIC(4,1) | N | | 만든 인분 | 기본값 1 |
 | **used_value** | INT | N | | 소진한 재고 금액 합계 (원) | 기본값 0 |
 | **expiring_used_cnt** | SMALLINT | N | | 소진한 임박 재료 수 | 기본값 0 |
@@ -872,6 +968,9 @@ Foreign Key:
 공통 게시글(post)에 한 번만 구현하고,
 게시판 전용 정보는 feed_detail, share_detail에 1:1로 저장합니다.
 이후 Q&A 등 게시판을 추가할 때도 상세 테이블만 추가합니다.
+
+비공개 계정의 피드 게시글은 승인된 팔로워와 본인에게만 보이며,
+팔로우는 요청·승인 상태를 가집니다.
 ```
 
 ### 커뮤니티 데이터 테이블 목록
@@ -884,7 +983,7 @@ Foreign Key:
 | post_image | 게시글 이미지 (최대 5장) |
 | comment | 댓글 및 1단계 대댓글 |
 | post_reaction | 반응 (피드: 좋아요 / 나눔: 관심) |
-| follow | 팔로우 관계 |
+| follow | 팔로우 관계 (요청 / 승인) |
 
 ### 커뮤니티 데이터 테이블 명세
 
@@ -908,7 +1007,8 @@ Indexes:
 	- board로 게시판을 구분 (feed / share)
 	- 게시글 1건마다 board에 맞는 상세 테이블 1행을 함께 생성
 	- 삭제 시 행을 지우지 않고 is_deleted = TRUE, deleted_at 기록 (목록·상세에서 제외, 댓글은 보존)
-	- 피드 게시글의 공개 범위는 작성자의 users.is_public을 따름 (나눔 게시글은 항상 공개)
+	- 피드 게시글의 공개 범위는 작성자의 users.is_public을 따름
+	  (비공개면 follow.status = accepted인 팔로워와 본인만, 나눔 게시글은 항상 공개)
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -972,9 +1072,11 @@ Indexes:
 
 적재 규칙:
 	- region_code 기본값은 작성자의 활동 지역
-	- 재고 목록에서 나눔 글을 등록하면 item_id를 연결
+	- 재고 목록에서 나눔 글을 등록하면 item_id를 연결 (active 재고만, 한 재고는 진행 중인 나눔 글 1개에만)
 	- trade_status 흐름: open(나눔중) ↔ reserved(예약중) → done(완료), 완료 전에는 되돌릴 수 있고 완료 후에는 바꿀 수 없음
-	- done으로 변경되면 연결된 재고에 inventory_event(shared)를 생성하고 status = shared로 변경, 점수 반영
+	- done으로 변경되면 연결된 재고가 active일 때만 inventory_event(shared)를 생성하고 status = shared로 변경, 점수 반영
+	- 연결된 재고가 거래 완료 전에 다른 처리(다 씀·버림·요리 완료 등)로 active가 아니게 되면,
+	  item_id는 유지하되 화면에 "연결된 재고가 이미 처리됐어요"로 표시하고 done이 되어도 재고·점수 변화 없음
 	- 1:1 채팅, 위치 인증, 거래 후기는 확장 범위
 ```
 
@@ -1058,7 +1160,8 @@ Unique: (post_id, user_id)
 
 적재 규칙:
 	- 게시판에 따라 화면 표시만 다름 (feed: 좋아요 / share: 관심)
-	- 같은 API로 추가·취소를 토글하며, 취소 시 행을 삭제 (반응은 이력 분석 대상이 아니므로 예외적으로 물리 삭제)
+	- 추가는 POST(이미 있으면 그대로), 취소는 DELETE로 나누어 중복 요청에도 결과가 같게 함
+	- 취소 시 행을 삭제 (반응은 이력 분석 대상이 아니므로 예외적으로 물리 삭제)
 	- 댓글 반응은 범위에서 제외
 ```
 
@@ -1082,10 +1185,19 @@ Foreign Key:
 
 Unique: (follower_id, following_id)
 
+Constraints:
+	- CHECK (follower_id <> following_id)
+
+Indexes:
+	- idx_follow_following_status (following_id, status): 팔로워 목록·받은 요청 조회용
+
 적재 규칙:
-	- 자기 자신은 팔로우할 수 없음 (CHECK follower_id <> following_id)
-	- 같은 API로 팔로우·언팔로우를 토글하며, 언팔로우 시 행을 삭제
-	- 비공개 계정도 MVP에서는 승인 없이 팔로우 가능 (팔로우 요청·승인은 확장 범위)
+	- 공개 계정을 팔로우하면 status = accepted, 비공개 계정이면 status = requested
+	- 팔로우 요청은 POST(이미 있으면 현재 상태 그대로 응답), 언팔로우·요청 취소는 DELETE로 행 삭제
+	- 받은 사람이 승인하면 status = accepted, accepted_at 기록 / 거절하면 행 삭제 (다시 요청 가능, 알림은 dedup_key로 반복 방지)
+	- 팔로워 삭제: 받은 사람이 accepted 행을 삭제
+	- 공개 → 비공개 전환 시 기존 accepted 유지, 비공개 → 공개 전환 시 requested를 모두 accepted로 변경
+	- 팔로잉 피드와 팔로워·팔로잉 수는 accepted만 대상
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -1093,7 +1205,9 @@ Unique: (follower_id, following_id)
 | **follow_id** | BIGSERIAL | N | PK | 팔로우 식별자 | |
 | **follower_id** | BIGINT | N | FK, UQ | 팔로우하는 사용자 | |
 | **following_id** | BIGINT | N | FK, UQ | 팔로우 대상 | |
-| **created_at** | TIMESTAMPTZ | N | | 팔로우 시각 | |
+| **status** | VARCHAR(10) | N | | 상태 | requested / accepted |
+| **accepted_at** | TIMESTAMPTZ | Y | | 승인 시각 | 공개 계정은 요청 시각과 같음 |
+| **created_at** | TIMESTAMPTZ | N | | 요청 시각 | |
 
 ---
 
@@ -1136,12 +1250,16 @@ Unique: code
 
 초기 규칙 (규칙별 점수·공식은 데이터 준비 단계에서 정하고, 테스트 후 조정):
 	- expiring_used: 임박 재료(남은 일수 ≤ 3일) 소진, 남은 일수가 적을수록 가중
+		· 조건: 등록 다음 날 이후 처리 + 등록 시점(created 이벤트의 days_left)에 임박이 아니었던 재고
+		· 등록할 때부터 임박이었던 재고는 used_up 조건으로 판정
 	- used_up: 재료 다 씀 (임박이 아닌 재료, 요리 완료로 남은 수량이 0이 된 경우 포함)
+		· 조건: 등록 다음 날 이후 처리 (등록 당일 처리는 가점 없음)
 	- shared_done: 나눔 완료
-	- discarded: 폐기 (폐기 금액 비례 감점, 가격 미입력 재료는 기본 감점)
+	- discarded: 폐기 (폐기 금액 비례 감점, 가격 미입력 재료는 기본 감점, 등록일과 관계없이 적용)
 	- neglected: 기한 경과 후 미확인 방치 (일 단위 감점, 재료 1건당 최대 3일)
 	- 공통: 하루 가점 상한 (예: +20점)
-	- 남은 양 수정(adjusted), 보관 위치 변경·소분에는 점수 없음
+	- 남은 양 수정(adjusted), 보관 위치 변경·소분, 등록 취소에는 점수 없음
+	- 가점 조건을 채우지 못하면 score_event를 만들지 않고, API 응답에 delta 0과 사유만 표시
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -1150,7 +1268,7 @@ Unique: code
 | **code** | VARCHAR(30) | N | UQ | 규칙 코드 | 코드의 판정 로직과 연결 |
 | **name** | VARCHAR(50) | N | | 규칙 이름 | 화면 표시용 |
 | **points** | SMALLINT | N | | 기본 점수 | 감점은 음수 |
-| **params** | JSONB | N | | 조건 값 | 예: {"max_days_left": 3, "max_days": 3} |
+| **params** | JSONB | N | | 조건 값 | 예: {"max_days_left": 3, "max_days": 3, "min_days_after_created": 1} |
 | **daily_cap** | SMALLINT | Y | | 하루 상한 | |
 | **is_active** | BOOLEAN | N | | 사용 여부 | |
 | **updated_at** | TIMESTAMPTZ | N | | 수정 시각 | |
@@ -1165,11 +1283,16 @@ Primary Key: score_event_id
 Foreign Key:
 	- user_id → users.id
 	- rule_id → score_rule.rule_id
+	- item_id → inventory_item.item_id (NULL 허용)
 	- inventory_event_id → inventory_event.event_id (NULL 허용)
 	- post_id → post.post_id (NULL 허용)
 	- reverted_score_event_id → score_event.score_event_id (NULL 허용)
 
 그레인(1행 정의): 1 row = 점수 변화 1회
+
+Unique:
+	- (item_id, rule_id, effective_date) WHERE inventory_event_id IS NULL AND post_id IS NULL
+	  — 배치 감점(neglected)은 재료 1건당 하루 1회만 (부분 유니크 인덱스, 배치 재실행 시 중복 방지)
 
 Indexes:
 	- idx_score_event_user_week (user_id, week_start, created_at): 주간 점수 추이·검증용
@@ -1179,10 +1302,14 @@ Indexes:
 	- 규칙 변경이나 재계산이 필요할 때 근거 데이터로 사용
 
 적재 규칙:
-	- 출처에 따라 연결 컬럼을 채움 (재고 이벤트: inventory_event_id / 나눔 완료: post_id / 방치 감점 배치: 둘 다 NULL)
-	- week_start는 이벤트 발생 시각(한국 시간)이 속한 주의 월요일
+	- 출처에 따라 연결 컬럼을 채움
+		· 재고 이벤트: inventory_event_id + item_id
+		· 나눔 완료: post_id + item_id(연결된 재고가 있으면)
+		· 방치 감점 배치: item_id만
+	- week_start는 이벤트가 반영되는 주의 월요일, effective_date는 반영 날짜 (한국 시간)
 	- delta는 규칙 적용 후 실제 반영된 점수 (하루 상한으로 잘린 경우 잘린 값)
-	- 재고 이벤트가 reverted로 취소되면 반대 부호의 score_event를 생성하고 reverted_score_event_id로 연결
+	- 재고 이벤트가 reverted로 취소되면 반대 부호의 score_event를 생성하고 reverted_score_event_id로 연결,
+	  week_start·effective_date는 원래 점수 이벤트의 값을 그대로 사용 (원래 주가 확정됐으면 취소 불가)
 	- 행은 수정·삭제하지 않음
 ```
 
@@ -1190,10 +1317,12 @@ Indexes:
 | :--- | --- | --- | --- | --- | --- |
 | **score_event_id** | BIGSERIAL | N | PK | 점수 이벤트 식별자 | |
 | **user_id** | BIGINT | N | FK | 사용자 | |
-| **week_start** | DATE | N | | 해당 주 (월요일) | |
+| **week_start** | DATE | N | | 해당 주 (월요일) | 취소는 원래 주 |
+| **effective_date** | DATE | N | | 반영 날짜 | 취소는 원래 날짜 |
 | **rule_id** | BIGINT | N | FK | 적용 규칙 | |
 | **delta** | SMALLINT | N | | 가감 점수 | |
 | **reason_text** | VARCHAR(100) | N | | 표시 사유 | 예: 임박 재료 2개 소진 |
+| **item_id** | BIGINT | Y | FK | 관련 재고 | 방치 감점 추적 |
 | **inventory_event_id** | BIGINT | Y | FK | 출처 재고 이벤트 | |
 | **post_id** | BIGINT | Y | FK | 출처 나눔 게시글 | |
 | **reverted_score_event_id** | BIGINT | Y | FK | 취소 대상 점수 이벤트 | |
@@ -1219,6 +1348,7 @@ Unique: (user_id, week_start)
 	- current_score = base_score + 그 주 score_event.delta 합계 (점수 이벤트 저장과 같은 트랜잭션에서 갱신)
 	- DB에는 실제 합계를 저장하고, 화면 게이지는 0~100으로 잘라서 표시 (100 초과 시 "만점 달성" 표시)
 	- 매주 월요일 배치에서 지난주 행을 확정(is_finalized = TRUE, final_score 기록)하고 뱃지 조건을 판정
+	- 확정된 주에는 새 점수 이벤트가 들어오지 않음 (취소 불가 규칙으로 보장)
 	- 이벤트 합계와 current_score의 일치 여부는 검증용 View로 확인
 ```
 
@@ -1279,7 +1409,7 @@ Unique:
 
 적재 규칙:
 	- 주간·연속 뱃지는 월요일 배치에서 판정, 첫 달성 뱃지는 해당 이벤트 발생 시 즉시 판정
-	- 프로필에는 뱃지별 획득 횟수로 표시 (예: 폐기 0원 주간 ×3)
+	- 프로필에는 뱃지별 획득 횟수로 표시 (예: 폐기 0원 주간 ×3), 비공개 계정은 승인된 팔로워와 본인에게만 표시
 	- 획득 시 notification(badge_earned) 생성
 ```
 
@@ -1335,10 +1465,12 @@ Indexes:
 적재 규칙:
 	- notif_type
 		· 재고: expiring_summary(하루 1회 오전 9시 요약), expiry_check("아직 있나요?")
-		· 커뮤니티: comment, reply, reaction, follow, trade_status
+		· 커뮤니티: comment, reply, reaction, follow(공개 계정 팔로우), follow_request(비공개 계정 팔로우 요청),
+		  follow_accepted(내 요청 승인), trade_status
 		· 점수: badge_earned, weekly_report
 	- 임박 알림은 재료별로 만들지 않고 하루 1건으로 요약 (예: "오늘 임박 재료 3개 · 우유, 두부, 대파")
 	- 커뮤니티 알림은 dedup_key = {notif_type}:{actor_id}:{target_id}로 같은 사람 × 같은 대상 × 같은 종류는 1회만 생성
+	- 배치 알림은 dedup_key = {notif_type}:{recipient_id}:{대상 id}:{날짜}로 배치 재실행 시 중복 방지
 	- 자기 자신의 행동에는 알림을 만들지 않음
 	- 데이터는 삭제하지 않고, 알림 목록에는 최근 30일만 표시
 	- 알림 종류별 끄기 설정, "○○님 외 N명" 묶음 표시는 확장 범위
@@ -1350,10 +1482,10 @@ Indexes:
 | **recipient_id** | BIGINT | N | FK | 받는 사용자 | |
 | **notif_type** | VARCHAR(20) | N | | 알림 종류 | 적재 규칙 참고 |
 | **actor_id** | BIGINT | Y | FK | 행동한 사용자 | 시스템 알림은 NULL |
-| **target_type** | VARCHAR(20) | Y | | 이동 대상 종류 | post, comment, inventory, badge, report 등 |
+| **target_type** | VARCHAR(20) | Y | | 이동 대상 종류 | post, comment, inventory, badge, report, follow_request 등 |
 | **target_id** | BIGINT | Y | | 이동 대상 식별자 | |
 | **message** | VARCHAR(200) | N | | 표시 문구 | |
-| **dedup_key** | VARCHAR(100) | Y | UQ | 중복 방지 키 | 커뮤니티 알림 |
+| **dedup_key** | VARCHAR(100) | Y | UQ | 중복 방지 키 | 커뮤니티·배치 알림 |
 | **is_read** | BOOLEAN | N | | 읽음 여부 | 기본값 FALSE |
 | **read_at** | TIMESTAMPTZ | Y | | 읽은 시각 | |
 | **created_at** | TIMESTAMPTZ | N | | 생성 시각 | |
@@ -1368,9 +1500,13 @@ Indexes:
 모든 금액 집계는 재고 등록 시점의 purchase_price와
 이벤트 발생 시점에 저장된 value_delta만을 사용하여,
 이후 수량이나 가격을 수정하더라도 과거 리포트 값이 바뀌지 않도록 합니다.
-집계 기준일은 구매 금액은 구매일(purchase_date), 소비·폐기·나눔은 이벤트 발생일(한국 시간)입니다.
-reverted 이벤트와 남은 양을 늘린 adjusted 이벤트는 음수로 기록되므로 합계에 그대로 포함하면 반영됩니다.
+집계 기준일은 구매 금액은 구매일(purchase_date), 소비·폐기·나눔은 이벤트 반영일(effective_date)입니다.
+reverted 이벤트는 원래 이벤트의 반영일로 음수 기록되므로, 합계에 그대로 포함하면 처리가 없었던 것과 같아집니다.
+남은 양을 늘린 adjusted 이벤트도 음수로 기록되어 합계에 그대로 반영됩니다.
+status = cancelled인 재고(등록 취소)는 구매 금액과 모든 집계에서 제외합니다.
 소분(split)은 두 건의 가격 합이 원래 가격과 같아 구매 금액 집계가 바뀌지 않습니다.
+주문 할인과 배송비는 식재료 비율로 계산한 capture.food_discount_amount, food_delivery_fee를 사용합니다.
+View는 RunSQL 마이그레이션으로 만들고, Django에서는 managed = False 모델로 조회합니다.
 ```
 
 ### 리포트 View 목록
@@ -1393,11 +1529,13 @@ reverted 이벤트와 남은 양을 늘린 adjusted 이벤트는 음수로 기�
 
 계산 기준:
 	- source: inventory_event, inventory_item, score_event
-	- used_value = SUM(value_delta) WHERE event_type IN ('consumed', 'used_up', 'adjusted') (취소·늘리기 포함)
+	- summary_date = inventory_event.effective_date
+	- used_value = SUM(value_delta) WHERE event_type IN ('consumed', 'used_up', 'adjusted')
+	  + 이 유형들을 취소한 reverted (원래 날짜로 반영)
 	- expiring_used_value = 위 조건 중 days_left ≤ 3인 이벤트의 value_delta 합계
-	- wasted_value = SUM(value_delta) WHERE event_type = 'discarded' (취소 포함)
+	- wasted_value = SUM(value_delta) WHERE event_type = 'discarded' + 이를 취소한 reverted
 	- shared_value = SUM(value_delta) WHERE event_type = 'shared'
-	- score_delta = 해당 일 score_event.delta 합계
+	- score_delta = 해당 일(score_event.effective_date) score_event.delta 합계
 	- 하루 합계가 음수로 계산되면(예: 어제 쓴 양을 오늘 늘림) View에는 그대로 두고 API 응답에서 0으로 표시
 ```
 
@@ -1419,8 +1557,9 @@ reverted 이벤트와 남은 양을 늘린 adjusted 이벤트는 음수로 기�
 
 계산 기준:
 	- source: inventory_item, capture, inventory_event, weekly_score
-	- item_spend = SUM(inventory_item.purchase_price) (구매일이 해당 주인 재고)
-	- order_discount, delivery_fee = 확정된 capture의 해당 주 합계
+	- item_spend = SUM(inventory_item.purchase_price) (구매일이 해당 주인 재고, cancelled 제외)
+	- order_discount = 확정된 capture의 해당 주(구매일 기준) food_discount_amount 합계
+	- delivery_fee = 확정된 capture의 해당 주(구매일 기준) food_delivery_fee 합계
 	- used_value, wasted_value, shared_value = vw_daily_summary의 주간 합계
 	- waste_rate = wasted_value / (used_value + wasted_value + shared_value)
 	- top_wasted = 폐기 금액 상위 3개 재료 (JSONB)
@@ -1433,8 +1572,8 @@ reverted 이벤트와 남은 양을 늘린 adjusted 이벤트는 음수로 기�
 | **user_id** | 사용자 |
 | **week_start** | 주 시작일 (월요일) |
 | **item_spend** | 품목 구매 금액 |
-| **order_discount** | 주문 할인 |
-| **delivery_fee** | 배송비 |
+| **order_discount** | 주문 할인 (식재료 몫) |
+| **delivery_fee** | 배송비 (식재료 몫) |
 | **used_value** | 소진 금액 |
 | **wasted_value** | 폐기 금액 |
 | **shared_value** | 나눔 금액 |
@@ -1452,13 +1591,13 @@ reverted 이벤트와 남은 양을 늘린 adjusted 이벤트는 음수로 기�
 
 계산 기준:
 	- source: inventory_item, capture, inventory_event
-	- item_spend = SUM(inventory_item.purchase_price) (구매일 기준 월)
-	- order_discount = SUM(capture.order_discount_amount) (확정된 캡처, 구매일 기준 월)
-	- delivery_fee = SUM(capture.delivery_fee)
+	- item_spend = SUM(inventory_item.purchase_price) (구매일 기준 월, cancelled 제외)
+	- order_discount = SUM(capture.food_discount_amount) (확정된 캡처, 구매일 기준 월)
+	- delivery_fee = SUM(capture.food_delivery_fee)
 	- net_spend = item_spend - order_discount + delivery_fee
-	- wasted_value = 해당 월 discarded 이벤트의 value_delta 합계
+	- wasted_value = 해당 월(effective_date) discarded 이벤트와 이를 취소한 reverted의 value_delta 합계
 	- purchase_price가 NULL인 재고는 item_spend에서 제외하고 missing_price_cnt로 별도 표시
-	- purchase_cnt는 소분으로 생긴 건(parent_item_id가 있는 건)을 제외하고 셈
+	- purchase_cnt는 소분으로 생긴 건(parent_item_id가 있는 건)과 cancelled를 제외하고 셈
 ```
 
 | 컬럼명 | 설명 |
@@ -1466,8 +1605,8 @@ reverted 이벤트와 남은 양을 늘린 adjusted 이벤트는 음수로 기�
 | **user_id** | 사용자 |
 | **year_month** | 연-월 (YYYY-MM) |
 | **item_spend** | 품목 구매 금액 합계 |
-| **order_discount** | 주문 단위 할인 합계 |
-| **delivery_fee** | 배송비 합계 |
+| **order_discount** | 주문 단위 할인 합계 (식재료 몫) |
+| **delivery_fee** | 배송비 합계 (식재료 몫) |
 | **net_spend** | 실 지출 식비 |
 | **wasted_value** | 폐기 금액 |
 | **purchase_cnt** | 구매 품목 수 |
@@ -1480,7 +1619,7 @@ reverted 이벤트와 남은 양을 늘린 adjusted 이벤트는 음수로 기�
 	- 재료별로 산 만큼 쓰고 있는지 확인하여 주간 리포트의 "자주 버리는 재료"와 구매량 조정 대상을 식별
 
 계산 기준:
-	- source: inventory_item, inventory_event (최근 90일 내 구매한 재고)
+	- source: inventory_item, inventory_event (최근 90일 내 구매한 재고, cancelled 제외)
 	- bought_value = SUM(purchase_price)
 	- utilization_rate = (소진 금액 + 나눔 금액) / 구매 금액
 	- waste_rate = 폐기 금액 / 구매 금액
@@ -1506,7 +1645,7 @@ reverted 이벤트와 남은 양을 늘린 adjusted 이벤트는 음수로 기�
 
 계산 기준:
 	- source: weekly_score, score_event
-	- event_sum = base_score + SUM(score_event.delta) (같은 사용자·주)
+	- event_sum = base_score + SUM(score_event.delta) (같은 사용자·week_start)
 	- is_consistent = (event_sum = current_score)
 ```
 
@@ -1545,7 +1684,7 @@ recipe ─< recipe_ingredient
                               ├─< comment
                               └─< post_reaction
 
-users ─< follow >─ users
+users ─< follow(status: requested / accepted) >─ users
 users ─< user_badge >─ badge
 users ─< notification
 
@@ -1554,15 +1693,18 @@ users ─< notification
 
 - **재료 매칭 경로**: inventory_item → ingredient → ingredient_group ← recipe_ingredient
 - **비회원 매칭 경로**: 고른 ingredient_group → recipe_ingredient(group_id) → recipe (기록 없음)
-- **RAG 추천 경로**: inventory_item(임박) → recommendation_request(input_snapshot, candidates ← recipe.embedding) → recommendation_impression
-- **재고 차감 경로**: recipe_completion → (사용자 사용량 선택) → inventory_item(소비기한 빠른 순) → inventory_event(consumed, value_delta)
+- **자동 추천 경로**: inventory_item(임박·보유) → ingredient_group 겹침 점수(recipe_ingredient) → recommendation_request(candidates) → recommendation_impression
+- **요청 문장 추천 경로**: query_text 임베딩 ↔ recipe.embedding 유사도 + 재료 겹침 점수 → recommendation_request(query_text, candidates) → recommendation_impression
+- **재고 차감 경로**: recipe_completion(request_key) → (사용자 사용량 선택) → inventory_item(소비기한 빠른 순, 행 잠금) → inventory_event(consumed, value_delta)
 - **소분 경로**: inventory_item(원래 건) → inventory_event(split) → inventory_item(새 건, parent_item_id)
-- **점수 경로**: inventory_event / share_detail(done) / 방치 배치 → score_event(score_rule 적용) → weekly_score → user_badge
+- **등록 취소 경로**: inventory_event(created) → inventory_event(reverted) → inventory_item(status = cancelled)
+- **점수 경로**: inventory_event / share_detail(done) / 방치 배치(item_id) → score_event(score_rule 적용) → weekly_score → user_badge
 - **나눔 경로**: inventory_item → share_detail(item_id) → done → inventory_event(shared)
 - **피드 연결 경로**: recipe_completion → feed_detail(brag) / recipe(source = user) → feed_detail(recipe)
+- **공개 범위 경로**: post(feed) → users.is_public → follow(status = accepted)
 - **인식 평가 경로**: capture_item의 predicted_* ↔ confirmed_* 비교
-- **추천 평가 경로**: recommendation_request(candidates, status) + recommendation_impression(is_clicked) + recipe_completion
-- **금액 집계 경로**: inventory_item.purchase_price(식비) / inventory_event.value_delta(소비·폐기·나눔) → 리포트 View
+- **추천 평가 경로**: recommendation_request(candidates, status, query_text) + recommendation_impression(is_clicked) + recipe_completion
+- **금액 집계 경로**: inventory_item.purchase_price(식비) + capture.food_*(할인·배송비) / inventory_event.value_delta(소비·폐기·나눔, effective_date) → 리포트 View
 
 ---
 
@@ -1725,12 +1867,12 @@ Unique: (from_unit, ingredient_id)
 | 기능 | 추가 내용 |
 | :--- | --- |
 | 소셜 로그인 (카카오 등) | social_account(provider, provider_uid, user_id) 테이블 추가, (provider, provider_uid) 유니크, 가입 직후 닉네임·이메일 입력 단계 |
-| 토큰 만료·JWT 전환 | DRF 토큰에 만료 기준 추가 또는 JWT로 전환 (토큰 테이블 대신 블랙리스트 테이블) |
+| 대화형 챗봇 | chat_session(user, 시작 시각, 요약), chat_message(session, role, content, 추천 request_id 연결) 테이블 추가, 한 문장 요청 추천의 검색 구조 재사용 |
 | 레시피 포크 | recipe.parent_recipe_id(NULL 허용 FK) 추가, 상세 화면에 원본 레시피 표시 |
 | 사용자 레시피 추천 포함 | 좋아요·완료 수 기준을 정해 recipe.is_recommendable = TRUE로 전환 후 임베딩 |
 | 나눔 1:1 채팅 | chat_room(share 게시글 × 참여자), chat_message 테이블 추가, Django Channels + Redis 기반 웹소켓 도입, 알림 전달도 웹소켓으로 전환 |
 | 보관·손질 Q&A 게시판 | post.board에 qna 추가, qna_detail(채택 답변 등) 테이블, 전문가 뱃지 |
 | 동네 랭킹 | users.region_code × weekly_score 집계 View |
 | 알림 설정·묶음 표시 | notification_setting(user × notif_type) 테이블, 반응 알림 묶음 처리 |
-| 팔로우 요청·승인 | follow에 status(requested / accepted) 추가 |
+| 클라우드 배포 | 이미지 경로는 default_storage 기준이므로 django-storages(S3 호환) 설정만 교체, 배포 DB의 pgvector·pg_trgm 지원 확인 |
 | 개인화 랭킹 모델 | recommendation_impression.features + 클릭·완료 라벨로 CatBoost 학습 |
