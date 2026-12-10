@@ -63,46 +63,6 @@ DEFAULT_ERRORS = {
 }
 
 
-# 공통 에러 응답 처리기
-def custom_exception_handler(exc, context):
-    """
-    모든 에러 응답을 아래 형식으로 통일합니다.
-
-    {"error": {"code": "...", "message": "...", "fields": {...}}}
-
-    - fields: 입력값 오류(validation_error)일 때만 포함
-    - 처리하지 못한 예외(서버 오류 500)는 DRF·Django 기본 처리에 맡김
-    """
-
-    # DRF 기본 처리기로 먼저 응답을 만듦 (Http404 → NotFound 변환 등 포함)
-    response = exception_handler(exc, context)
-    if response is None:
-        return None
-
-    # 코드와 문구 결정: 우리 예외 → 명세 매핑 → DRF 기본값 순서
-    code, message = getattr(exc, "default_code", "error"), None
-    for exc_class, (mapped_code, mapped_message) in DEFAULT_ERRORS.items():
-        if isinstance(exc, exc_class):
-            code, message = mapped_code, mapped_message
-            break
-
-    error = {"code": code}
-
-    if isinstance(exc, ValidationError):
-        # 필드별 오류를 fields에 담음 (필드가 없는 오류는 non_field_errors로)
-        data = response.data
-        error["message"] = message
-        error["fields"] = data if isinstance(data, dict) else {"non_field_errors": data}
-    else:
-        # raise ConflictError("이미 처리된 재료예요.")처럼 직접 넘긴 문구가 있으면 그 문구를 사용
-        detail = response.data.get("detail") if isinstance(response.data, dict) else None
-        has_custom_detail = detail is not None and str(detail) != str(exc.default_detail)
-        error["message"] = str(detail) if has_custom_detail else (message or str(detail))
-
-    response.data = {"error": error}
-    return response
-
-
 # 중첩된 입력값 오류를 "items.1.quantity" 같은 한 단계 키로 펼침
 def flatten_errors(data, prefix=""):
     """
@@ -135,3 +95,43 @@ def flatten_errors(data, prefix=""):
 
     # 메시지 하나
     return {prefix or "non_field_errors": [str(data)]}
+
+
+# 공통 에러 응답 처리기
+def custom_exception_handler(exc, context):
+    """
+    모든 에러 응답을 아래 형식으로 통일합니다.
+
+    {"error": {"code": "...", "message": "...", "fields": {...}}}
+
+    - fields: 입력값 오류(validation_error)일 때만 포함
+    - 처리하지 못한 예외(서버 오류 500)는 DRF·Django 기본 처리에 맡김
+    """
+
+    # DRF 기본 처리기로 먼저 응답을 만듦 (Http404 → NotFound 변환 등 포함)
+    response = exception_handler(exc, context)
+    if response is None:
+        return None
+
+    # 코드와 문구 결정: 우리 예외 → 명세 매핑 → DRF 기본값 순서
+    code, message = getattr(exc, "default_code", "error"), None
+    for exc_class, (mapped_code, mapped_message) in DEFAULT_ERRORS.items():
+        if isinstance(exc, exc_class):
+            code, message = mapped_code, mapped_message
+            break
+
+    error = {"code": code}
+
+    if isinstance(exc, ValidationError):
+        # 필드별 오류를 "items.1.quantity"처럼 펼쳐 fields에 담음
+        # (필드가 없는 오류는 non_field_errors로)
+        error["message"] = message
+        error["fields"] = flatten_errors(response.data)
+    else:
+        # raise ConflictError("이미 처리된 재료예요.")처럼 직접 넘긴 문구가 있으면 그 문구를 사용
+        detail = response.data.get("detail") if isinstance(response.data, dict) else None
+        has_custom_detail = detail is not None and str(detail) != str(exc.default_detail)
+        error["message"] = str(detail) if has_custom_detail else (message or str(detail))
+
+    response.data = {"error": error}
+    return response
