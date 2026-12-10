@@ -69,3 +69,15 @@ class SignupSerializer(serializers.Serializer):
             raise serializers.ValidationError({"password": error.messages})
 
         return attrs
+
+
+# 로그인 입력 검증
+class LoginSerializer(serializers.Serializer):
+    # 형식 오류도 "이메일 또는 비밀번호를 확인해 주세요"로 통일하려고 EmailField 대신 CharField
+    email = serializers.CharField()
+    password = serializers.CharField(write_only=True)
+
+
+# 로그아웃 입력 검증
+class LogoutSerializer(serializers.Serializer):
+    refresh = serializers.CharField()

@@ -1,15 +1,20 @@
+from django.contrib.auth.models import update_last_login
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db.models.functions import Collate
+from django.utils import timezone
 from rest_framework import serializers, status
-from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from common.exceptions import InvalidCredentials
 
 from .models import Region, User
-from .serializers import SignupSerializer
+from .serializers import LoginSerializer, LogoutSerializer, SignupSerializer
 
 
 # 시·군·구 목록 (회원가입 지역 선택용)
@@ -102,6 +107,25 @@ def check_nickname(request):
     return Response({"available": True, "message": "사용할 수 있는 닉네임이에요."})
 
 
+# 응답에 담을 사용자 기본 정보 (회원가입·로그인·내 정보 공용)
+def user_summary(user):
+    region = None
+    if user.region is not None:
+        region = {
+            "region_code": user.region.region_code,
+            "sido_name": user.region.sido_name,
+            "sigungu_name": user.region.sigungu_name,
+        }
+
+    return {
+        "id": user.id,
+        "email": user.email,
+        "nickname": user.nickname,
+        "profile_image_url": None,  # shortcut: 이미지 업로드 (공통 API) 구현 전이라 항상 None
+        "region": region,
+    }
+
+
 # 회원가입 (가입 즉시 로그인 상태가 되도록 토큰까지 발급)
 @api_view(["POST"])
 @permission_classes([AllowAny])
@@ -122,32 +146,74 @@ def signup(request):
                 household_size=data.get("household_size"),
                 preferred_cuisines=data.get("preferred_cuisines", []),
             )
-            token = Token.objects.create(user=user)
+            refresh = RefreshToken.for_user(user)
     except IntegrityError:
         # 검사 통과 후 저장 사이에 같은 이메일·닉네임이 먼저 가입된 경우
         raise serializers.ValidationError("이미 사용 중인 이메일 또는 닉네임이에요.")
 
     # 3. 명세의 응답 모양으로 옮겨 담음
-    region = None
-    if user.region is not None:
-        region = {
-            "region_code": user.region.region_code,
-            "sido_name": user.region.sido_name,
-            "sigungu_name": user.region.sigungu_name,
-        }
-
-    user_data = {
-        "id": user.id,
-        "email": user.email,
-        "nickname": user.nickname,
-        "profile_image_url": None,
-        "region": region,
-    }
-
     return Response(
         {
-            "user": user_data,
-            "token": token.key,
+            "user": user_summary(user),
+            "access": str(refresh.access_token),
+            "refresh": str(refresh),
         },
         status=status.HTTP_201_CREATED,
     )
+
+
+# 로그인
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def login(request):
+    # 1. 입력 검사 (빈 값이면 400)
+    serializer = LoginSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    email = serializer.validated_data["email"]
+    password = serializer.validated_data["password"]
+
+    # 2. 사용자 확인 (어느 쪽이 틀렸는지 알려 주지 않도록 실패는 한 가지로 통일)
+    user = User.objects.filter(email__iexact=email).first()
+    if user is None or not user.is_active or not user.check_password(password):
+        raise InvalidCredentials()
+
+    # 3. 마지막 로그인 시각 기록 + 토큰 발급
+    update_last_login(None, user)
+    refresh = RefreshToken.for_user(user)
+
+    return Response(
+        {
+            "user": user_summary(user),
+            "access": str(refresh.access_token),
+            "refresh": str(refresh),
+        }
+    )
+
+
+# 로그아웃 (refresh를 블랙리스트에 등록해 더는 재발급에 못 쓰게 함)
+@api_view(["POST"])
+def logout(request):
+    serializer = LogoutSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+
+    try:
+        RefreshToken(serializer.validated_data["refresh"]).blacklist()
+    except TokenError:
+        pass  # 이미 만료·블랙리스트된 refresh면 이미 로그아웃된 상태라 그대로 성공 처리
+
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# 내 정보
+@api_view(["GET"])
+def me(request):
+    user = request.user
+    data = user_summary(user)
+    data["bio"] = user.bio or None
+    data["household_size"] = user.household_size
+    data["preferred_cuisines"] = user.preferred_cuisines
+    data["is_public"] = user.is_public
+    data["pending_follow_request_cnt"] = 0  # shortcut: 팔로우(COM-09) 모델이 생기면 실제 개수로
+    data["date_joined"] = timezone.localtime(user.date_joined)
+
+    return Response(data)

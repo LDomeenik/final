@@ -9,6 +9,7 @@ from rest_framework.exceptions import (
     ValidationError,
 )
 from rest_framework.views import exception_handler
+from rest_framework_simplejwt.exceptions import InvalidToken
 
 
 # API 명세의 에러 코드용 예외
@@ -56,6 +57,7 @@ class ExternalAPIError(APIException):
 DEFAULT_ERRORS = {
     ValidationError: ("validation_error", "입력값을 확인해 주세요."),
     NotAuthenticated: ("not_authenticated", "로그인이 필요해요."),
+    InvalidToken: ("token_invalid", "로그인이 만료됐어요. 다시 로그인해 주세요."),
     AuthenticationFailed: ("not_authenticated", "로그인이 필요해요."),
     PermissionDenied: ("permission_denied", "권한이 없어요."),
     NotFound: ("not_found", "요청한 정보를 찾을 수 없어요."),
@@ -131,6 +133,9 @@ def custom_exception_handler(exc, context):
         # raise ConflictError("이미 처리된 재료예요.")처럼 직접 넘긴 문구가 있으면 그 문구를 사용
         detail = response.data.get("detail") if isinstance(response.data, dict) else None
         has_custom_detail = detail is not None and str(detail) != str(exc.default_detail)
+        # simplejwt는 항상 자체 문구를 detail에 담아 보내므로 명세 문구를 사용
+        if isinstance(exc, InvalidToken):
+            has_custom_detail = False
         error["message"] = str(detail) if has_custom_detail else (message or str(detail))
 
     response.data = {"error": error}
