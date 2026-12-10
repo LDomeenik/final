@@ -5,11 +5,11 @@
 from datetime import date
 from decimal import Decimal
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 from ingredients.models import Ingredient, IngredientGroup
 
-from .services import calculate_expiry_date
+from .services import calculate_days_left, calculate_expiry_date, get_available_storages
 from .units import convert_to_default_unit
 
 
@@ -44,6 +44,9 @@ class CalculateExpiryDateTests(TestCase):
     def test_보관할_수_없는_위치면_ValueError(self):
         with self.assertRaises(ValueError):
             calculate_expiry_date(self.egg, Ingredient.Storage.FREEZER, date(2026, 12, 8))
+
+    def test_일수가_있는_위치만_보관_가능(self):
+        self.assertEqual(get_available_storages(self.egg), ["fridge"])
 
 
 # 기본 단위로 변환
@@ -106,3 +109,22 @@ class ConvertToDefaultUnitTests(TestCase):
     def test_모르는_단위면_ValueError(self):
         with self.assertRaises(ValueError):
             convert_to_default_unit(self.green_onion, 1, "단")
+
+    def test_기본_단위가_없는_재료면_ValueError(self):
+        salt = self.make_ingredient("소금", Ingredient.QuantityMode.PRESENCE, None)
+
+        with self.assertRaises(ValueError):
+            convert_to_default_unit(salt, 1, "g")
+
+
+# 남은 일수 계산
+class CalculateDaysLeftTests(SimpleTestCase):
+
+    def test_기한_전이면_양수(self):
+        self.assertEqual(calculate_days_left(date(2026, 12, 13), today=date(2026, 12, 10)), 3)
+
+    def test_기한_당일이면_0(self):
+        self.assertEqual(calculate_days_left(date(2026, 12, 10), today=date(2026, 12, 10)), 0)
+
+    def test_기한이_지나면_음수(self):
+        self.assertEqual(calculate_days_left(date(2026, 12, 9), today=date(2026, 12, 10)), -1)

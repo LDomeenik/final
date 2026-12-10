@@ -77,7 +77,10 @@ def convert_to_default_unit(ingredient, quantity, unit):
 
     # 입력 단위와 재료 기본 단위의 종류가 다르면 중단 (예: g → ml)
     kind, factor = UNIT_TABLE[unit]
-    default_kind = DEFAULT_UNIT_KIND[ingredient.default_unit]
+    default_kind = DEFAULT_UNIT_KIND.get(ingredient.default_unit)
+
+    if default_kind is None:
+        raise ValueError(f"{ingredient.ingredient_name}은(는) 수량을 입력하지 않는 재료예요.")
 
     if kind != default_kind:
         raise ValueError(
