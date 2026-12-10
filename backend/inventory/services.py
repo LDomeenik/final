@@ -170,7 +170,8 @@ def get_expiry_status(item, days_left):
     """
     남은 일수로 소비기한 상태를 정합니다.
 
-    - 반환: ok(4일 이상) / expiring(0~3일) / expired(지남) / check_needed(지남 + 확인 요청에 응답 전)
+    - 반환: ok(4일 이상) / expiring(0~3일) / expired(지남)
+      / check_needed(지남 + 확인 요청에 응답 전)
     """
     if days_left > EXPIRING_DAYS:
         return "ok"

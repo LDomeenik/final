@@ -8,6 +8,8 @@ from decimal import Decimal
 import time_machine
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
+from rest_framework.test import APIClient
 
 from ingredients.models import Ingredient, IngredientGroup
 
@@ -203,3 +205,99 @@ class CreateInventoryItemsTests(TestCase):
 
         self.assertEqual(InventoryItem.objects.count(), 0)
         self.assertEqual(InventoryEvent.objects.count(), 0)
+
+
+# 재료 직접 추가 API (POST /api/v1/inventory-items/)
+class InventoryItemCreateAPITests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        # 테스트용 데이터: 사용자, 계란(개수·냉장만), 대파(g·채소)
+        cls.user = get_user_model().objects.create_user(
+            email="api@example.com",
+            password="pass1234!",
+            nickname="API테스터",
+        )
+        egg_group = IngredientGroup.objects.create(group_name="계란", category="유제품·계란")
+        cls.egg = Ingredient.objects.create(
+            group=egg_group,
+            ingredient_name="계란",
+            default_storage=Ingredient.Storage.FRIDGE,
+            fridge_days=21,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=Ingredient.QuantityMode.COUNT,
+            default_unit="개",
+        )
+        onion_group = IngredientGroup.objects.create(group_name="대파", category="채소·과일")
+        cls.green_onion = Ingredient.objects.create(
+            group=onion_group,
+            ingredient_name="대파",
+            default_storage=Ingredient.Storage.FRIDGE,
+            fridge_days=7,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=Ingredient.QuantityMode.AMOUNT,
+            default_unit="g",
+        )
+        cls.url = reverse("inventory_item_list")
+
+    def setUp(self):
+        # 로그인한 상태로 요청 (인증 방식이 JWT로 바뀌어도 이 테스트는 그대로)
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    @time_machine.travel("2026-12-10 12:00 +0900")
+    def test_정상이면_201과_냉장고_형식으로_응답(self):
+        body = {"items": [{"ingredient_id": self.green_onion.pk, "quantity": "0.5", "unit": "kg"}]}
+
+        response = self.client.post(self.url, body, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        item = response.json()["created_items"][0]
+        self.assertEqual(item["zone"], "vegetable")
+        self.assertEqual(item["quantity"]["remaining"], 500)
+        self.assertEqual(item["quantity"]["text"], "많음")
+        self.assertEqual(
+            item["expiry"],
+            {
+                "expected_date": "2026-12-17",
+                "days_left": 7,
+                "status": "ok",
+                "source": "auto",
+            },
+        )
+        self.assertEqual(InventoryItem.objects.filter(user=self.user).count(), 1)
+
+    def test_검증_오류면_400과_항목_위치로_응답하고_아무것도_저장하지_않음(self):
+        body = {
+            "items": [
+                {"ingredient_id": self.green_onion.pk, "quantity": 100},
+                {
+                    "ingredient_id": self.egg.pk,
+                    "quantity": 10,
+                    "purchase_date": "2099-01-01",
+                    "storage": "freezer",
+                },
+            ]
+        }
+
+        response = self.client.post(self.url, body, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        error = response.json()["error"]
+        self.assertEqual(error["code"], "validation_error")
+        self.assertEqual(set(error["fields"]), {"items.1.purchase_date", "items.1.storage"})
+        self.assertEqual(InventoryItem.objects.count(), 0)  # 0번 항목도 저장되지 않음
+
+    def test_빈_목록이면_400(self):
+        response = self.client.post(self.url, {"items": []}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("items", response.json()["error"]["fields"])
+
+    def test_로그인하지_않으면_401(self):
+        self.client.force_authenticate(user=None)
+        body = {"items": [{"ingredient_id": self.egg.pk, "quantity": 10}]}
+
+        response = self.client.post(self.url, body, format="json")
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["error"]["code"], "not_authenticated")
