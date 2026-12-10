@@ -175,3 +175,110 @@ class JWTErrorTests(APITestCase):
         self.assertEqual(
             response.data["error"]["message"], "로그인이 만료됐어요. 다시 로그인해 주세요."
         )
+
+
+# 로그인
+class LoginTests(APITestCase):
+    def setUp(self):
+        self.url = reverse("login")
+        self.user = User.objects.create_user(
+            email="taken@example.com",
+            password="fridge1234!",
+            nickname="dang",
+        )
+
+    def test_로그인_성공(self):
+        # 가입 때와 대소문자가 달라도 같은 이메일로 봄
+        data = {"email": "TAKEN@example.com", "password": "fridge1234!"}
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        access = AccessToken(response.data["access"])
+        self.assertEqual(str(access["user_id"]), str(self.user.id))
+        self.assertEqual(response.data["user"]["nickname"], "dang")
+
+        self.user.refresh_from_db()
+        self.assertIsNotNone(self.user.last_login)
+
+    def test_비밀번호가_틀리면_401(self):
+        data = {"email": "taken@example.com", "password": "wrong1234!"}
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(response.data["error"]["code"], "invalid_credentials")
+
+    def test_없는_이메일도_같은_401(self):
+        data = {"email": "nobody@example.com", "password": "fridge1234!"}
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(response.data["error"]["code"], "invalid_credentials")
+
+    def test_탈퇴한_사용자는_로그인_불가(self):
+        self.user.is_active = False
+        self.user.save()
+        data = {"email": "taken@example.com", "password": "fridge1234!"}
+
+        response = self.client.post(self.url, data, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
+# 토큰 재발급·로그아웃·내 정보
+class TokenFlowTests(APITestCase):
+    def setUp(self):
+        User.objects.create_user(
+            email="taken@example.com",
+            password="fridge1234!",
+            nickname="dang",
+        )
+        data = {"email": "taken@example.com", "password": "fridge1234!"}
+        response = self.client.post(reverse("login"), data, format="json")
+        self.access = response.data["access"]
+        self.refresh = response.data["refresh"]
+
+    def test_재발급하면_이전_refresh는_다시_못씀(self):
+        url = reverse("token_refresh")
+
+        response = self.client.post(url, {"refresh": self.refresh}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertNotEqual(response.data["refresh"], self.refresh)
+
+        # 회전 후 이전 refresh는 블랙리스트
+        response = self.client.post(url, {"refresh": self.refresh}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(response.data["error"]["code"], "token_invalid")
+
+    def test_로그아웃하면_refresh_무효(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {self.access}")
+
+        response = self.client.post(reverse("logout"), {"refresh": self.refresh}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+
+        response = self.client.post(
+            reverse("token_refresh"), {"refresh": self.refresh}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_내_정보(self):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {self.access}")
+
+        response = self.client.get(reverse("me"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["nickname"], "dang")
+        self.assertIsNone(response.data["bio"])
+        self.assertTrue(response.data["is_public"])
+
+    def test_토큰_없이_내_정보는_401(self):
+        response = self.client.get(reverse("me"))
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(response.data["error"]["code"], "not_authenticated")
