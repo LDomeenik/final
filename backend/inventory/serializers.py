@@ -43,7 +43,7 @@ class InventoryItemCreateSerializer(serializers.Serializer):
 
     # 필드 정의: 형식 검사 (값의 의미는 validate()에서 검사)
     ingredient_id = serializers.PrimaryKeyRelatedField(
-        queryset=Ingredient.objects.all(),
+        queryset=Ingredient.objects.select_related("group"),
         source="ingredient",  # 검증 후 validated_data에는 "ingredient"(객체)로 들어감
         error_messages={
             "does_not_exist": "목록에 없는 재료예요.",
