@@ -5,9 +5,12 @@
 
 from datetime import timedelta
 
+from django.db import transaction
 from django.utils import timezone
 
 from ingredients.models import Ingredient
+
+from .models import InventoryEvent, InventoryItem
 
 
 # 보관 위치별 기준 일수
@@ -80,3 +83,57 @@ def calculate_days_left(expiry_date, today=None):
     today = today or timezone.localdate()
 
     return (expiry_date - today).days
+
+
+# 재고 등록 (재료 직접 추가, 이후 캡처 확정에서도 재사용)
+@transaction.atomic
+def create_inventory_items(user, items):
+    """
+    검증이 끝난 재료 목록을 재고로 저장하고, 건마다 created 이벤트를 기록합니다.
+    한 건이라도 실패하면 전체를 저장하지 않습니다 (하나의 트랜잭션).
+
+    - user: 재고 주인 (User)
+    - items: serializer가 정리한 목록
+      [{ingredient, quantity, unit, purchase_date, storage, price, (capture_item)}]
+    - 반환: 만든 재고 목록 (list[InventoryItem])
+    """
+
+    # 오늘 날짜는 한 번만 구해 모든 건에 같이 씀 (자정에 걸쳐도 날짜가 섞이지 않게)
+    today = timezone.localdate()
+    created_items = []
+
+    for data in items:
+        ingredient = data["ingredient"]
+        storage = data["storage"]
+
+        # 예상 소비기한 = 구매일 + 보관 위치별 일수
+        expiry_date = calculate_expiry_date(ingredient, storage, data["purchase_date"])
+
+        # 재고 생성 (처음 등록할 때는 최초 수량 = 남은 수량)
+        item = InventoryItem.objects.create(
+            user=user,
+            ingredient=ingredient,
+            capture_item=data.get("capture_item"),  # 직접 추가는 None
+            purchase_date=data["purchase_date"],
+            initial_quantity=data["quantity"],
+            remaining_quantity=data["quantity"],
+            unit=data["unit"],
+            purchase_price=data["price"],
+            storage=storage,
+            expected_expiry_date=expiry_date,
+        )
+
+        # created 이벤트: 등록 시점 남은 일수는 임박 가점 조건 판단에 사용 (SCR-01)
+        InventoryEvent.objects.create(
+            item=item,
+            event_type=InventoryEvent.EventType.CREATED,
+            quantity_delta=data["quantity"],
+            storage_after=storage,
+            expiry_after=expiry_date,
+            days_left=calculate_days_left(expiry_date, today),
+            effective_date=today,
+        )
+
+        created_items.append(item)
+
+    return created_items

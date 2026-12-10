@@ -5,11 +5,19 @@
 from datetime import date
 from decimal import Decimal
 
+import time_machine
+from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 
 from ingredients.models import Ingredient, IngredientGroup
 
-from .services import calculate_days_left, calculate_expiry_date, get_available_storages
+from .models import InventoryEvent, InventoryItem
+from .services import (
+    calculate_days_left,
+    calculate_expiry_date,
+    create_inventory_items,
+    get_available_storages,
+)
 from .units import convert_to_default_unit
 
 
@@ -119,7 +127,6 @@ class ConvertToDefaultUnitTests(TestCase):
 
 # 남은 일수 계산
 class CalculateDaysLeftTests(SimpleTestCase):
-
     def test_기한_전이면_양수(self):
         self.assertEqual(calculate_days_left(date(2026, 12, 13), today=date(2026, 12, 10)), 3)
 
@@ -128,3 +135,71 @@ class CalculateDaysLeftTests(SimpleTestCase):
 
     def test_기한이_지나면_음수(self):
         self.assertEqual(calculate_days_left(date(2026, 12, 9), today=date(2026, 12, 10)), -1)
+
+
+# 재고 등록 서비스
+class CreateInventoryItemsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        # 테스트용 데이터: 사용자 1명, 계란 (냉장 21일, 냉동·실온 불가)
+        cls.user = get_user_model().objects.create_user(
+            email="tester@example.com",
+            password="pass1234!",
+            nickname="테스터",
+        )
+        group = IngredientGroup.objects.create(group_name="계란", category="유제품·계란")
+        cls.egg = Ingredient.objects.create(
+            group=group,
+            ingredient_name="계란",
+            default_storage=Ingredient.Storage.FRIDGE,
+            fridge_days=21,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=Ingredient.QuantityMode.COUNT,
+            default_unit="개",
+        )
+
+    def make_data(self, storage, purchase_date=date(2026, 12, 10)):
+        # serializer가 정리한 뒤의 모양 (계란 10개, 5,000원)
+        return {
+            "ingredient": self.egg,
+            "quantity": Decimal("10"),
+            "unit": "개",
+            "purchase_date": purchase_date,
+            "storage": storage,
+            "price": 5000,
+        }
+
+    # 오늘을 12/10(한국 시간)로 고정
+    @time_machine.travel("2026-12-10 12:00 +0900")
+    def test_재고와_created_이벤트를_함께_만듦(self):
+        # 구매일 12/5 (등록일 12/10과 다르게 해서 days_left가 오늘 기준인지 확인)
+        created = create_inventory_items(self.user, [self.make_data("fridge", date(2026, 12, 5))])
+
+        # 재고: 최초 수량 = 남은 수량, 소비기한 = 12/5 + 21일
+        self.assertEqual(len(created), 1)
+        item = created[0]
+        self.assertEqual(item.user, self.user)
+        self.assertEqual(item.initial_quantity, Decimal("10"))
+        self.assertEqual(item.remaining_quantity, Decimal("10"))
+        self.assertEqual(item.purchase_price, 5000)
+        self.assertEqual(item.expected_expiry_date, date(2026, 12, 26))
+        self.assertEqual(item.status, InventoryItem.Status.ACTIVE)
+
+        # 이벤트: 정확히 1건 (아니면 get()에서 오류)
+        event = item.events.get()
+        self.assertEqual(event.event_type, InventoryEvent.EventType.CREATED)
+        self.assertEqual(event.quantity_delta, Decimal("10"))
+        self.assertEqual(event.storage_after, Ingredient.Storage.FRIDGE)
+        self.assertEqual(event.expiry_after, date(2026, 12, 26))
+        self.assertEqual(event.days_left, 16)  # 12/26 - 12/10
+        self.assertEqual(event.effective_date, date(2026, 12, 10))
+
+    def test_한_건이라도_실패하면_전부_저장하지_않음(self):
+        # 두 번째 건은 계란 냉동 (serializer를 거치지 않고 직접 넣어 서비스의 안전장치를 확인)
+        items = [self.make_data("fridge"), self.make_data("freezer")]
+
+        with self.assertRaises(ValueError):
+            create_inventory_items(self.user, items)
+
+        self.assertEqual(InventoryItem.objects.count(), 0)
+        self.assertEqual(InventoryEvent.objects.count(), 0)
