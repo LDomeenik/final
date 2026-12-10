@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -38,7 +39,8 @@ ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 INSTALLED_APPS = [
     # third-party apps
     "rest_framework",
-    "rest_framework.authtoken",
+    "rest_framework_simplejwt",
+    "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
     "accounts",
     "ingredients",
@@ -141,9 +143,9 @@ CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 
 # Django REST Framework
 REST_FRAMEWORK = {
-    # 요청 헤더의 "Authorization: Token <토큰>"으로 로그인한 사용자를 찾음
+    # 요청 헤더의 "Authorization: Bearer <access>"로 로그인한 사용자를 찾음
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.TokenAuthentication",
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],
     # 기본은 로그인 필요, 비회원 API는 view에서 AllowAny로 따로 열어 줌
     "DEFAULT_PERMISSION_CLASSES": [
@@ -156,4 +158,13 @@ REST_FRAMEWORK = {
     ],
     # 에러 응답을 {"error": {...}} 형식으로 통일
     "EXCEPTION_HANDLER": "common.exceptions.custom_exception_handler",
+}
+
+# JWT 설정 (API 명세 0.1)
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=14),
+    # 재발급할 때 refresh도 새로 주고, 이전 refresh는 블랙리스트 등록
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
 }

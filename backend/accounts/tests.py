@@ -1,7 +1,7 @@
 from django.urls import reverse
 from rest_framework import status
-from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
+from rest_framework_simplejwt.tokens import AccessToken
 
 from .models import Region, User
 
@@ -114,7 +114,10 @@ class SignupTests(APITestCase):
         # 응답 모양과 토큰
         self.assertEqual(response.data["user"]["region"]["sigungu_name"], "유성구")
         self.assertIsNone(response.data["user"]["profile_image_url"])
-        self.assertEqual(response.data["token"], Token.objects.get(user=user).key)
+        # access 토큰 안에 가입한 사용자 id가 들어 있는지
+        access = AccessToken(response.data["access"])
+        self.assertEqual(str(access["user_id"]), str(user.id))
+        self.assertIn("refresh", response.data)
         self.assertNotIn("password", response.data["user"])
 
     def test_지역_없이_가입(self):
@@ -158,3 +161,17 @@ class SignupTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("지역을 다시 선택해 주세요.", response.content.decode())
+
+
+# JWT 인증 에러
+class JWTErrorTests(APITestCase):
+    def test_위조된_토큰은_token_invalid(self):
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer invalid.token.value")
+
+        response = self.client.get(reverse("region_list"))
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(response.data["error"]["code"], "token_invalid")
+        self.assertEqual(
+            response.data["error"]["message"], "로그인이 만료됐어요. 다시 로그인해 주세요."
+        )

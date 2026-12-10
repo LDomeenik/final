@@ -3,10 +3,10 @@ from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db.models.functions import Collate
 from rest_framework import serializers, status
-from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import Region, User
 from .serializers import SignupSerializer
@@ -122,7 +122,7 @@ def signup(request):
                 household_size=data.get("household_size"),
                 preferred_cuisines=data.get("preferred_cuisines", []),
             )
-            token = Token.objects.create(user=user)
+            refresh = RefreshToken.for_user(user)
     except IntegrityError:
         # 검사 통과 후 저장 사이에 같은 이메일·닉네임이 먼저 가입된 경우
         raise serializers.ValidationError("이미 사용 중인 이메일 또는 닉네임이에요.")
@@ -147,7 +147,8 @@ def signup(request):
     return Response(
         {
             "user": user_data,
-            "token": token.key,
+            "access": str(refresh.access_token),
+            "refresh": str(refresh),
         },
         status=status.HTTP_201_CREATED,
     )
