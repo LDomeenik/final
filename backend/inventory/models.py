@@ -22,7 +22,7 @@ class InventoryItem(models.Model):
     - parent_item: 소분 전 원래 재고 (DB 컬럼명: parent_item_id, 소분한 새 건만)
     - purchase_date: 구매일
     - initial_quantity: 최초 수량 (presence 재료는 NULL)
-    - remaining_quantity: 남은 수량 (presence 재료는 NULL)
+    - remaining_quantity: 남은 수량 (presence 재료는 NULL, 0 이상)
     - unit: 표준 단위 (개 / g / ml, presence 재료는 NULL)
     - purchase_price: 구매 가격 (원, 미입력 시 NULL)
     - storage: 현재 보관 위치 (fridge / freezer / room)
@@ -30,9 +30,10 @@ class InventoryItem(models.Model):
     - opened_at: 개봉일
     - expected_expiry_date: 예상 소비기한
     - expiry_source: 소비기한 산정 출처 (auto / manual)
-    - status: 재고 상태 (active / used_up / discarded / shared)
+    - status: 재고 상태 (active / used_up / discarded / shared / cancelled)
+    - check_requested_at: "아직 있나요?" 확인 요청을 보낸 시각 (배치 중복 방지)
     - last_checked_at: 마지막 "아직 있나요?" 응답 시각
-    - created_at: 등록 시각
+    - created_at: 등록 시각 (가점 조건 "등록 다음 날부터" 판단에 사용)
     - updated_at: 수정 시각
     """
 
@@ -46,6 +47,7 @@ class InventoryItem(models.Model):
         USED_UP = "used_up", "다 씀"
         DISCARDED = "discarded", "버림"
         SHARED = "shared", "나눔 완료"
+        CANCELLED = "cancelled", "등록 취소"
 
     # 필드 정의: 식별자·연결
     item_id = models.BigAutoField(primary_key=True)
@@ -114,6 +116,7 @@ class InventoryItem(models.Model):
         choices=Status.choices,
         default=Status.ACTIVE,
     )
+    check_requested_at = models.DateTimeField(null=True, blank=True)
     last_checked_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -126,6 +129,14 @@ class InventoryItem(models.Model):
             models.Index(
                 fields=["user", "status", "expected_expiry_date"],
                 name="idx_inv_user_status_expiry",
+            ),
+        ]
+        constraints = [
+            # 남은 수량은 0 이상 (presence 재료는 NULL 허용, 동시 차감 시 마지막 안전장치)
+            models.CheckConstraint(
+                condition=models.Q(remaining_quantity__isnull=True)
+                | models.Q(remaining_quantity__gte=0),
+                name="chk_inv_remaining_non_negative",
             ),
         ]
 
@@ -151,10 +162,11 @@ class InventoryEvent(models.Model):
     - storage_after: 변경 후 보관 위치 (storage_changed·split일 때)
     - expiry_before: 변경 전 예상 소비기한
     - expiry_after: 변경 후 예상 소비기한
-    - days_left: 이벤트 시점의 남은 일수 (기한이 지나면 음수)
+    - days_left: 이벤트 시점의 남은 일수 (기한이 지나면 음수, created는 등록 시점)
     - response: 확인 응답 (still_have / used_up / discarded, check_response일 때)
     - reverted_event: 취소 대상 이벤트 (DB 컬럼명: reverted_event_id, reverted일 때)
     - related_item: 소분 상대 재고 (DB 컬럼명: related_item_id, split일 때)
+    - effective_date: 리포트 집계 날짜 (한국 시간, reverted는 원래 이벤트의 날짜)
     - created_at: 발생 시각
 
     (completion_id·post_id는 recipe_completion·post 테이블이 생길 때 추가)
@@ -247,6 +259,8 @@ class InventoryEvent(models.Model):
         null=True,
         blank=True,
     )
+    # 리포트는 이 날짜로 집계 (취소 이벤트도 원래 날짜에 반영되도록 created_at과 따로 둠)
+    effective_date = models.DateField()
     created_at = models.DateTimeField(auto_now_add=True)
 
     # 데이터베이스 정의
@@ -256,8 +270,8 @@ class InventoryEvent(models.Model):
         indexes = [
             models.Index(fields=["item", "created_at"], name="idx_inventory_event_item"),
             models.Index(
-                fields=["event_type", "created_at"],
-                name="idx_inventory_event_type_time",
+                fields=["event_type", "effective_date"],
+                name="idx_inventory_event_type_date",
             ),
         ]
 
