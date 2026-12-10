@@ -11,8 +11,16 @@ from rest_framework import serializers
 
 from ingredients.models import Ingredient
 
-from .services import get_available_storages
+from .models import InventoryItem
+from .services import (
+    calculate_days_left,
+    get_available_storages,
+    get_expiry_status,
+    get_quantity_level,
+)
+from .services import get_zone as calculate_zone
 from .units import convert_to_default_unit
+
 
 # DB에 저장할 수 있는 최대 수량 (inventory_item.remaining_quantity: NUMERIC(10,2))
 MAX_QUANTITY = Decimal("99999999.99")
@@ -155,3 +163,89 @@ class InventoryItemBulkCreateSerializer(serializers.Serializer):
         if not 1 <= len(value) <= MAX_ITEMS:
             raise serializers.ValidationError(f"재료는 1~{MAX_ITEMS}개까지 한 번에 넣을 수 있어요.")
         return value
+
+
+# 남은 양 단계 → 화면 문구
+LEVEL_TEXT = {"many": "많음", "half": "반쯤", "little": "조금"}
+
+
+# 숫자를 JSON 숫자로 (Decimal은 DRF가 문자열로 바꾸기 때문에, 정수면 int·아니면 float)
+def to_number(value):
+    if value is None:
+        return None
+    return int(value) if value == value.to_integral_value() else float(value)
+
+
+# 재고 응답 (냉장고 목록·재료 추가 결과 공용)
+class InventoryItemSerializer(serializers.ModelSerializer):
+    """
+    재고 1건을 API 명세의 냉장고 목록 형식으로 내보냅니다.
+    zone·quantity·expiry는 DB에 없는 표시용 값이라 서버가 계산합니다.
+    """
+
+    ingredient = serializers.SerializerMethodField()
+    zone = serializers.SerializerMethodField()
+    quantity = serializers.SerializerMethodField()
+    expiry = serializers.SerializerMethodField()
+
+    class Meta:
+        model = InventoryItem
+        fields = [
+            "item_id",
+            "ingredient",
+            "storage",
+            "zone",
+            "purchase_date",
+            "purchase_price",
+            "is_opened",
+            "quantity",
+            "expiry",
+            "created_at",
+        ]
+
+    # 재료 요약 (그림 키·수량 방식 포함)
+    def get_ingredient(self, obj):
+        ingredient = obj.ingredient
+        return {
+            "ingredient_id": ingredient.ingredient_id,
+            "ingredient_name": ingredient.ingredient_name,
+            "group_id": ingredient.group.group_id,
+            "group_name": ingredient.group.group_name,
+            "icon": ingredient.group.icon,
+            "quantity_mode": ingredient.quantity_mode,
+        }
+
+    def get_zone(self, obj):
+        return calculate_zone(obj)
+
+    # 수량 표시 (개수 / 많음·반쯤·조금 / 있음)
+    def get_quantity(self, obj):
+        mode = obj.ingredient.quantity_mode
+        remaining = to_number(obj.remaining_quantity)
+
+        if mode == Ingredient.QuantityMode.PRESENCE:
+            level, text = None, "있음"
+        elif mode == Ingredient.QuantityMode.COUNT:
+            level, text = None, f"{remaining}{obj.unit}"
+        else:
+            level = get_quantity_level(obj.remaining_quantity, obj.initial_quantity)
+            text = LEVEL_TEXT[level]
+
+        return {
+            "mode": mode,
+            "remaining": remaining,
+            "initial": to_number(obj.initial_quantity),
+            "unit": obj.unit,
+            "level": level,
+            "text": text,
+        }
+
+    # 소비기한 표시 (남은 일수·상태는 오늘 기준으로 매번 계산)
+    def get_expiry(self, obj):
+        days_left = calculate_days_left(obj.expected_expiry_date)
+        return {
+            "expected_date": obj.expected_expiry_date,
+            "days_left": days_left,
+            "status": get_expiry_status(obj, days_left),
+            "source": obj.expiry_source,
+        }

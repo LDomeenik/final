@@ -4,6 +4,7 @@
 """
 
 from datetime import timedelta
+from decimal import Decimal
 
 from django.db import transaction
 from django.utils import timezone
@@ -137,3 +138,63 @@ def create_inventory_items(user, items):
         created_items.append(item)
 
     return created_items
+
+
+# 임박 기준 (남은 일수 이하면 임박, 점수 규칙의 조건 값과 같게 관리)
+EXPIRING_DAYS = 3
+
+# 냉장 보관 재료의 칸 배치 (재료 그룹 분류 → 칸)
+FRIDGE_ZONE_BY_CATEGORY = {
+    "채소·과일": "vegetable",
+    "음료·소스·양념": "door",
+}
+
+
+# 냉장고 그림의 칸
+def get_zone(item):
+    """
+    보관 위치와 재료 그룹 분류로 냉장고 그림의 칸을 정합니다. (DB에 저장하지 않음)
+
+    - item: 재고 (InventoryItem, ingredient__group을 함께 불러온 것)
+    - 반환: freezer / fridge_shelf / vegetable / door / room_shelf
+    """
+    if item.storage == Ingredient.Storage.FREEZER:
+        return "freezer"
+    if item.storage == Ingredient.Storage.ROOM:
+        return "room_shelf"
+    return FRIDGE_ZONE_BY_CATEGORY.get(item.ingredient.group.category, "fridge_shelf")
+
+
+# 소비기한 상태
+def get_expiry_status(item, days_left):
+    """
+    남은 일수로 소비기한 상태를 정합니다.
+
+    - 반환: ok(4일 이상) / expiring(0~3일) / expired(지남) / check_needed(지남 + 확인 요청에 응답 전)
+    """
+    if days_left > EXPIRING_DAYS:
+        return "ok"
+    if days_left >= 0:
+        return "expiring"
+
+    # 기한이 지났고, 확인 요청을 보냈는데 그 뒤로 응답이 없으면 확인 필요
+    requested = item.check_requested_at
+    answered = item.last_checked_at
+    if requested and (answered is None or answered < requested):
+        return "check_needed"
+    return "expired"
+
+
+# 남은 양 단계 (amount 재료)
+def get_quantity_level(remaining, initial):
+    """
+    남은 비율로 화면 단계(많음/반쯤/조금)를 정합니다.
+
+    - 반환: many(0.6 이상) / half(0.3 이상) / little(0.3 미만)
+    """
+    ratio = remaining / initial if initial else 0
+    if ratio >= Decimal("0.6"):
+        return "many"
+    if ratio >= Decimal("0.3"):
+        return "half"
+    return "little"
