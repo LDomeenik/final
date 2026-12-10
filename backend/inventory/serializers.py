@@ -21,7 +21,6 @@ from .services import (
 from .services import get_zone as calculate_zone
 from .units import convert_to_default_unit
 
-
 # DB에 저장할 수 있는 최대 수량 (inventory_item.remaining_quantity: NUMERIC(10,2))
 MAX_QUANTITY = Decimal("99999999.99")
 
