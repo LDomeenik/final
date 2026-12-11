@@ -147,7 +147,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 - `capped`: 하루 가점 상한으로 잘렸으면 `true` (화면에 "오늘 가점 상한 도달" 표시)
 - 여러 규칙이 함께 적용되면 `delta`는 합계, `reason`은 대표 사유 1개
 
-**badges_earned**: 뱃지를 판정하는 API 응답에 포함 (없으면 빈 배열)
+**badges_earned**: 뱃지를 판정하는 API 응답에 포함 (없으면 빈 배열, 뱃지(SCR-03, P1)를 구현하기 전에는 항상 빈 배열)
 
 ```json
 { "badges_earned": [{ "code": "first_capture", "name": "첫 캡처 등록", "icon": "badge_first_capture" }] }
@@ -444,7 +444,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 {
   "results": [
     { "group_id": 3, "group_name": "계란", "category": "유제품·계란", "icon": "egg" },
-    { "group_id": 7, "group_name": "대파", "category": "채소", "icon": "green_onion" }
+    { "group_id": 7, "group_name": "대파", "category": "채소·과일", "icon": "green_onion" }
   ]
 }
 ```
@@ -674,10 +674,13 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 #### `GET /inventory-items/{item_id}/`: 재고 상세 (INV-05)
 
+- active가 아닌 내 재고(다 씀·버림·나눔·등록 취소)도 조회할 수 있습니다. (이력 확인용, `status`로 구분)
+
 **Response `200`**: 냉장고 목록의 재고 형식에 아래 필드를 더해 응답
 
 ```json
 {
+  "status": "active",
   "remaining_value": 1800,
   "opened_at": null,
   "available_storages": ["fridge", "freezer"],
@@ -691,6 +694,9 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 }
 ```
 
+- `status`: `active` / `used_up` / `discarded` / `shared` / `cancelled` (active가 아니면 수정·이동·다 씀·버림 버튼을 숨김)
+- `remaining_value`: 구매 가격 × 남은 수량 ÷ 처음 수량 (원 단위 반올림), presence 재료는 구매 가격 전액, 가격 미입력이면 `null`
+- `events`: 최신순 전체
 - `parent_item_id`: 소분으로 나뉜 건이면 원래 건의 ID
 - `share_post_id`: 연결된 진행 중 나눔 글이 있으면 ID ("나눔하기" 대신 "나눔 글 보기", "나눔 중인 재료예요" 표시)
 - `cancelable`: 등록 취소가 가능한지 (created 이후 다른 이벤트가 없을 때, INV-07)
@@ -706,17 +712,19 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 | 필드 | 생성 이벤트 | 규칙 |
 | :--- | --- | --- |
-| `is_opened: true` | opened | 개봉 개념이 없는 재료는 불가, 소비기한 = MIN(현재, 오늘 + opened_days) |
-| `remaining_quantity` | adjusted | count 재료, 0 초과 initial 이하 (0은 "다 씀" 사용 안내) |
+| `is_opened: true` | opened | 개봉 개념이 없는 재료는 불가, `false`는 불가, 소비기한 = MIN(현재, 오늘 + opened_days) (manual 기한에도 적용), 이미 개봉했으면 변경 없음 |
+| `remaining_quantity` | adjusted | count 재료, 0 초과 initial 이하의 정수 (0은 "다 씀" 사용 안내) |
 | `remaining_level` | adjusted | amount 재료, `many` / `half` / `little` → 처음 양의 80% / 50% / 20%로 저장, 이미 그 단계면 변경 없음 (화면 문구 "지금 남은 양") |
-| `expected_expiry_date` | (이벤트 없음, expiry_source = manual) | 오늘 이후 날짜 |
+| `expected_expiry_date` | (이벤트 없음, expiry_source = manual) | 오늘 또는 그 이후 날짜 |
 
 - 남은 양은 **늘리는 것도 가능**합니다. (처음 양까지) 늘어난 만큼은 `value_delta`를 마이너스로 기록해 앞선 소진 기록을 바로잡습니다.
+- `value_delta` = 구매 가격 × (바뀌기 전 − 후 수량) ÷ 처음 수량 (원 단위 반올림, 가격 미입력이면 `null`)
+- 바뀔 것이 없는 요청(이미 개봉, 이미 그 단계, 같은 수량)은 이벤트 없이 `200`으로 현재 상태를 응답합니다.
 - 보관 위치는 이 API가 아니라 `POST .../move/`로 바꿉니다.
 
 **Response `200`**: 재고 상세와 같은 형식 (`score`는 `null`)
 
-- **Errors**: `400 validation_error` (두 종류 이상 동시 수정, 처음 양 초과), `409 conflict` (active가 아님)
+- **Errors**: `400 validation_error` (두 종류 이상 동시 수정, 수량 관리 방식에 맞지 않는 필드, 0 이하·처음 양 초과·정수 아님, 개봉 불가 재료, 지난 날짜), `404 not_found` (다른 사용자의 재고), `409 conflict` (active가 아님)
 
 #### `POST /inventory-items/{item_id}/move/`: 보관 위치 변경·소분 (INV-05, INV-09)
 
@@ -729,13 +737,13 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | 필드 | 필수 | 규칙 |
 | :--- | :---: | --- |
 | storage | O | available_storages 안에서만, 현재와 다른 값 |
-| quantity | | 비우거나 남은 양 전부면 **통째로 이동** (P0), 일부면 **소분** (P1), presence 재료는 통째로만 |
+| quantity | | 비우거나 남은 양 전부면 **통째로 이동** (P0), 일부면 **소분** (P1, 구현 전까지 `400`), presence 재료는 값이 와도 무시하고 통째로 |
 
 - **소비기한 계산**
   - 냉동으로 옮기면 오늘 + 냉동 일수
   - 냉동에서 꺼내면(해동) MIN(현재 소비기한, 오늘 + 해동 후 일수(없으면 1일))
   - 그 외에는 MIN(현재 소비기한, 오늘 + 새 보관 위치 일수)
-  - manual이면 유지
+  - manual이면 유지 (해동 여부 `thawed`는 그대로 응답)
 - **통째로 이동**: storage 변경, 위 규칙으로 소비기한 재계산, `storage_changed` 이벤트
 - **소분**: 원래 건의 수량·구매 가격을 줄이고, 옮긴 만큼 새 재고를 만듦
   - 새 건 가격 = 원래 가격 × (옮긴 수량 / 원래 처음 수량), 두 건의 가격 합은 원래 가격과 같음
@@ -756,12 +764,17 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - 통째로 이동하면 `new_item`은 `null`
 - `thawed`: 냉동에서 꺼낸 이동이면 `true` → 화면에 "해동한 재료는 빨리 드세요" 표시
 - 임박 경고("상하지 않았는지 확인해 주세요")는 프론트가 `expiry.status`로 판단해 확인 창에 표시합니다.
-- **Errors**: `400 validation_error` (쓸 수 없는 보관 위치, 남은 양 초과, presence 재료 소분, 기한이 지난 재고를 냉동으로 이동), `409 conflict` (active가 아님)
+- `item`은 재고 상세 형식입니다. (이동 이벤트가 `events` 맨 위에 포함)
+- **Errors**: `400 validation_error` (지금과 같은 보관 위치, 쓸 수 없는 보관 위치, 0 이하·남은 양 초과, 일부 수량(P1 구현 전), 기한이 지난 재고를 냉동으로 이동), `404 not_found` (다른 사용자의 재고), `409 conflict` (active가 아님)
 
 #### `POST /inventory-items/{item_id}/use-up/` · `POST /inventory-items/{item_id}/discard/`: 다 씀·버림 (INV-06)
 
 - 본문 없음
 - 재고 행을 잠근 뒤 상태를 확인하므로, 같은 요청을 두 번 보내면 두 번째는 `409`입니다.
+- **처리** (한 트랜잭션, 잠금 순서: 재고 행 → 이번 주 점수 행)
+  - `status`를 `used_up` / `discarded`로 바꾸고 남은 수량을 0으로 만듦 (presence 재료는 수량 `null` 그대로)
+  - 이벤트(`used_up` / `discarded`) 기록: `quantity_delta` = −남은 양, `value_delta` = 남은 가치 (presence 재료는 구매 가격 전액, 가격 미입력이면 `null`), `days_left` = 처리 시점 남은 일수
+  - 점수 판정·기록 (2.5 참고), 점수 기록이 실패하면 재고 변경과 이벤트도 함께 취소
 
 **Response `200`**
 
@@ -772,15 +785,16 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
   "event_id": 9050,
   "value_delta": 1800,
   "message": "1,800원어치 폐기",
-  "score": { "delta": -5, "reason": "두부 1,800원어치 폐기", "current_score": 61, "capped": false },
+  "score": { "delta": -2, "reason": "두부 1,800원어치 폐기", "current_score": 58, "capped": false },
   "revertible_until": "2026-11-28T10:30:00+09:00"
 }
 ```
 
-- 다 씀은 등록 당일이면 `score.delta = 0`, `reason = "등록 당일 처리는 점수가 없어요"`
+- `message`: 금액이 있으면 `"1,800원어치 다 씀"` / `"1,800원어치 폐기"`, 가격 미입력이면 `"두부 다 씀"` / `"두부 폐기"`
+- 다 씀은 등록 당일이면 `score.delta = 0`, `reason = "등록 당일 처리는 점수가 없어요"` (점수 이벤트 없음)
 - `revertible_until` = MIN(처리 + 24시간, 처리한 주의 다음 월요일 00:30)
 - 토스트의 취소 버튼은 `revertible_until`까지 `POST /inventory-events/{event_id}/revert/` (P1)를 호출합니다.
-- **Errors**: `409 conflict` (이미 처리된 재고)
+- **Errors**: `404 not_found` (다른 사용자의 재고), `409 conflict` (이미 처리된 재고, "이미 처리된 재료예요.")
 
 ---
 
@@ -1025,7 +1039,19 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 ### 2.5 점수 피드백 (SCR-01)
 
 - 별도 API 없이, 점수가 바뀔 수 있는 API의 응답에 [`score` 객체](#07-공통-객체)를 포함합니다.
-- 점수 규칙별 값과 공식(임박 가중치, 폐기 감점 단위, 하루 상한)은 데이터 준비 단계에서 정해 `score_rule` 시드로 적재합니다.
+- 점수 규칙 값은 `score_rule`에 데이터 마이그레이션(`scores/0002_seed_score_rules`)으로 넣고, Admin(ADM-04)에서 조정합니다.
+
+| 규칙 | 초기 점수 | 조건 |
+| :--- | --- | --- |
+| expiring_used | +3, 남은 일수가 하루 적을수록 +1 (D-3 +3 ~ D-day +6) | 등록 다음 날부터 + 처리 시 남은 일수 0~3일 + 등록 시 임박이 아니었음 + 직접 수정한 소비기한(manual)이 아님 |
+| used_up | +2 | 등록 다음 날부터, 임박 가점 조건을 채우지 못한 다 씀 (기한이 지난 재료 포함) |
+| discarded | 1,000원당 −1 (올림, 최소 −1 ~ 최대 −10), 가격 미입력 −3 | 등록일과 관계없음 |
+| shared_done | +3 | 연결된 재고가 active일 때 (P1) |
+| neglected | 하루 −1, 재료 1건당 최대 3일 | BAT-02 (P1) |
+
+- **하루 가점 상한**: 가점 규칙 전체 합계 +20 (서비스 상수 `DAILY_BONUS_CAP`, 감점은 상한과 무관), 넘으면 남은 만큼만 반영하고 `capped = true`, `reason` 뒤에 " (오늘 가점 상한 도달)"
+- 실제 반영 점수가 0이면(조건 미충족, 상한 도달, 꺼진 규칙) 점수 이벤트를 만들지 않습니다.
+- 이번 주 점수 행을 잠근 뒤 계산하므로, 같은 사용자의 처리가 동시에 들어와도 하루 상한이 깨지지 않습니다.
 
 | 점수가 바뀌는 API | 적용 규칙 |
 | :--- | --- |
@@ -1038,7 +1064,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 - 남은 양 수정(`PATCH`), 보관 위치 변경·소분(`move`), 등록 취소(`cancel`)에는 점수가 없습니다. (`score: null`)
 - 가점 조건을 채우지 못하면 `score.delta = 0`과 이유를 응답합니다.
-- 프론트는 `score`가 있으면 토스트("+8점 · 임박 재료 2개 소진", "0점 · 등록 당일 처리는 점수가 없어요")와 게이지 애니메이션을 띄우고, 게이지 값은 `current_score`로 갱신합니다.
+- 프론트는 `score`가 있으면 토스트("+5점 · 임박 재료 두부 소진", "-2점 · 두부 1,800원어치 폐기", "0점 · 등록 당일 처리는 점수가 없어요")와 게이지 애니메이션을 띄우고, 게이지 값은 `current_score`로 갱신합니다.
 
 ---
 
@@ -1156,7 +1182,7 @@ MVP 시연은 명령을 직접 실행하며, 스케줄러(cron 등)는 배포(�
 | ADM-01 | 관리 명령 + Django Admin (django-import-export) | `python manage.py seed_reference` (시·군·구, 재료 그룹·표준 재료·그림 키, 상품명 매핑, 시작 화면 칩), 이후 CSV 가져오기 | 최초 1회, 기준값 수정은 Admin |
 | ADM-02 | 관리 명령 | `import_recipes` → `split_recipe_ingredients` → `embed_recipes` | 최초 1회, 이후 필요 시 |
 | ADM-03 | Django Admin | 매칭 실패 재료 모아 보기, 일괄 그룹 연결 액션 | 수시 |
-| ADM-04 | 데이터 마이그레이션 또는 관리 명령 + Django Admin | `seed_scoring` (점수 규칙·뱃지) | 최초 1회 |
+| ADM-04 | 데이터 마이그레이션 + Django Admin | 점수 규칙: `scores/0002_seed_score_rules` (`migrate` 때 적용), 뱃지: SCR-03 구현 때 추가 | 최초 1회, 값 조정은 Admin |
 | NOTI-01 | 서비스 내부 함수 | 댓글·반응·팔로우·팔로우 요청·승인·거래 상태·뱃지 처리 안에서 호출 | 이벤트 발생 시 |
 | BAT-01 | 관리 명령 | `notify_expiring` | 매일 09:00 |
 | BAT-02 | 관리 명령 | `check_expired` (확인 요청·재요청·방치 감점) | 매일 00:10 |

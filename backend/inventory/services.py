@@ -3,7 +3,7 @@
 뷰와 시리얼라이저는 이 함수들을 불러서 사용합니다.
 """
 
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from common.exceptions import ConflictError
 from ingredients.models import Ingredient
+from scores.services import apply_judgement, judge_discard, judge_use_up
 
 from .models import InventoryEvent, InventoryItem
 
@@ -480,3 +481,92 @@ def update_inventory_item(item_id, field, value):
         days_left=calculate_days_left(item.expected_expiry_date, today),
         effective_date=today,
     )
+
+
+# 처리 취소 가능 시각 (INV-07: 24시간 이내 + 처리한 주가 확정되기 전)
+REVERT_HOURS = 24
+WEEK_FINALIZE_TIME = time(0, 30)  # 월요일 주간 점수 확정 배치 시각
+
+
+def calculate_revertible_until(processed_at):
+    """
+    처리 취소가 가능한 마지막 시각을 계산합니다.
+    = MIN(처리 + 24시간, 처리한 주의 다음 월요일 00:30) (한국 시간)
+
+    - processed_at: 처리 시각 (aware datetime)
+    - 반환: 한국 시간 aware datetime (초 단위)
+    """
+    local = timezone.localtime(processed_at)
+    next_monday = local.date() + timedelta(days=7 - local.weekday())
+    week_deadline = datetime.combine(next_monday, WEEK_FINALIZE_TIME, tzinfo=local.tzinfo)
+
+    until = min(local + timedelta(hours=REVERT_HOURS), week_deadline)
+    return until.replace(microsecond=0)
+
+
+# 다 씀·버림 처리 (INV-06)
+FINISH_STATUS = {
+    InventoryEvent.EventType.USED_UP: InventoryItem.Status.USED_UP,
+    InventoryEvent.EventType.DISCARDED: InventoryItem.Status.DISCARDED,
+}
+
+
+@transaction.atomic
+def finish_inventory_item(item_id, event_type):
+    """
+    재고를 잠근 뒤 다 씀·버림으로 끝내고, 이벤트와 점수를 한 트랜잭션에서 기록합니다.
+    점수 기록이 실패하면 재고 변경과 이벤트도 함께 취소됩니다.
+
+    잠금 순서: 재고 행 → 주간 점수 행 (요리 완료 REC-05도 같은 순서로 잠가 교착을 피함)
+
+    - item_id: 재고 ID (소유자 확인은 뷰에서 get_user_item()으로 먼저 함)
+    - event_type: InventoryEvent.EventType.USED_UP 또는 DISCARDED
+    - 반환: (재고 이벤트, score 딕셔너리)
+    - 예외: active가 아니면 ConflictError (409)
+    """
+    item = (
+        InventoryItem.objects.select_for_update()
+        .select_related("ingredient", "user")
+        .get(pk=item_id)
+    )
+
+    if item.status != InventoryItem.Status.ACTIVE:
+        raise ConflictError("이미 처리된 재료예요.")
+
+    today = timezone.localdate()
+    days_left = calculate_days_left(item.expected_expiry_date, today)
+
+    # 금액은 수량을 0으로 바꾸기 전에 계산 (presence 재료는 구매 가격 전액)
+    value = calculate_remaining_value(item)
+    before = item.remaining_quantity
+
+    # 재고 변경: 상태 + 남은 수량 0 (presence 재료는 수량이 없으므로 그대로 NULL)
+    item.status = FINISH_STATUS[event_type]
+    if before is not None:
+        item.remaining_quantity = Decimal("0")
+    item.save(update_fields=["status", "remaining_quantity", "updated_at"])
+
+    # 이력 (이벤트 합계 = 현재 수량이 되도록 남은 양 전부를 음수로 기록)
+    event = InventoryEvent.objects.create(
+        item=item,
+        event_type=event_type,
+        quantity_delta=-before if before is not None else None,
+        value_delta=value,
+        days_left=days_left,
+        effective_date=today,
+    )
+
+    # 점수 판정 → 기록 (같은 트랜잭션)
+    if event_type == InventoryEvent.EventType.USED_UP:
+        created_days_left = (
+            item.events.filter(event_type=InventoryEvent.EventType.CREATED)
+            .values_list("days_left", flat=True)
+            .first()
+        )
+        judgement = judge_use_up(item, days_left, created_days_left, today)
+    else:
+        judgement = judge_discard(item, value)
+
+    score = apply_judgement(item.user, judgement, item=item, inventory_event=event, today=today)
+
+    return event, score

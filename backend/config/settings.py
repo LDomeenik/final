@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     "ingredients",
     "captures",
     "inventory",
+    "scores",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
