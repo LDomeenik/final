@@ -197,7 +197,7 @@ final/
 │       │   └── layout/     # 상단 메뉴 (AppHeader)
 │       ├── layouts/        # DefaultLayout(메뉴 있음), BlankLayout(메뉴 없음)
 │       ├── router/         # 페이지 주소, 로그인 가드
-│       ├── stores/         # Pinia 스토어 (toast 등)
+│       ├── stores/         # Pinia 스토어 (toast, auth)
 │       └── views/          # 화면 (기능별 폴더: fridge/, recipe/ ...)
 ├── docker-compose.yml      # PostgreSQL 16 + pgvector
 └── .env.example            # 환경변수 예시 (실제 값은 .env, 커밋 금지)
@@ -472,7 +472,7 @@ type(scope): 요약 (#이슈번호)
 - [ ] 시작 화면(비회원 재료 선택·레시피 결과)·로그인·회원가입
 - [ ] 캡처 업로드·인식 확인 화면
 - [ ] 냉장고(재고 그림·상세 패널)
-- [ ] JWT 인터셉터 (access 만료 시 재발급, 401 처리 규칙)
+- [x] JWT 인터셉터 (access 만료 시 재발급, 401 처리 규칙)
 - [ ] 추천 목록(한 문장 요청 입력 포함)·레시피 상세·요리 완료 화면
 - [ ] 점수 변화 표시
 
