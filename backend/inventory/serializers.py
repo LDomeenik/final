@@ -429,7 +429,8 @@ class InventoryEventSerializer(serializers.ModelSerializer):
 # 재고 상세 (목록 형식 + 상세 패널용 필드)
 class InventoryItemDetailSerializer(InventoryItemSerializer):
     """
-    재고 1건을 상세 패널 형식으로 내보냅니다. 목록 형식(InventoryItemSerializer)을 상속해 필드를 더합니다.
+    재고 1건을 상세 패널 형식으로 내보냅니다.
+    목록 형식(InventoryItemSerializer)을 상속해 필드를 더합니다.
 
     - status: 재고 상태 (active가 아닌 재고도 조회 가능, 명세 보완)
     - remaining_value: 남은 가치 (원)

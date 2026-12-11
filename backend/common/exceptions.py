@@ -111,7 +111,7 @@ def custom_exception_handler(exc, context):
     - fields: 입력값 오류(validation_error)일 때만 포함
     - 처리하지 못한 예외(서버 오류 500)는 DRF·Django 기본 처리에 맡김
     """
-    
+
     # Django 예외를 DRF 예외로 바꿈 (get_object_or_404 등이 Http404를 던짐)
     if isinstance(exc, Http404):
         exc = NotFound()
