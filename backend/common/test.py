@@ -2,9 +2,8 @@
 공통 에러 응답 형식을 확인하는 테스트입니다.
 """
 
-from django.urls import reverse
 from django.test import SimpleTestCase
-
+from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 

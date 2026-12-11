@@ -48,6 +48,7 @@ class Ingredient(models.Model):
     - freezer_days: 냉동 보관 시 소비기한 일수 (NULL이면 냉동 보관 불가)
     - room_days: 실온 보관 시 소비기한 일수 (NULL이면 실온 보관 불가)
     - opened_days: 개봉 후 소비기한 일수 (개봉 개념이 없으면 NULL)
+    - thawed_days: 냉동에서 꺼낸 뒤(해동) 냉장·실온 소비기한 일수 (NULL이면 1일)
     - expiry_basis: 기준값 출처 (mfds_ref / general / adjusted)
     - quantity_mode: 수량 관리 방식 (count / amount / presence)
     - default_unit: 표준 단위 (개 / g / ml, presence 재료는 NULL)
@@ -86,6 +87,7 @@ class Ingredient(models.Model):
     freezer_days = models.PositiveSmallIntegerField(null=True, blank=True)
     room_days = models.PositiveSmallIntegerField(null=True, blank=True)
     opened_days = models.PositiveSmallIntegerField(null=True, blank=True)
+    thawed_days = models.PositiveSmallIntegerField(null=True, blank=True)
 
     expiry_basis = models.CharField(max_length=10, choices=ExpiryBasis.choices)
     quantity_mode = models.CharField(max_length=10, choices=QuantityMode.choices)

@@ -4,15 +4,18 @@
 """
 
 from datetime import timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import Count, F, Q
+from django.db.models import Count, F, Prefetch, Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from ingredients.models import Ingredient
 
 from .models import InventoryEvent, InventoryItem
+
+from common.exceptions import ConflictError
 
 
 # 보관 위치별 기준 일수
@@ -254,4 +257,227 @@ def get_inventory_summary(user, today=None):
         total_count=Count("item_id"),
         expiring_count=Count("item_id", filter=expiring),
         check_needed_count=Count("item_id", filter=check_needed),
+    )
+
+
+# 재고 상세 조회 (내 재고만, 재료·그룹·이벤트 함께 조회)
+def get_user_item(user, item_id):
+    """
+    로그인한 사용자의 재고 한 건을 상세 응답에 필요한 데이터와 함께 조회합니다.
+    상태(active 여부)와 상관없이 조회하고, 없거나 다른 사용자의 재고면 404입니다.
+
+    - user: 재고 주인 (User)
+    - item_id: 재고 ID
+    - 반환: 재고 (InventoryItem, events는 최신순으로 미리 불러옴)
+    """
+    queryset = InventoryItem.objects.select_related("ingredient__group").prefetch_related(
+        Prefetch("events", queryset=InventoryEvent.objects.order_by("-created_at", "-event_id"))
+    )
+    return get_object_or_404(queryset, pk=item_id, user=user)
+
+
+# 남은 가치 (원)
+def calculate_remaining_value(item):
+    """
+    구매 가격 중 아직 남아 있는 몫을 계산합니다. (데이터 명세: 가격 x 남은 수량 / 처음 수량)
+
+    - item: 재고 (InventoryItem)
+    - 반환: 원 단위 정수 (반올림), 가격 미입력이면 None
+      presence 재료는 수량이 없으므로 구매 가격 전액
+    """
+
+    # 가격이 없을 경우
+    if item.purchase_price is None:
+        return None
+
+    # presence 재료면 (수량이 None)
+    if item.initial_quantity is None:
+        return item.purchase_price
+
+    # 그 외는 비율로 계산 후 원 단위 반올림
+    value = (item.purchase_price * item.remaining_quantity) / item.initial_quantity
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+# 등록 취소 가능 여부 (INV-07: 등록 이후 다른 처리가 없는 재고만)
+def is_cancelable(item):
+    """
+    등록(created) 이후 다른 처리가 없는 보관 중 재고인지 확인합니다.
+    이벤트가 created 하나 뿐이면 등록 후 아무 처리도 하지 않은 상태입니다.
+
+    - item: 재고 (get_user_item()으로 이벤트를 미리 불러온 것)
+    - 반환: bool
+    """
+
+    return item.status == InventoryItem.Status.ACTIVE and len(item.events.all()) == 1
+
+
+# 보관 위치를 바꿀 때 새 예상 소비기한
+def calculate_moved_expiry_date(item, new_storage, today):
+    """
+    보관 위치를 바꿀 때의 새 예상 소비기한을 계산합니다. (기능 명세 INV-05)
+
+    - item: 재고 (지금 보관 위치·소비기한·재료를 가진 것)
+    - new_storage: 옮길 보관 위치
+    - today: 기준 날짜 (변경일)
+    - 반환: (새 예상 소비기한, 해동 여부)
+    """
+    ingredient = item.ingredient
+    current = item.expected_expiry_date
+    thawed = (
+        item.storage == Ingredient.Storage.FREEZER and new_storage != Ingredient.Storage.FREEZER
+    )
+
+    # 직접 수정한 기한은 그대로 (해동 여부는 그대로 알려줌)
+    if item.expiry_source == InventoryItem.ExpirySource.MANUAL:
+        return current, thawed
+
+    # 냉동으로: 오늘 + 냉동 일수 (늘어날 수 있음)
+    if new_storage == Ingredient.Storage.FREEZER:
+        days = get_storage_days(ingredient, Ingredient.Storage.FREEZER)
+        return today + timedelta(days=days), thawed
+
+    # 해동: MIN(현재, 오늘 + 해동 후 일수(없으면 1일))
+    if thawed:
+        days = 1 if ingredient.thawed_days is None else ingredient.thawed_days
+        return min(current, today + timedelta(days=days)), thawed
+
+    # 그 외: MIN(현재, 오늘 + 새 위치 일수)
+    days = get_storage_days(ingredient, new_storage)
+    return min(current, today + timedelta(days=days)), thawed
+
+
+# 보관 위치 통째로 이동 (P0, 소분은 INV-09)
+@transaction.atomic
+def move_inventory_item(item_id, storage):
+    """
+    재고를 잠근 뒤 보관 위치와 예상 소비기한을 바꾸고 storage_changed 이벤트를 기록합니다.
+
+    - item_id: 재고 ID (소유자 확인은 뷰에서 get_user_item()으로 먼저 함)
+    - storage: 옮길 보관 위치 (serializer 검증을 마친 값)
+    - 반환: 해동 여부 (bool)
+    - 예외: active가 아니면 ConflictError (409)
+    """
+    # 행 잠금: 이 트랜잭션이 끝날 때까지 다른 요청이 같은 재고를 바꾸지 못함
+    item = InventoryItem.objects.select_for_update().select_related("ingredient").get(pk=item_id)
+
+    if item.status != InventoryItem.Status.ACTIVE:
+        raise ConflictError("보관 중인 재료만 옮길 수 있어요.")
+
+    today = timezone.localdate()
+    before_storage, before_expiry = item.storage, item.expected_expiry_date
+    new_expiry, thawed = calculate_moved_expiry_date(item, storage, today)
+
+    # 재고 변경
+    item.storage = storage
+    item.expected_expiry_date = new_expiry
+    item.save(update_fields=["storage", "expected_expiry_date", "updated_at"])
+
+    # 이력
+    InventoryEvent.objects.create(
+        item=item,
+        event_type=InventoryEvent.EventType.STORAGE_CHANGED,
+        storage_before=before_storage,
+        storage_after=storage,
+        expiry_before=before_expiry,
+        expiry_after=new_expiry,
+        days_left=calculate_days_left(new_expiry, today),
+        effective_date=today,
+    )
+
+    return thawed
+
+
+# 남은 양이 바뀔 때의 금액 변화 (원)
+def calculate_value_delta(item, before, after):
+    """
+    남은 양이 before → after로 바뀔 때의 금액 변화를 계산합니다.
+    줄어들면 소진 금액(양수), 늘어나면 앞선 기록을 바로잡는 음수입니다.
+
+    - item: 재고 (구매 가격·처음 수량을 가진 것)
+    - before, after: 바뀌기 전·후 남은 수량 (Decimal)
+    - 반환: 원 단위 정수 (반올림), 가격 미입력이면 None
+    """
+    if item.purchase_price is None:
+        return None
+
+    value = (item.purchase_price * (before - after)) / item.initial_quantity
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+# 남은 양 단계 → 처음 양 대비 비율 (API 명세: 80% / 50% / 20%)
+LEVEL_RATIOS = {"many": Decimal("0.8"), "half": Decimal("0.5"), "little": Decimal("0.2")}
+
+
+# 재고 수정 (개봉·남은 양·소비기한, 한 번에 한 종류)
+@transaction.atomic
+def update_inventory_item(item_id, field, value):
+    """
+    재고를 잠근 뒤 요청 종류에 따라 수정하고, 필요한 이벤트를 기록합니다.
+    바뀔 것이 없으면(이미 개봉, 이미 그 단계) 아무것도 바꾸지 않습니다.
+
+    - item_id: 재고 ID (소유자 확인은 뷰에서 get_user_item()으로 먼저 함)
+    - field, value: serializer가 정리한 수정 종류와 값
+    - 예외: active가 아니면 ConflictError (409)
+    """
+    item = InventoryItem.objects.select_for_update().select_related("ingredient").get(pk=item_id)
+
+    if item.status != InventoryItem.Status.ACTIVE:
+        raise ConflictError("보관 중인 재료만 수정할 수 있어요.")
+
+    today = timezone.localdate()
+
+    # 개봉: 소비기한 = MIN(현재, 오늘 + 개봉 후 일수), manual이어도 적용
+    if field == "is_opened":
+        if item.is_opened:
+            return  # 이미 개봉 → 변경 없음
+
+        before_expiry = item.expected_expiry_date
+        new_expiry = min(before_expiry, ...)
+
+        item.is_opened = True
+        item.opened_at = today
+        item.expected_expiry_date = new_expiry
+        item.save(update_fields=["is_opened", "opened_at", "expected_expiry_date", "updated_at"])
+
+        InventoryEvent.objects.create(
+            item=item,
+            event_type=InventoryEvent.EventType.OPENED,
+            expiry_before=before_expiry,
+            expiry_after=new_expiry,
+            days_left=calculate_days_left(new_expiry, today),
+            effective_date=today,
+        )
+        return
+
+    # 소비기한 직접 수정: 이후 자동 재계산 제외, 이벤트 없음
+    if field == "expected_expiry_date":
+        item.expected_expiry_date = value
+        item.expiry_source = InventoryItem.ExpirySource.MANUAL
+        item.save(update_fields=["expected_expiry_date", "expiry_source", "updated_at"])
+        return
+
+    # 남은 양 수정 (count: 개수 그대로 / amount: 단계 → 비율)
+    before = item.remaining_quantity
+    if field == "remaining_level":
+        # 이미 그 단계 안이면 바꾸지 않음
+        if get_quantity_level(before, item.initial_quantity) == value:
+            return
+        after = (item.initial_quantity * LEVEL_RATIOS[value]).quantize(Decimal("0.01"))
+    else:
+        after = value
+
+    if after == before:
+        return
+
+    item.remaining_quantity = after
+    item.save(update_fields=["remaining_quantity", "updated_at"])
+
+    InventoryEvent.objects.create(
+        item=item,
+        event_type=InventoryEvent.EventType.ADJUSTED,
+        quantity_delta=after - before,
+        value_delta=calculate_value_delta(item, before, after),
+        days_left=calculate_days_left(item.expected_expiry_date, today),
+        effective_date=today,
     )
