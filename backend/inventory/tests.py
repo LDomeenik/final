@@ -2,13 +2,14 @@
 재고 기능 테스트입니다.
 """
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import time_machine
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from ingredients.models import Ingredient, IngredientGroup
@@ -301,3 +302,159 @@ class InventoryItemCreateAPITests(TestCase):
 
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.json()["error"]["code"], "not_authenticated")
+
+
+# 냉장고 조회 API (GET /api/v1/inventory-items/)
+@time_machine.travel(date(2026, 12, 11), tick=False)
+class InventoryItemListAPITests(TestCase):
+    """
+    오늘을 2026-12-11로 고정하고 냉장고 목록·요약을 확인합니다.
+
+    - A 냉장 12/13 (D-2, expiring) / B 냉장 12/25 (ok) / C 냉동 12/31 (ok)
+    - D 냉장 12/05 (기한 지남 + 확인 요청에 응답 없음, check_needed)
+    - E 등록 취소 / F 다른 사용자 재고 → 목록·요약에 나오면 안 됨
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.user = User.objects.create_user(
+            email="fridge@example.com", password="pass1234!", nickname="냉장고주인"
+        )
+        cls.other = User.objects.create_user(
+            email="other@example.com", password="pass1234!", nickname="다른사람"
+        )
+
+        group = IngredientGroup.objects.create(group_name="계란", category="유제품·계란")
+        cls.egg = Ingredient.objects.create(
+            group=group,
+            ingredient_name="계란",
+            default_storage=Ingredient.Storage.FRIDGE,
+            fridge_days=21,
+            freezer_days=30,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=Ingredient.QuantityMode.COUNT,
+            default_unit="개",
+        )
+
+        # 소비기한을 직접 넣어서 남은 일수가 바로 보이게 함
+        cls.a = cls.make_item(cls.user, date(2026, 12, 13))
+        cls.b = cls.make_item(cls.user, date(2026, 12, 25))
+        cls.c = cls.make_item(cls.user, date(2026, 12, 31), storage=Ingredient.Storage.FREEZER)
+        cls.d = cls.make_item(
+            cls.user,
+            date(2026, 12, 5),
+            check_requested_at=timezone.make_aware(datetime(2026, 12, 6, 9, 0)),
+        )
+        cls.e = cls.make_item(cls.user, date(2026, 12, 20), status=InventoryItem.Status.CANCELLED)
+        cls.f = cls.make_item(cls.other, date(2026, 12, 12))
+
+        cls.url = reverse("inventory_item_list")
+
+    @classmethod
+    def make_item(cls, user, expiry_date, storage=Ingredient.Storage.FRIDGE, **extra):
+        # 테스트용 재고 1건 (계란 1개)
+        return InventoryItem.objects.create(
+            user=user,
+            ingredient=cls.egg,
+            purchase_date=date(2026, 12, 1),
+            initial_quantity=1,
+            remaining_quantity=1,
+            unit="개",
+            storage=storage,
+            expected_expiry_date=expiry_date,
+            **extra,
+        )
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_내_active_재고만_소비기한_순으로_응답(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        ids = [row["item_id"] for row in response.json()["results"]]
+        # D(12/05) → A(12/13) → B(12/25) → C(12/31), E·F는 없음
+        self.assertEqual(ids, [self.d.pk, self.a.pk, self.b.pk, self.c.pk])
+
+    def test_남은_일수와_상태를_오늘_기준으로_계산(self):
+        response = self.client.get(self.url)
+
+        expiry = {row["item_id"]: row["expiry"] for row in response.json()["results"]}
+        self.assertEqual(expiry[self.a.pk]["days_left"], 2)
+        self.assertEqual(expiry[self.a.pk]["status"], "expiring")
+        self.assertEqual(expiry[self.b.pk]["status"], "ok")
+        self.assertEqual(expiry[self.d.pk]["days_left"], -6)
+        self.assertEqual(expiry[self.d.pk]["status"], "check_needed")
+
+    def test_요약_숫자(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(
+            response.json()["summary"],
+            {"total_count": 4, "expiring_count": 1, "check_needed_count": 1},
+        )
+
+    def test_요약과_목록의_status_개수가_같음(self):
+        # 요약(DB 집계)과 목록(파이썬 계산)이 같은 기준인지 확인
+        body = self.client.get(self.url).json()
+        statuses = [row["expiry"]["status"] for row in body["results"]]
+
+        self.assertEqual(body["summary"]["total_count"], len(statuses))
+        self.assertEqual(body["summary"]["expiring_count"], statuses.count("expiring"))
+        self.assertEqual(body["summary"]["check_needed_count"], statuses.count("check_needed"))
+
+    def test_storage_필터는_목록에만_적용(self):
+        response = self.client.get(self.url, {"storage": "fridge"})
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(
+            [row["item_id"] for row in body["results"]], [self.d.pk, self.a.pk, self.b.pk]
+        )
+        self.assertEqual(body["summary"]["total_count"], 4)  # 요약은 전체 기준 그대로
+
+    def test_잘못된_storage면_400(self):
+        response = self.client.get(self.url, {"storage": "abc"})
+
+        self.assertEqual(response.status_code, 400)
+        error = response.json()["error"]
+        self.assertEqual(error["code"], "validation_error")
+        self.assertIn("storage", error["fields"])
+
+    def test_재고가_없으면_빈_목록과_0(self):
+        empty_user = get_user_model().objects.create_user(
+            email="empty@example.com", password="pass1234!", nickname="빈냉장고"
+        )
+        self.client.force_authenticate(user=empty_user)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "summary": {"total_count": 0, "expiring_count": 0, "check_needed_count": 0},
+                "results": [],
+            },
+        )
+
+    def test_로그인하지_않으면_401(self):
+        self.client.force_authenticate(user=None)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["error"]["code"], "not_authenticated")
+
+    def test_재고_수와_상관없이_쿼리_수가_같음(self):
+        # 요약 1번 + 목록 1번 (재료·그룹은 JOIN으로 함께 조회, N+1 방지)
+        with self.assertNumQueries(2):
+            self.client.get(self.url)
+
+        for day in range(14, 19):
+            self.make_item(self.user, date(2026, 12, day))
+
+        with self.assertNumQueries(2):
+            self.client.get(self.url)
