@@ -4,6 +4,8 @@
 
 from datetime import date, datetime
 from decimal import Decimal
+from unittest import mock
+from zoneinfo import ZoneInfo
 
 import time_machine
 from django.contrib.auth import get_user_model
@@ -13,6 +15,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from ingredients.models import Ingredient, IngredientGroup
+from scores.models import ScoreEvent, WeeklyScore
 
 from .models import InventoryEvent, InventoryItem
 from .services import (
@@ -20,6 +23,7 @@ from .services import (
     calculate_expiry_date,
     calculate_moved_expiry_date,
     calculate_remaining_value,
+    calculate_revertible_until,
     calculate_value_delta,
     create_inventory_items,
     get_available_storages,
@@ -1136,3 +1140,238 @@ class InventoryItemUpdateAPITests(TestCase):
         response = self.patch(item, {"is_opened": True})
 
         self.assertEqual(response.status_code, 409)
+
+
+# 처리 취소 가능 시각
+class CalculateRevertibleUntilTests(SimpleTestCase):
+    KST = ZoneInfo("Asia/Seoul")
+
+    def test_평일이면_24시간_뒤(self):
+        processed = datetime(2026, 12, 10, 10, 30, 15, 123456, tzinfo=self.KST)  # 목
+
+        result = calculate_revertible_until(processed)
+
+        self.assertEqual(result, datetime(2026, 12, 11, 10, 30, 15, tzinfo=self.KST))
+
+    def test_일요일이면_다음_월요일_00시_30분까지(self):
+        processed = datetime(2026, 12, 13, 20, 0, tzinfo=self.KST)  # 일
+
+        result = calculate_revertible_until(processed)
+
+        self.assertEqual(result, datetime(2026, 12, 14, 0, 30, tzinfo=self.KST))
+
+    def test_UTC로_들어와도_한국_시간으로_계산(self):
+        processed = datetime(2026, 12, 13, 11, 0, tzinfo=ZoneInfo("UTC"))  # 한국 일 20:00
+
+        result = calculate_revertible_until(processed)
+
+        self.assertEqual(result.isoformat(), "2026-12-14T00:30:00+09:00")
+
+
+# 다 씀·버림 API (POST /api/v1/inventory-items/{item_id}/use-up/ · discard/)
+class InventoryItemFinishAPITests(TestCase):
+    """
+    재고는 2026-12-09에 등록하고, 처리는 2026-12-11에 합니다. (등록 다음 날 이후)
+
+    - 두부: count 재료, 냉장 5일 (등록 시 남은 5일 → 12-11에는 3일 남아 임박)
+    - 돼지고기: amount 재료, 냉장 10일 (12-11에 8일 남음)
+    - 간장: presence 재료, 냉장 365일
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.user = User.objects.create_user(
+            email="finish@example.com", password="pass1234!", nickname="처리하는사람"
+        )
+        cls.other = User.objects.create_user(
+            email="other4@example.com", password="pass1234!", nickname="다른사람4"
+        )
+        cls.tofu = cls.make_ingredient("두부", "가공식품", "count", "개", fridge_days=5)
+        cls.pork = cls.make_ingredient("돼지고기", "육류", "amount", "g", fridge_days=10)
+        cls.soy = cls.make_ingredient("간장", "음료·소스·양념", "presence", None, fridge_days=365)
+
+    @classmethod
+    def make_ingredient(cls, name, category, mode, unit, **days):
+        group = IngredientGroup.objects.create(group_name=name, category=category)
+        return Ingredient.objects.create(
+            group=group,
+            ingredient_name=name,
+            default_storage=Ingredient.Storage.FRIDGE,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=mode,
+            default_unit=unit,
+            **days,
+        )
+
+    def make_item(self, ingredient, quantity, price, user=None, registered=date(2026, 12, 9)):
+        # 실제 등록 흐름(created 이벤트 포함)으로 등록일에 재고 1건
+        with time_machine.travel(registered, tick=False):
+            [item] = create_inventory_items(
+                user or self.user,
+                [
+                    {
+                        "ingredient": ingredient,
+                        "quantity": quantity,
+                        "unit": ingredient.default_unit,
+                        "purchase_date": registered,
+                        "storage": Ingredient.Storage.FRIDGE,
+                        "price": price,
+                    }
+                ],
+            )
+        return item
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+        self.traveller = time_machine.travel("2026-12-11 14:00 +0900", tick=False)
+        self.traveller.start()
+        self.addCleanup(self.traveller.stop)
+
+    def post(self, item, action):
+        name = "inventory_item_use_up" if action == "use-up" else "inventory_item_discard"
+        return self.client.post(reverse(name, args=[item.pk]))
+
+    def test_다_씀이면_수량_0_상태_used_up_이벤트_기록(self):
+        item = self.make_item(self.pork, Decimal("500"), 9000)
+
+        response = self.post(item, "use-up")
+
+        self.assertEqual(response.status_code, 200)
+        item.refresh_from_db()
+        self.assertEqual(item.status, InventoryItem.Status.USED_UP)
+        self.assertEqual(item.remaining_quantity, 0)
+        event = item.events.get(event_type=InventoryEvent.EventType.USED_UP)
+        self.assertEqual(event.quantity_delta, Decimal("-500"))
+        self.assertEqual(event.value_delta, 9000)
+        self.assertEqual(event.days_left, 8)
+        self.assertEqual(response.data["event_id"], event.event_id)
+        self.assertEqual(response.data["message"], "9,000원어치 다 씀")
+
+    def test_일부_쓴_재고는_남은_가치만_기록(self):
+        item = self.make_item(self.pork, Decimal("500"), 9000)
+        item.remaining_quantity = Decimal("250")
+        item.save()
+
+        response = self.post(item, "discard")
+
+        self.assertEqual(response.data["value_delta"], 4500)
+        event = item.events.get(event_type=InventoryEvent.EventType.DISCARDED)
+        self.assertEqual(event.quantity_delta, Decimal("-250"))
+
+    def test_임박이_아닌_재료_다_씀은_used_up_가점(self):
+        item = self.make_item(self.pork, Decimal("500"), 9000)
+
+        response = self.post(item, "use-up")
+
+        self.assertEqual(
+            response.data["score"],
+            {"delta": 2, "reason": "돼지고기 다 씀", "current_score": 52, "capped": False},
+        )
+        score_event = ScoreEvent.objects.get()
+        self.assertEqual(score_event.item_id, item.pk)
+        self.assertEqual(score_event.inventory_event.event_type, "used_up")
+
+    def test_임박_재료_다_씀은_expiring_used_가점(self):
+        item = self.make_item(self.tofu, 2, 1800)  # 12-14까지 → 3일 남음
+
+        response = self.post(item, "use-up")
+
+        self.assertEqual(response.data["score"]["delta"], 3)
+        self.assertEqual(response.data["score"]["reason"], "임박 재료 두부 소진")
+
+    def test_등록_당일_다_씀은_0점_점수_이벤트_없음(self):
+        item = self.make_item(self.pork, Decimal("500"), 9000, registered=date(2026, 12, 11))
+
+        response = self.post(item, "use-up")
+
+        self.assertEqual(response.data["score"]["delta"], 0)
+        self.assertEqual(response.data["score"]["reason"], "등록 당일 처리는 점수가 없어요")
+        self.assertEqual(response.data["score"]["current_score"], 50)
+        self.assertFalse(ScoreEvent.objects.exists())
+
+    def test_버림은_폐기_금액_비례_감점(self):
+        item = self.make_item(self.tofu, 2, 1800)
+
+        response = self.post(item, "discard")
+
+        self.assertEqual(response.data["status"], "discarded")
+        self.assertEqual(response.data["message"], "1,800원어치 폐기")
+        self.assertEqual(response.data["score"]["delta"], -2)
+        self.assertEqual(WeeklyScore.objects.get(user=self.user).current_score, 48)
+
+    def test_presence_재료는_구매_가격_전액_수량은_그대로_null(self):
+        item = self.make_item(self.soy, None, 3500)
+
+        response = self.post(item, "discard")
+
+        self.assertEqual(response.data["value_delta"], 3500)
+        item.refresh_from_db()
+        self.assertIsNone(item.remaining_quantity)
+        self.assertIsNone(item.events.get(event_type="discarded").quantity_delta)
+
+    def test_가격이_없으면_금액_null_기본_감점(self):
+        item = self.make_item(self.tofu, 2, None)
+
+        response = self.post(item, "discard")
+
+        self.assertIsNone(response.data["value_delta"])
+        self.assertEqual(response.data["message"], "두부 폐기")
+        self.assertEqual(response.data["score"]["delta"], -3)
+
+    def test_취소_가능_시각은_24시간_뒤(self):
+        item = self.make_item(self.tofu, 2, 1800)
+
+        response = self.post(item, "use-up")
+
+        self.assertEqual(response.data["revertible_until"], "2026-12-12T14:00:00+09:00")
+
+    def test_두_번째_요청은_409_점수도_한_번만(self):
+        item = self.make_item(self.tofu, 2, 1800)
+        self.post(item, "use-up")
+
+        response = self.post(item, "use-up")
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["error"]["code"], "conflict")
+        self.assertEqual(ScoreEvent.objects.count(), 1)
+
+    def test_다_쓴_재고를_버리면_409(self):
+        item = self.make_item(self.tofu, 2, 1800)
+        self.post(item, "use-up")
+
+        response = self.post(item, "discard")
+
+        self.assertEqual(response.status_code, 409)
+
+    def test_다른_사용자의_재고는_404(self):
+        item = self.make_item(self.tofu, 2, 1800, user=self.other)
+
+        response = self.post(item, "discard")
+
+        self.assertEqual(response.status_code, 404)
+        item.refresh_from_db()
+        self.assertEqual(item.status, InventoryItem.Status.ACTIVE)
+
+    def test_로그인하지_않으면_401(self):
+        item = self.make_item(self.tofu, 2, 1800)
+        self.client.force_authenticate(user=None)
+
+        response = self.post(item, "use-up")
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_점수_기록이_실패하면_재고_변경도_취소(self):
+        item = self.make_item(self.tofu, 2, 1800)
+
+        with mock.patch(
+            "inventory.services.apply_judgement", side_effect=RuntimeError("점수 실패")
+        ):
+            with self.assertRaises(RuntimeError):
+                self.post(item, "use-up")
+
+        item.refresh_from_db()
+        self.assertEqual(item.status, InventoryItem.Status.ACTIVE)
+        self.assertEqual(item.remaining_quantity, 2)
+        self.assertFalse(item.events.filter(event_type="used_up").exists())
