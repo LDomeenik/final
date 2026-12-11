@@ -182,6 +182,64 @@ class InventoryItemListQuerySerializer(serializers.Serializer):
     )
 
 
+# 보관 위치 이동: 요청 검증 (P0는 통째로만, 소분은 INV-09)
+class InventoryItemMoveSerializer(serializers.Serializer):
+    """
+    보관 위치 이동 요청을 지금 재고 상태와 비교해 검증합니다.
+    재고는 뷰가 context["item"]으로 넘깁니다.
+
+    - storage: 옮길 보관 위치 (필수, 지금과 다른 위치, 보관 가능한 위치만)
+    - quantity: 옮길 수량 (생략하거나 남은 양 전부면 통째로 이동)
+    """
+
+    storage = serializers.ChoiceField(
+        choices=Ingredient.Storage.choices,
+        error_messages={"invalid_choice": "보관 위치는 냉장·냉동·실온 중에서 골라 주세요."},
+    )
+    quantity = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+    )
+
+    def validate(self, attrs):
+        item = self.context["item"]
+        ingredient = item.ingredient
+        storage = attrs["storage"]
+        errors = {}
+
+        # 보관 위치: 지금과 같은 위치
+        if storage == item.storage:
+            errors["storage"] = f"이미 {Ingredient.Storage(storage).label} 보관 중이에요."
+        # 보관 위치: 기준 일수가 없는 위치 (예: 계란 냉동)
+        elif storage not in get_available_storages(ingredient):
+            label = Ingredient.Storage(storage).label
+            errors["storage"] = f"{ingredient.ingredient_name}은(는) {label} 보관할 수 없어요."
+        # 보관 위치: 기한이 지난 재료는 냉동 불가
+        elif (
+            storage == Ingredient.Storage.FREEZER
+            and calculate_days_left(item.expected_expiry_date) < 0
+        ):
+            errors["storage"] = "기한이 지난 재료는 냉동할 수 없어요."
+
+        # 수량: presence 재료는 무시 (통째로)
+        quantity = attrs.get("quantity")
+        if quantity is not None and item.remaining_quantity is not None:
+            if quantity <= 0:  # 0 이하
+                errors["quantity"] = "수량은 0보다 커야 해요."
+            elif quantity > item.remaining_quantity:  # 남은 양 초과
+                errors["quantity"] = "남은 양보다 많이 옮길 수 없어요."
+            # TODO(INV-09, P1): 일부만 옮기기(소분) 구현 시 이 오류를 지우고 서비스에서 split 처리
+            elif quantity < item.remaining_quantity:  # 남은 양보다 적음 = 소분
+                errors["quantity"] = "일부만 옮기기는 아직 지원하지 않아요."
+
+        if errors:
+            raise serializers.ValidationError(errors)
+
+        return {"storage": storage}
+
+
 # 남은 양 단계 → 화면 문구
 LEVEL_TEXT = {"many": "많음", "half": "반쯤", "little": "조금"}
 

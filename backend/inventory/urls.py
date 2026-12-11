@@ -11,4 +11,7 @@ urlpatterns = [
     path(
         "inventory-items/<int:item_id>/", views.inventory_item_detail, name="inventory_item_detail"
     ),
+    path(
+        "inventory-items/<int:item_id>/move/", views.inventory_item_move, name="inventory_item_move"
+    ),
 ]

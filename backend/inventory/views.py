@@ -12,6 +12,7 @@ from .serializers import (
     InventoryItemBulkCreateSerializer,
     InventoryItemDetailSerializer,
     InventoryItemListQuerySerializer,
+    InventoryItemMoveSerializer,
     InventoryItemSerializer,
 )
 from .services import (
@@ -19,6 +20,7 @@ from .services import (
     get_active_items,
     get_inventory_summary,
     get_user_item,
+    move_inventory_item,
 )
 
 
@@ -73,3 +75,33 @@ def inventory_item_detail(request, item_id):
     serializer = InventoryItemDetailSerializer(item, context={"today": timezone.localdate()})
 
     return Response(serializer.data)
+
+
+# 보관 위치 이동 (INV-05, P0는 통째로만 / 소분은 INV-09)
+@api_view(["POST"])
+def inventory_item_move(request, item_id):
+    # 내 재고 (없거나 다른 사용자의 재고면 404)
+    item = get_user_item(request.user, item_id=item_id)
+
+    # 요청 검증 (지금 재고 상태와 비교하므로 context로 재고를 넘김)
+    serializer = InventoryItemMoveSerializer(data=request.data, context={"item": item})
+    serializer.is_valid(raise_exception=True)
+
+    # 이동 저장 (행 잠금, active가 아니면 409)
+    thawed = move_inventory_item(item_id, serializer.validated_data["storage"])
+
+    # 바뀐 재고를 다시 읽어 상세 형식으로 응답 (새 이벤트 포함)
+    moved = get_user_item(
+        request.user,
+        item_id=item_id,
+    )
+
+    return Response(
+        {
+            "item": InventoryItemDetailSerializer(
+                moved, context={"today": timezone.localdate()}
+            ).data,
+            "new_item": None,  # 소분(INV-09, P1)에서 새로 만든 재고
+            "thawed": thawed,
+        }
+    )

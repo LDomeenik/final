@@ -15,6 +15,8 @@ from ingredients.models import Ingredient
 
 from .models import InventoryEvent, InventoryItem
 
+from common.exceptions import ConflictError
+
 
 # 보관 위치별 기준 일수
 def get_storage_days(ingredient, storage):
@@ -308,3 +310,79 @@ def is_cancelable(item):
     """
 
     return item.status == InventoryItem.Status.ACTIVE and len(item.events.all()) == 1
+
+
+# 보관 위치를 바꿀 때 새 예상 소비기한
+def calculate_moved_expiry_date(item, new_storage, today):
+    """
+    보관 위치를 바꿀 때의 새 예상 소비기한을 계산합니다. (기능 명세 INV-05)
+
+    - item: 재고 (지금 보관 위치·소비기한·재료를 가진 것)
+    - new_storage: 옮길 보관 위치
+    - today: 기준 날짜 (변경일)
+    - 반환: (새 예상 소비기한, 해동 여부)
+    """
+    ingredient = item.ingredient
+    current = item.expected_expiry_date
+    thawed = (
+        item.storage == Ingredient.Storage.FREEZER and new_storage != Ingredient.Storage.FREEZER
+    )
+
+    # 직접 수정한 기한은 그대로 (해동 여부는 그대로 알려줌)
+    if item.expiry_source == InventoryItem.ExpirySource.MANUAL:
+        return current, thawed
+
+    # 냉동으로: 오늘 + 냉동 일수 (늘어날 수 있음)
+    if new_storage == Ingredient.Storage.FREEZER:
+        days = get_storage_days(ingredient, Ingredient.Storage.FREEZER)
+        return today + timedelta(days=days), thawed
+
+    # 해동: MIN(현재, 오늘 + 해동 후 일수(없으면 1일))
+    if thawed:
+        days = 1 if ingredient.thawed_days is None else ingredient.thawed_days
+        return min(current, today + timedelta(days=days)), thawed
+
+    # 그 외: MIN(현재, 오늘 + 새 위치 일수)
+    days = get_storage_days(ingredient, new_storage)
+    return min(current, today + timedelta(days=days)), thawed
+
+
+# 보관 위치 통째로 이동 (P0, 소분은 INV-09)
+@transaction.atomic
+def move_inventory_item(item_id, storage):
+    """
+    재고를 잠근 뒤 보관 위치와 예상 소비기한을 바꾸고 storage_changed 이벤트를 기록합니다.
+
+    - item_id: 재고 ID (소유자 확인은 뷰에서 get_user_item()으로 먼저 함)
+    - storage: 옮길 보관 위치 (serializer 검증을 마친 값)
+    - 반환: 해동 여부 (bool)
+    - 예외: active가 아니면 ConflictError (409)
+    """
+    # 행 잠금: 이 트랜잭션이 끝날 때까지 다른 요청이 같은 재고를 바꾸지 못함
+    item = InventoryItem.objects.select_for_update().select_related("ingredient").get(pk=item_id)
+
+    if item.status != InventoryItem.Status.ACTIVE:
+        raise ConflictError("보관 중인 재료만 옮길 수 있어요.")
+
+    today = timezone.localdate()
+    before_storage, before_expiry = item.storage, item.expected_expiry_date
+    new_expiry, thawed = calculate_moved_expiry_date(item, storage, today)
+
+    # 재고 변경
+    item.storage = storage
+    item.expected_expiry_date = new_expiry
+    item.save(update_fields=["storage", "expected_expiry_date", "updated_at"])
+
+    # 이력
+    InventoryEvent.objects.create(
+        item=item,
+        event_type=InventoryEvent.EventType.STORAGE_CHANGED,
+        storage_before=before_storage,
+        storage_after=storage,
+        expiry_before=before_expiry,
+        expiry_after=new_expiry,
+        days_left=calculate_days_left(new_expiry, today),
+        effective_date=today,
+    )
+
+    return thawed
