@@ -164,6 +164,22 @@ class InventoryItemBulkCreateSerializer(serializers.Serializer):
         return value
 
 
+# 냉장고 조회: query string 검증
+class InventoryItemListQuerySerializer(serializers.Serializer):
+    """
+    냉장고 조회(GET)의 query string을 검증합니다.
+    잘못된 값이면 400으로 응답합니다.
+
+    - storage: 보관 위치 필터 (fridge / freezer / room, 생략하면 전체)
+    """
+
+    storage = serializers.ChoiceField(
+        choices=Ingredient.Storage.choices,
+        required=False,
+        error_messages={"invalid_choice": "보관 위치는 냉장·냉동·실온 중에서 골라 주세요."},
+    )
+
+
 # 남은 양 단계 → 화면 문구
 LEVEL_TEXT = {"many": "많음", "half": "반쯤", "little": "조금"}
 
@@ -186,6 +202,7 @@ class InventoryItemSerializer(serializers.ModelSerializer):
     zone = serializers.SerializerMethodField()
     quantity = serializers.SerializerMethodField()
     expiry = serializers.SerializerMethodField()
+    is_sharing = serializers.SerializerMethodField()
 
     class Meta:
         model = InventoryItem
@@ -199,6 +216,7 @@ class InventoryItemSerializer(serializers.ModelSerializer):
             "is_opened",
             "quantity",
             "expiry",
+            "is_sharing",
             "created_at",
         ]
 
@@ -239,12 +257,16 @@ class InventoryItemSerializer(serializers.ModelSerializer):
             "text": text,
         }
 
-    # 소비기한 표시 (남은 일수·상태는 오늘 기준으로 매번 계산)
+    # 소비기한 표시 (기준 날짜는 뷰가 context로 넘긴 tody, 없으면 오늘)
     def get_expiry(self, obj):
-        days_left = calculate_days_left(obj.expected_expiry_date)
+        days_left = calculate_days_left(obj.expected_expiry_date, self.context.get("today"))
         return {
             "expected_date": obj.expected_expiry_date,
             "days_left": days_left,
             "status": get_expiry_status(obj, days_left),
             "source": obj.expiry_source,
         }
+
+    # 나눔 중 여부 (나눔은 P1 단계에서 개발, 그 전까지는 항상 False)
+    def get_is_sharing(self, obj):
+        return False
