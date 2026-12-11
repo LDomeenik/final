@@ -267,6 +267,22 @@ class TokenFlowTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
+    def test_만료된_access가_붙어도_로그아웃은_204(self):
+        # 화면을 오래 켜 둬서 메모리의 access가 만료된 상황
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer invalid.token.value")
+
+        response = self.client.post(reverse("logout"), {"refresh": self.refresh}, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+
+        # 보낸 refresh가 실제로 폐기됐는지 확인
+        self.client.credentials()
+        response = self.client.post(
+            reverse("token_refresh"), {"refresh": self.refresh}, format="json"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
     def test_내_정보(self):
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {self.access}")
 

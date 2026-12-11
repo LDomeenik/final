@@ -41,7 +41,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | 헤더 | `Authorization: Bearer {access}` |
 | 만료 | access 30분, refresh 14일 |
 | 재발급 | `POST /auth/token/refresh/`에 refresh를 보내면 새 access·refresh 발급 (refresh 회전, 이전 refresh는 블랙리스트) |
-| 로그아웃 | `POST /auth/logout/`에 refresh를 보내 블랙리스트 등록 |
+| 로그아웃 | `POST /auth/logout/`에 refresh를 보내 블랙리스트 등록 (access 없이 호출, 헤더의 access는 확인하지 않음) |
 | 비회원 허용 | 표의 인증 칸이 `없음`인 API만 토큰 없이 호출, `선택`은 토큰이 있으면 회원 기준으로 응답 |
 | 실패 | 토큰이 없으면 `401 not_authenticated`, 만료·위조면 `401 token_invalid` |
 
@@ -212,7 +212,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | AUTH-01 | GET | `/regions/` | 시·군·구 목록 | 없음 | P0 |
 | AUTH-02 | POST | `/auth/login/` | 로그인 | 없음 | P0 |
 | AUTH-02 | POST | `/auth/token/refresh/` | 토큰 재발급 | 없음 (refresh) | P0 |
-| AUTH-02 | POST | `/auth/logout/` | 로그아웃 (refresh 블랙리스트) | 필요 | P0 |
+| AUTH-02 | POST | `/auth/logout/` | 로그아웃 (refresh 블랙리스트) | 없음 (refresh) | P0 |
 | AUTH-02 | GET | `/users/me/` | 내 정보 | 필요 | P0 |
 | ADM-01 | GET | `/ingredient-groups/` | 재료 그룹 목록·검색 | 없음 | P0 |
 | ADM-01 | GET | `/ingredients/` | 표준 재료 자동완성 | 필요 | P0 |
@@ -397,6 +397,8 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - **Errors**: `401 token_invalid` (만료·블랙리스트·위조) → 프론트는 토큰 삭제 후 로그인 화면으로 이동
 
 #### `POST /auth/logout/`: 로그아웃 (AUTH-02)
+
+- **인증**: 없음 (본문의 refresh로 확인, access가 만료돼도 로그아웃되도록 헤더를 보지 않음)
 
 **Request**
 
