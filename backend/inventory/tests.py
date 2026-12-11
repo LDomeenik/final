@@ -18,6 +18,7 @@ from .models import InventoryEvent, InventoryItem
 from .services import (
     calculate_days_left,
     calculate_expiry_date,
+    calculate_remaining_value,
     create_inventory_items,
     get_available_storages,
 )
@@ -458,3 +459,210 @@ class InventoryItemListAPITests(TestCase):
 
         with self.assertNumQueries(2):
             self.client.get(self.url)
+
+
+# 남은 가치 계산 (DB 없이 재고 객체만 만들어 확인)
+class CalculateRemainingValueTests(SimpleTestCase):
+    def make_item(self, price, initial, remaining):
+        return InventoryItem(
+            purchase_price=price,
+            initial_quantity=None if initial is None else Decimal(initial),
+            remaining_quantity=None if remaining is None else Decimal(remaining),
+        )
+
+    def test_다_남아_있으면_구매_가격_그대로(self):
+        self.assertEqual(calculate_remaining_value(self.make_item(1800, 1, 1)), 1800)
+
+    def test_남은_비율만큼(self):
+        self.assertEqual(calculate_remaining_value(self.make_item(5000, 300, 150)), 2500)
+
+    def test_나누어_떨어지지_않으면_원_단위_반올림(self):
+        self.assertEqual(calculate_remaining_value(self.make_item(1000, 3, 1)), 333)
+
+    def test_0_5는_올림(self):
+        # 파이썬 round()였다면 2 (짝수 쪽으로 보냄)
+        self.assertEqual(calculate_remaining_value(self.make_item(5, 2, 1)), 3)
+
+    def test_가격이_없으면_None(self):
+        self.assertIsNone(calculate_remaining_value(self.make_item(None, 1, 1)))
+
+    def test_presence_재료는_구매_가격_전액(self):
+        self.assertEqual(calculate_remaining_value(self.make_item(3000, None, None)), 3000)
+
+
+# 재고 상세 API (GET /api/v1/inventory-items/{item_id}/)
+@time_machine.travel(date(2026, 12, 11), tick=False)
+class InventoryItemDetailAPITests(TestCase):
+    """
+    오늘을 2026-12-11로 고정하고 재고 상세를 확인합니다.
+
+    - 두부: 개수 재료, 냉장만 가능, 개봉 후 2일
+    - 간장: presence 재료, 냉장·실온 가능
+    - 계란: 개봉 개념 없음 (opened_days = None)
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.user = User.objects.create_user(
+            email="detail@example.com", password="pass1234!", nickname="상세주인"
+        )
+        cls.other = User.objects.create_user(
+            email="other2@example.com", password="pass1234!", nickname="다른사람2"
+        )
+
+        cls.tofu = cls.make_ingredient(
+            "두부", "가공식품", fridge_days=7, opened_days=2, mode="count", unit="개"
+        )
+        cls.soy = cls.make_ingredient(
+            "간장",
+            "음료·소스·양념",
+            default_storage=Ingredient.Storage.ROOM,
+            fridge_days=365,
+            room_days=365,
+            opened_days=180,
+            mode="presence",
+            unit=None,
+        )
+        cls.egg = cls.make_ingredient(
+            "계란", "유제품·계란", fridge_days=21, mode="count", unit="개"
+        )
+
+        # 실제 등록 흐름(created 이벤트 포함)으로 재고를 만듦
+        tofu_item, soy_item, egg_item = create_inventory_items(
+            cls.user,
+            [
+                cls.item_data(cls.tofu, 1, "개", Ingredient.Storage.FRIDGE, 1800),
+                cls.item_data(cls.soy, None, None, Ingredient.Storage.ROOM, 3000),
+                cls.item_data(cls.egg, 10, "개", Ingredient.Storage.FRIDGE, None),
+            ],
+        )
+        cls.tofu_item, cls.soy_item, cls.egg_item = tofu_item, soy_item, egg_item
+        [cls.other_item] = create_inventory_items(
+            cls.other, [cls.item_data(cls.tofu, 1, "개", Ingredient.Storage.FRIDGE, 1800)]
+        )
+
+    @classmethod
+    def make_ingredient(cls, name, category, mode, unit, default_storage="fridge", **days):
+        # 테스트용 표준 재료 (그룹도 같이 만듦)
+        group = IngredientGroup.objects.create(group_name=name, category=category)
+        return Ingredient.objects.create(
+            group=group,
+            ingredient_name=name,
+            default_storage=default_storage,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=mode,
+            default_unit=unit,
+            **days,
+        )
+
+    @staticmethod
+    def item_data(ingredient, quantity, unit, storage, price):
+        # create_inventory_items()가 받는 모양 (serializer가 정리한 뒤의 값)
+        return {
+            "ingredient": ingredient,
+            "quantity": quantity,
+            "unit": unit,
+            "purchase_date": date(2026, 12, 11),
+            "storage": storage,
+            "price": price,
+        }
+
+    def url(self, item_id):
+        return reverse("inventory_item_detail", args=[item_id])
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_내_재고면_200과_상세_필드(self):
+        response = self.client.get(self.url(self.tofu_item.pk))
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["item_id"], self.tofu_item.pk)
+        self.assertEqual(body["expiry"]["days_left"], 7)  # 목록 형식 필드도 함께
+        self.assertEqual(body["status"], "active")
+        self.assertEqual(body["remaining_value"], 1800)
+        self.assertEqual(body["available_storages"], ["fridge"])
+        self.assertTrue(body["has_opened_days"])
+        self.assertIsNone(body["share_post_id"])
+        self.assertTrue(body["cancelable"])
+        self.assertEqual(len(body["events"]), 1)
+        self.assertEqual(body["events"][0]["event_type"], "created")
+        self.assertEqual(body["events"][0]["quantity_delta"], 1)  # 문자열이 아니라 숫자
+        self.assertFalse(body["events"][0]["revertible"])
+
+    def test_presence_재료(self):
+        body = self.client.get(self.url(self.soy_item.pk)).json()
+
+        self.assertEqual(body["remaining_value"], 3000)  # 수량이 없으므로 구매 가격 전액
+        self.assertEqual(body["quantity"]["text"], "있음")
+        self.assertEqual(body["available_storages"], ["fridge", "room"])
+        self.assertIsNone(body["events"][0]["quantity_delta"])
+
+    def test_개봉_개념이_없고_가격이_없는_재료(self):
+        body = self.client.get(self.url(self.egg_item.pk)).json()
+
+        self.assertFalse(body["has_opened_days"])
+        self.assertIsNone(body["remaining_value"])
+
+    def test_다른_처리가_있으면_등록_취소_불가이고_이력은_최신순(self):
+        opened = InventoryEvent.objects.create(
+            item=self.tofu_item,
+            event_type=InventoryEvent.EventType.OPENED,
+            effective_date=date(2026, 12, 11),
+        )
+
+        body = self.client.get(self.url(self.tofu_item.pk)).json()
+
+        self.assertFalse(body["cancelable"])
+        self.assertEqual(
+            [event["event_id"] for event in body["events"]],
+            [opened.pk, self.tofu_item.events.get(event_type="created").pk],
+        )
+
+    def test_보관_중이_아닌_재고도_조회되고_등록_취소_불가(self):
+        self.egg_item.status = InventoryItem.Status.USED_UP
+        self.egg_item.save(update_fields=["status"])
+
+        response = self.client.get(self.url(self.egg_item.pk))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "used_up")
+        self.assertFalse(response.json()["cancelable"])
+
+    def test_다른_사용자의_재고면_404(self):
+        response = self.client.get(self.url(self.other_item.pk))
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["error"]["code"], "not_found")
+
+    def test_없는_재고면_404(self):
+        response = self.client.get(self.url(999999))
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["error"]["code"], "not_found")
+
+    def test_로그인하지_않으면_401(self):
+        self.client.force_authenticate(user=None)
+
+        response = self.client.get(self.url(self.tofu_item.pk))
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["error"]["code"], "not_authenticated")
+
+    def test_이벤트_수와_상관없이_쿼리_수가_같음(self):
+        # 재고(재료·그룹 JOIN) 1번 + 이벤트 1번 (cancelable도 미리 불러온 이벤트를 씀)
+        with self.assertNumQueries(2):
+            self.client.get(self.url(self.tofu_item.pk))
+
+        for _ in range(3):
+            InventoryEvent.objects.create(
+                item=self.tofu_item,
+                event_type=InventoryEvent.EventType.ADJUSTED,
+                effective_date=date(2026, 12, 11),
+            )
+
+        with self.assertNumQueries(2):
+            self.client.get(self.url(self.tofu_item.pk))
