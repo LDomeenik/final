@@ -14,6 +14,7 @@ from .serializers import (
     InventoryItemListQuerySerializer,
     InventoryItemMoveSerializer,
     InventoryItemSerializer,
+    InventoryItemUpdateSerializer,
 )
 from .services import (
     create_inventory_items,
@@ -21,6 +22,7 @@ from .services import (
     get_inventory_summary,
     get_user_item,
     move_inventory_item,
+    update_inventory_item,
 )
 
 
@@ -65,16 +67,37 @@ def inventory_item_list(request):
         )
 
 
-# 재고 상세 (GET: 상세 조회 INV-05 / PATCH: 수정은 이후 추가)
-@api_view(["GET"])
+# 재고 상세 (GET: 상세 조회 INV-05 / PATCH: 개봉·남은 양·소비기한 수정, INV-05)
+@api_view(["GET", "PATCH"])
 def inventory_item_detail(request, item_id):
     # 내 재고 한 건 (없거나 다른 사용자의 재고면 404)
     item = get_user_item(request.user, item_id=item_id)
 
-    # 응답 (남은 일수 기준 날짜는 목록과 같은 방식으로 context에 담아 넘김)
-    serializer = InventoryItemDetailSerializer(item, context={"today": timezone.localdate()})
+    # 상세 조회
+    if request.method == "GET":
+        # 응답 (남은 일수 기준 날짜는 목록과 같은 방식으로 context에 담아 넘김)
+        serializer = InventoryItemDetailSerializer(item, context={"today": timezone.localdate()})
 
-    return Response(serializer.data)
+        return Response(serializer.data)
+
+    # 수정
+    elif request.method == "PATCH":
+        # 요청 검증 (한 번에 한 종류, 지금 재고 상태와 비교)
+        serializer = InventoryItemUpdateSerializer(data=request.data, context={"item": item})
+        serializer.is_valid(raise_exception=True)
+
+        # 수정 저장 (행 잠금, active가 아니면 409)
+        update_inventory_item(
+            item_id,
+            serializer.validated_data["field"],
+            serializer.validated_data["value"],
+        )
+
+        # 바뀐 재고를 다시 읽어 상세 형식 + score로 응답
+        updated = get_user_item(request.user, item_id=item_id)
+        data = InventoryItemDetailSerializer(updated, context={"today": timezone.localdate()}).data
+
+        return Response({**data, "score": None})  # 점수는 INV-06에서 수정
 
 
 # 보관 위치 이동 (INV-05, P0는 통째로만 / 소분은 INV-09)

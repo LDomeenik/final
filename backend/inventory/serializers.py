@@ -240,6 +240,69 @@ class InventoryItemMoveSerializer(serializers.Serializer):
         return {"storage": storage}
 
 
+# 남은 양 단계 (요청값)
+QUANTITY_LEVELS = ["many", "half", "little"]
+
+
+# 재고 수정: 요청 검증 (한 번에 한 종류만)
+class InventoryItemUpdateSerializer(serializers.Serializer):
+    """
+    개봉·남은 양·소비기한 수정 요청을 지금 재고 상태와 비교해 검증합니다.
+    한 번에 한 종류만 받고, 재고는 뷰가 context["item"]으로 넘깁니다.
+
+    - is_opened: 개봉 처리 (true만 가능, 개봉 개념이 있는 재료만)
+    - remaining_quantity: 남은 개수 (count 재료, 0 초과 처음 수량 이하 정수)
+    - remaining_level: 지금 남은 양 (amount 재료, many / half / little)
+    - expected_expiry_date: 소비기한 직접 수정 (오늘 이후, manual로 바뀜)
+    """
+
+    is_opened = serializers.BooleanField(required=False)
+    remaining_quantity = serializers.DecimalField(max_digits=10, decimal_places=2, required=False)
+    remaining_level = serializers.ChoiceField(choices=QUANTITY_LEVELS, required=False)
+    expected_expiry_date = serializers.DateField(required=False)
+
+    def validate(self, attrs):
+        item = self.context["item"]
+        ingredient = item.ingredient
+
+        # 한 번에 한 종류만
+        if len(attrs) != 1:
+            raise serializers.ValidationError("한 번에 한 가지만 수정할 수 있어요.")
+
+        # 어떤 수정인지와 값 (attrs에 하나뿐이므로 하나만 꺼냄)
+        field, value = next(iter(attrs.items()))
+        error = None
+
+        if field == "is_opened":
+            if not value:
+                error = "개봉을 되돌릴 수는 없어요."
+            elif ingredient.opened_days is None:
+                error = f"{ingredient.ingredient_name}은(는) 개봉 처리를 하지 않는 재료예요."
+
+        elif field == "remaining_quantity":
+            if ingredient.quantity_mode != Ingredient.QuantityMode.COUNT:
+                error = "개수로 관리하는 재료가 아니에요."
+            elif value <= 0:
+                error = "0개가 되면 '다 씀'을 눌러 주세요."
+            elif value > item.initial_quantity:
+                error = "처음 수량보다 많이 남을 수는 없어요."
+            elif value % 1 != 0:
+                error = "개수는 정수로 입력해 주세요."
+
+        elif field == "remaining_level":
+            if ingredient.quantity_mode != Ingredient.QuantityMode.AMOUNT:
+                error = "남은 양 단계로 관리하는 재료가 아니에요."
+
+        elif field == "expected_expiry_date":
+            if value < timezone.localdate():
+                error = "소비기한은 오늘 이후로 정해 주세요."
+
+        if error:
+            raise serializers.ValidationError({field: error})
+
+        return {"field": field, "value": value}
+
+
 # 남은 양 단계 → 화면 문구
 LEVEL_TEXT = {"many": "많음", "half": "반쯤", "little": "조금"}
 
