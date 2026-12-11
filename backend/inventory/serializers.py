@@ -11,12 +11,14 @@ from rest_framework import serializers
 
 from ingredients.models import Ingredient
 
-from .models import InventoryItem
+from .models import InventoryEvent, InventoryItem
 from .services import (
     calculate_days_left,
+    calculate_remaining_value,
     get_available_storages,
     get_expiry_status,
     get_quantity_level,
+    is_cancelable,
 )
 from .services import get_zone as calculate_zone
 from .units import convert_to_default_unit
@@ -180,6 +182,127 @@ class InventoryItemListQuerySerializer(serializers.Serializer):
     )
 
 
+# 보관 위치 이동: 요청 검증 (P0는 통째로만, 소분은 INV-09)
+class InventoryItemMoveSerializer(serializers.Serializer):
+    """
+    보관 위치 이동 요청을 지금 재고 상태와 비교해 검증합니다.
+    재고는 뷰가 context["item"]으로 넘깁니다.
+
+    - storage: 옮길 보관 위치 (필수, 지금과 다른 위치, 보관 가능한 위치만)
+    - quantity: 옮길 수량 (생략하거나 남은 양 전부면 통째로 이동)
+    """
+
+    storage = serializers.ChoiceField(
+        choices=Ingredient.Storage.choices,
+        error_messages={"invalid_choice": "보관 위치는 냉장·냉동·실온 중에서 골라 주세요."},
+    )
+    quantity = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        required=False,
+        allow_null=True,
+    )
+
+    def validate(self, attrs):
+        item = self.context["item"]
+        ingredient = item.ingredient
+        storage = attrs["storage"]
+        errors = {}
+
+        # 보관 위치: 지금과 같은 위치
+        if storage == item.storage:
+            errors["storage"] = f"이미 {Ingredient.Storage(storage).label} 보관 중이에요."
+        # 보관 위치: 기준 일수가 없는 위치 (예: 계란 냉동)
+        elif storage not in get_available_storages(ingredient):
+            label = Ingredient.Storage(storage).label
+            errors["storage"] = f"{ingredient.ingredient_name}은(는) {label} 보관할 수 없어요."
+        # 보관 위치: 기한이 지난 재료는 냉동 불가
+        elif (
+            storage == Ingredient.Storage.FREEZER
+            and calculate_days_left(item.expected_expiry_date) < 0
+        ):
+            errors["storage"] = "기한이 지난 재료는 냉동할 수 없어요."
+
+        # 수량: presence 재료는 무시 (통째로)
+        quantity = attrs.get("quantity")
+        if quantity is not None and item.remaining_quantity is not None:
+            if quantity <= 0:  # 0 이하
+                errors["quantity"] = "수량은 0보다 커야 해요."
+            elif quantity > item.remaining_quantity:  # 남은 양 초과
+                errors["quantity"] = "남은 양보다 많이 옮길 수 없어요."
+            # TODO(INV-09, P1): 일부만 옮기기(소분) 구현 시 이 오류를 지우고 서비스에서 split 처리
+            elif quantity < item.remaining_quantity:  # 남은 양보다 적음 = 소분
+                errors["quantity"] = "일부만 옮기기는 아직 지원하지 않아요."
+
+        if errors:
+            raise serializers.ValidationError(errors)
+
+        return {"storage": storage}
+
+
+# 남은 양 단계 (요청값)
+QUANTITY_LEVELS = ["many", "half", "little"]
+
+
+# 재고 수정: 요청 검증 (한 번에 한 종류만)
+class InventoryItemUpdateSerializer(serializers.Serializer):
+    """
+    개봉·남은 양·소비기한 수정 요청을 지금 재고 상태와 비교해 검증합니다.
+    한 번에 한 종류만 받고, 재고는 뷰가 context["item"]으로 넘깁니다.
+
+    - is_opened: 개봉 처리 (true만 가능, 개봉 개념이 있는 재료만)
+    - remaining_quantity: 남은 개수 (count 재료, 0 초과 처음 수량 이하 정수)
+    - remaining_level: 지금 남은 양 (amount 재료, many / half / little)
+    - expected_expiry_date: 소비기한 직접 수정 (오늘 이후, manual로 바뀜)
+    """
+
+    is_opened = serializers.BooleanField(required=False)
+    remaining_quantity = serializers.DecimalField(max_digits=10, decimal_places=2, required=False)
+    remaining_level = serializers.ChoiceField(choices=QUANTITY_LEVELS, required=False)
+    expected_expiry_date = serializers.DateField(required=False)
+
+    def validate(self, attrs):
+        item = self.context["item"]
+        ingredient = item.ingredient
+
+        # 한 번에 한 종류만
+        if len(attrs) != 1:
+            raise serializers.ValidationError("한 번에 한 가지만 수정할 수 있어요.")
+
+        # 어떤 수정인지와 값 (attrs에 하나뿐이므로 하나만 꺼냄)
+        field, value = next(iter(attrs.items()))
+        error = None
+
+        if field == "is_opened":
+            if not value:
+                error = "개봉을 되돌릴 수는 없어요."
+            elif ingredient.opened_days is None:
+                error = f"{ingredient.ingredient_name}은(는) 개봉 처리를 하지 않는 재료예요."
+
+        elif field == "remaining_quantity":
+            if ingredient.quantity_mode != Ingredient.QuantityMode.COUNT:
+                error = "개수로 관리하는 재료가 아니에요."
+            elif value <= 0:
+                error = "0개가 되면 '다 씀'을 눌러 주세요."
+            elif value > item.initial_quantity:
+                error = "처음 수량보다 많이 남을 수는 없어요."
+            elif value % 1 != 0:
+                error = "개수는 정수로 입력해 주세요."
+
+        elif field == "remaining_level":
+            if ingredient.quantity_mode != Ingredient.QuantityMode.AMOUNT:
+                error = "남은 양 단계로 관리하는 재료가 아니에요."
+
+        elif field == "expected_expiry_date":
+            if value < timezone.localdate():
+                error = "소비기한은 오늘 이후로 정해 주세요."
+
+        if error:
+            raise serializers.ValidationError({field: error})
+
+        return {"field": field, "value": value}
+
+
 # 남은 양 단계 → 화면 문구
 LEVEL_TEXT = {"many": "많음", "half": "반쯤", "little": "조금"}
 
@@ -257,7 +380,7 @@ class InventoryItemSerializer(serializers.ModelSerializer):
             "text": text,
         }
 
-    # 소비기한 표시 (기준 날짜는 뷰가 context로 넘긴 tody, 없으면 오늘)
+    # 소비기한 표시 (기준 날짜는 뷰가 context로 넘긴 today, 없으면 오늘)
     def get_expiry(self, obj):
         days_left = calculate_days_left(obj.expected_expiry_date, self.context.get("today"))
         return {
@@ -270,3 +393,87 @@ class InventoryItemSerializer(serializers.ModelSerializer):
     # 나눔 중 여부 (나눔은 P1 단계에서 개발, 그 전까지는 항상 False)
     def get_is_sharing(self, obj):
         return False
+
+
+# 재고 이벤트 (상세의 변경 이력)
+class InventoryEventSerializer(serializers.ModelSerializer):
+    """
+    재고 이벤트 1건을 상세 응답의 이력 형식으로 내보냅니다.
+    revertible(처리 취소 가능 여부)은 INV-07 전까지 항상 False 입니다.
+    """
+
+    quantity_delta = serializers.SerializerMethodField()
+    revertible = serializers.SerializerMethodField()
+
+    class Meta:
+        model = InventoryEvent
+        fields = [
+            "event_id",
+            "event_type",
+            "quantity_delta",
+            "value_delta",
+            "effective_date",
+            "created_at",
+            "revertible",
+        ]
+
+    # 수량 변화 (Decimal -> JSON 숫자)
+    def get_quantity_delta(self, obj):
+        return to_number(obj.quantity_delta)
+
+    # 처리 취소 가능 여부 (INV-07에서 계산)
+    def get_revertible(self, obj):
+        return False
+
+
+# 재고 상세 (목록 형식 + 상세 패널용 필드)
+class InventoryItemDetailSerializer(InventoryItemSerializer):
+    """
+    재고 1건을 상세 패널 형식으로 내보냅니다.
+    목록 형식(InventoryItemSerializer)을 상속해 필드를 더합니다.
+
+    - status: 재고 상태 (active가 아닌 재고도 조회 가능, 명세 보완)
+    - remaining_value: 남은 가치 (원)
+    - opened_at: 개봉일
+    - available_storages: 옮길 수 있는 보관 위치
+    - has_opened_days: 개봉 개념이 있는 재료인지 (개봉 버튼 표시)
+    - parent_item_id: 소분 전 원래 재고 (P1)
+    - share_post_id: 연결된 나눔 글 (P1 전까지 null)
+    - cancelable: 등록 취소 가능 여부
+    - events: 변경 이력 (최신순)
+    """
+
+    remaining_value = serializers.SerializerMethodField()
+    available_storages = serializers.SerializerMethodField()
+    has_opened_days = serializers.SerializerMethodField()
+    share_post_id = serializers.SerializerMethodField()
+    cancelable = serializers.SerializerMethodField()
+    events = InventoryEventSerializer(many=True, read_only=True)
+
+    class Meta(InventoryItemSerializer.Meta):
+        fields = InventoryItemSerializer.Meta.fields + [
+            "status",
+            "remaining_value",
+            "opened_at",
+            "available_storages",
+            "has_opened_days",
+            "parent_item_id",
+            "share_post_id",
+            "cancelable",
+            "events",
+        ]
+
+    def get_remaining_value(self, obj):
+        return calculate_remaining_value(obj)
+
+    def get_available_storages(self, obj):
+        return get_available_storages(obj.ingredient)
+
+    def get_has_opened_days(self, obj):
+        return obj.ingredient.opened_days is not None
+
+    def get_share_post_id(self, obj):
+        return None
+
+    def get_cancelable(self, obj):
+        return is_cancelable(obj)
