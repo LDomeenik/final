@@ -7,6 +7,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Count, F, Q
 from django.utils import timezone
 
 from ingredients.models import Ingredient
@@ -199,3 +200,58 @@ def get_quantity_level(remaining, initial):
     if ratio >= Decimal("0.3"):
         return "half"
     return "little"
+
+
+# 냉장고 조회 대상 (로그인한 사용자의 보관 중인 재고, 응답에 쓸 재료·그룹 함께 조회)
+def get_active_items(user, storage=None):
+    """
+    로그인한 사용자의 보관 중인 재고와 응답에 쓸 재료·그룹을 함께 조회합니다.
+
+    - user: 재고 주인 (User)
+    - storage: 보관 위치 필터 (fridge / freezer / room, None이면 전체)
+    - 반환: 소비기한 빠른 순 재고 쿼리셋 (QuerySet[InventoryItem])
+    """
+
+    items = InventoryItem.objects.filter(
+        user=user,
+        status=InventoryItem.Status.ACTIVE,
+    ).select_related("ingredient__group")
+
+    if storage:
+        items = items.filter(storage=storage)
+
+    return items.order_by("expected_expiry_date", "item_id")
+
+
+# 냉장고 상단 요약 (임박 재료 수, 확인 필요 수)
+def get_inventory_summary(user, today=None):
+    """
+    보관 중인 재고의 요약 숫자를 DB에서 한 번에 셉니다.
+    기준은 get_expiry_status()와 같습니다.
+
+    - 반환: { "total_count", "expiring_count", "check_needed_count" }
+    """
+
+    today = today or timezone.localdate()
+
+    # 임박: 남은 일수 0 ~ 3일 (expiry.status = expiring)
+    expiring = Q(expected_expiry_date__gte=today) & Q(
+        expected_expiry_date__lte=today + timedelta(days=EXPIRING_DAYS)
+    )
+
+    # 확인 필요: 기한 지남 + 확인 요청을 보냈고 그 뒤로 응답 없음
+    # (expiry.state = check_needed)
+    check_needed = (
+        Q(expected_expiry_date__lt=today)
+        & Q(check_requested_at__isnull=False)
+        & (Q(last_checked_at__isnull=True) | Q(last_checked_at__lt=F("check_requested_at")))
+    )
+
+    return InventoryItem.objects.filter(
+        user=user,
+        status=InventoryItem.Status.ACTIVE,
+    ).aggregate(
+        total_count=Count("item_id"),
+        expiring_count=Count("item_id", filter=expiring),
+        check_needed_count=Count("item_id", filter=check_needed),
+    )
