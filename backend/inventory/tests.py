@@ -20,6 +20,7 @@ from .services import (
     calculate_expiry_date,
     calculate_moved_expiry_date,
     calculate_remaining_value,
+    calculate_value_delta,
     create_inventory_items,
     get_available_storages,
 )
@@ -918,3 +919,220 @@ class InventoryItemMoveAPITests(TestCase):
         response = self.move(item, {"storage": "freezer"})
 
         self.assertEqual(response.status_code, 401)
+
+
+# 남은 양 변화 금액 (DB 없이 재고 객체만 만들어 확인)
+class CalculateValueDeltaTests(SimpleTestCase):
+    def make_item(self, price, initial):
+        return InventoryItem(purchase_price=price, initial_quantity=Decimal(initial))
+
+    def test_줄어들면_소진_금액(self):
+        item = self.make_item(5000, 10)
+        self.assertEqual(calculate_value_delta(item, Decimal(10), Decimal(7)), 1500)
+
+    def test_늘어나면_음수로_바로잡음(self):
+        item = self.make_item(5000, 10)
+        self.assertEqual(calculate_value_delta(item, Decimal(7), Decimal(9)), -1000)
+
+    def test_가격이_없으면_None(self):
+        item = self.make_item(None, 10)
+        self.assertIsNone(calculate_value_delta(item, Decimal(10), Decimal(5)))
+
+
+# 재고 수정 API (PATCH /api/v1/inventory-items/{item_id}/)
+@time_machine.travel(date(2026, 12, 11), tick=False)
+class InventoryItemUpdateAPITests(TestCase):
+    """
+    오늘을 2026-12-11로 고정하고 개봉·남은 양·소비기한 수정을 확인합니다.
+
+    - 두부: count, 냉장 7일, 개봉 후 2일, 1,800원
+    - 계란: count, 개봉 개념 없음, 10개 5,000원
+    - 돼지고기: amount 300g, 9,000원
+    - 간장: presence
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.user = User.objects.create_user(
+            email="update@example.com", password="pass1234!", nickname="고치는사람"
+        )
+        cls.tofu = cls.make_ingredient("두부", "count", "개", fridge_days=7, opened_days=2)
+        cls.egg = cls.make_ingredient("계란", "count", "개", fridge_days=21)
+        cls.pork = cls.make_ingredient("돼지고기", "amount", "g", fridge_days=3, freezer_days=30)
+        cls.soy = cls.make_ingredient("간장", "presence", None, fridge_days=365, room_days=365)
+
+    @classmethod
+    def make_ingredient(cls, name, mode, unit, **days):
+        # 테스트용 표준 재료 (그룹도 같이 만듦)
+        group = IngredientGroup.objects.create(group_name=name, category="기타")
+        return Ingredient.objects.create(
+            group=group,
+            ingredient_name=name,
+            default_storage=Ingredient.Storage.FRIDGE,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=mode,
+            default_unit=unit,
+            **days,
+        )
+
+    def make_item(self, ingredient, quantity, price):
+        # 실제 등록 흐름(created 이벤트 포함)으로 재고 1건
+        [item] = create_inventory_items(
+            self.user,
+            [
+                {
+                    "ingredient": ingredient,
+                    "quantity": quantity,
+                    "unit": ingredient.default_unit,
+                    "purchase_date": date(2026, 12, 11),
+                    "storage": Ingredient.Storage.FRIDGE,
+                    "price": price,
+                }
+            ],
+        )
+        return item
+
+    def patch(self, item, body):
+        url = reverse("inventory_item_detail", args=[item.pk])
+        return self.client.patch(url, body, format="json")
+
+    def event_types(self, item):
+        return list(item.events.order_by("event_id").values_list("event_type", flat=True))
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_개봉하면_소비기한이_짧아지고_opened_이벤트(self):
+        item = self.make_item(self.tofu, 1, 1800)
+
+        response = self.patch(item, {"is_opened": True})
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertTrue(body["is_opened"])
+        self.assertEqual(body["opened_at"], "2026-12-11")
+        self.assertEqual(body["expiry"]["expected_date"], "2026-12-13")  # MIN(12/18, 12/13)
+        self.assertEqual(body["events"][0]["event_type"], "opened")
+        self.assertIsNone(body["score"])
+
+    def test_이미_개봉했으면_변경_없음(self):
+        item = self.make_item(self.tofu, 1, 1800)
+        self.patch(item, {"is_opened": True})
+
+        response = self.patch(item, {"is_opened": True})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.event_types(item), ["created", "opened"])  # opened가 한 번뿐
+
+    def test_직접_수정한_기한도_개봉하면_짧아짐(self):
+        item = self.make_item(self.tofu, 1, 1800)
+        self.patch(item, {"expected_expiry_date": "2026-12-30"})
+
+        body = self.patch(item, {"is_opened": True}).json()
+
+        self.assertEqual(body["expiry"]["expected_date"], "2026-12-13")
+        self.assertEqual(body["expiry"]["source"], "manual")
+
+    def test_개봉_개념이_없는_재료는_400(self):
+        item = self.make_item(self.egg, 10, 5000)
+
+        response = self.patch(item, {"is_opened": True})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("is_opened", response.json()["error"]["fields"])
+
+    def test_개수를_줄이면_adjusted_이벤트와_소진_금액(self):
+        item = self.make_item(self.egg, 10, 5000)
+
+        body = self.patch(item, {"remaining_quantity": 7}).json()
+
+        self.assertEqual(body["quantity"]["text"], "7개")
+        event = body["events"][0]
+        self.assertEqual(event["event_type"], "adjusted")
+        self.assertEqual(event["quantity_delta"], -3)
+        self.assertEqual(event["value_delta"], 1500)
+
+    def test_개수를_늘리면_음수_금액으로_바로잡음(self):
+        item = self.make_item(self.egg, 10, 5000)
+        self.patch(item, {"remaining_quantity": 7})
+
+        body = self.patch(item, {"remaining_quantity": 9}).json()
+
+        self.assertEqual(body["events"][0]["quantity_delta"], 2)
+        self.assertEqual(body["events"][0]["value_delta"], -1000)
+
+    def test_남은_양_단계는_처음_양의_비율로_저장(self):
+        item = self.make_item(self.pork, 300, 9000)
+
+        body = self.patch(item, {"remaining_level": "half"}).json()
+
+        self.assertEqual(body["quantity"]["remaining"], 150)
+        self.assertEqual(body["quantity"]["level"], "half")
+        self.assertEqual(body["remaining_value"], 4500)
+        self.assertEqual(body["events"][0]["value_delta"], 4500)
+
+    def test_이미_그_단계면_변경_없음(self):
+        item = self.make_item(self.pork, 300, 9000)
+
+        response = self.patch(item, {"remaining_level": "many"})  # 100%는 이미 '많음'
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.event_types(item), ["created"])
+
+    def test_소비기한_직접_수정은_manual이고_이벤트_없음(self):
+        item = self.make_item(self.soy, None, 3000)
+
+        body = self.patch(item, {"expected_expiry_date": "2026-12-20"}).json()
+
+        self.assertEqual(body["expiry"]["expected_date"], "2026-12-20")
+        self.assertEqual(body["expiry"]["source"], "manual")
+        self.assertEqual(self.event_types(item), ["created"])
+
+    def test_오늘로_수정은_가능하고_과거는_400(self):
+        item = self.make_item(self.soy, None, 3000)
+
+        self.assertEqual(self.patch(item, {"expected_expiry_date": "2026-12-11"}).status_code, 200)
+        response = self.patch(item, {"expected_expiry_date": "2026-12-10"})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("expected_expiry_date", response.json()["error"]["fields"])
+
+    def test_한_번에_두_종류면_400(self):
+        item = self.make_item(self.tofu, 1, 1800)
+
+        response = self.patch(item, {"is_opened": True, "remaining_quantity": 1})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("non_field_errors", response.json()["error"]["fields"])
+
+    def test_빈_요청이면_400(self):
+        item = self.make_item(self.tofu, 1, 1800)
+
+        self.assertEqual(self.patch(item, {}).status_code, 400)
+
+    def test_재료와_맞지_않는_수정은_400(self):
+        egg = self.make_item(self.egg, 10, 5000)
+        soy = self.make_item(self.soy, None, 3000)
+
+        self.assertEqual(self.patch(egg, {"remaining_level": "half"}).status_code, 400)
+        self.assertEqual(self.patch(soy, {"remaining_quantity": 1}).status_code, 400)
+
+    def test_개수가_범위를_벗어나면_400(self):
+        item = self.make_item(self.egg, 10, 5000)
+
+        for value in (0, 11, 2.5):
+            with self.subTest(value=value):
+                response = self.patch(item, {"remaining_quantity": value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("remaining_quantity", response.json()["error"]["fields"])
+
+    def test_보관_중이_아니면_409(self):
+        item = self.make_item(self.tofu, 1, 1800)
+        item.status = InventoryItem.Status.DISCARDED
+        item.save(update_fields=["status"])
+
+        response = self.patch(item, {"is_opened": True})
+
+        self.assertEqual(response.status_code, 409)
