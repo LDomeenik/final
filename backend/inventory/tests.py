@@ -18,6 +18,7 @@ from .models import InventoryEvent, InventoryItem
 from .services import (
     calculate_days_left,
     calculate_expiry_date,
+    calculate_moved_expiry_date,
     calculate_remaining_value,
     create_inventory_items,
     get_available_storages,
@@ -666,3 +667,254 @@ class InventoryItemDetailAPITests(TestCase):
 
         with self.assertNumQueries(2):
             self.client.get(self.url(self.tofu_item.pk))
+
+
+# 보관 위치 이동 시 새 소비기한 (DB 없이 재고·재료 객체만 만들어 확인)
+class CalculateMovedExpiryDateTests(SimpleTestCase):
+    today = date(2026, 12, 11)
+
+    def make_item(self, storage, expiry, source="auto", **days):
+        # 돼지고기 기준: 냉장 3일·냉동 30일·실온 불가, 해동 후 일수는 days로 바꿔 넣음
+        ingredient = Ingredient(fridge_days=3, freezer_days=30, room_days=None, **days)
+        return InventoryItem(
+            ingredient=ingredient,
+            storage=storage,
+            expected_expiry_date=expiry,
+            expiry_source=source,
+        )
+
+    def test_냉동으로_옮기면_오늘_더하기_냉동_일수(self):
+        item = self.make_item("fridge", date(2026, 12, 13))
+
+        result = calculate_moved_expiry_date(item, "freezer", self.today)
+
+        self.assertEqual(result, (date(2027, 1, 10), False))  # 기한이 늘어날 수 있음
+
+    def test_해동_후_일수가_없으면_1일(self):
+        item = self.make_item("freezer", date(2027, 1, 10))
+
+        result = calculate_moved_expiry_date(item, "fridge", self.today)
+
+        self.assertEqual(result, (date(2026, 12, 12), True))
+
+    def test_해동_후_일수가_있으면_그_일수(self):
+        item = self.make_item("freezer", date(2027, 1, 10), thawed_days=2)
+
+        result = calculate_moved_expiry_date(item, "fridge", self.today)
+
+        self.assertEqual(result, (date(2026, 12, 13), True))
+
+    def test_해동해도_현재_기한보다_늘어나지_않음(self):
+        item = self.make_item("freezer", date(2026, 12, 11), thawed_days=5)
+
+        result = calculate_moved_expiry_date(item, "fridge", self.today)
+
+        self.assertEqual(result, (date(2026, 12, 11), True))
+
+    def test_그_외_이동은_현재_기한과_새_위치_기준_중_빠른_날(self):
+        item = self.make_item("room", date(2026, 12, 25))  # 냉장 3일 → 12/14가 더 빠름
+
+        result = calculate_moved_expiry_date(item, "fridge", self.today)
+
+        self.assertEqual(result, (date(2026, 12, 14), False))
+
+    def test_직접_수정한_기한은_그대로(self):
+        item = self.make_item("fridge", date(2026, 12, 13), source="manual")
+
+        result = calculate_moved_expiry_date(item, "freezer", self.today)
+
+        self.assertEqual(result, (date(2026, 12, 13), False))
+
+
+# 보관 위치 이동 API (POST /api/v1/inventory-items/{item_id}/move/)
+@time_machine.travel(date(2026, 12, 11), tick=False)
+class InventoryItemMoveAPITests(TestCase):
+    """
+    오늘을 2026-12-11로 고정하고 보관 위치 이동을 확인합니다.
+
+    - 돼지고기: amount 재료, 냉장 3일·냉동 30일·실온 불가
+    - 계란: 냉장만 가능
+    - 간장: presence 재료, 냉장·실온 가능
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.user = User.objects.create_user(
+            email="move@example.com", password="pass1234!", nickname="옮기는사람"
+        )
+        cls.other = User.objects.create_user(
+            email="other3@example.com", password="pass1234!", nickname="다른사람3"
+        )
+        cls.pork = cls.make_ingredient(
+            "돼지고기", "육류", "amount", "g", fridge_days=3, freezer_days=30
+        )
+        cls.egg = cls.make_ingredient("계란", "유제품·계란", "count", "개", fridge_days=21)
+        cls.soy = cls.make_ingredient(
+            "간장", "음료·소스·양념", "presence", None, fridge_days=365, room_days=365
+        )
+
+    @classmethod
+    def make_ingredient(cls, name, category, mode, unit, **days):
+        # 테스트용 표준 재료 (그룹도 같이 만듦)
+        group = IngredientGroup.objects.create(group_name=name, category=category)
+        return Ingredient.objects.create(
+            group=group,
+            ingredient_name=name,
+            default_storage=Ingredient.Storage.FRIDGE,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=mode,
+            default_unit=unit,
+            **days,
+        )
+
+    def make_item(self, ingredient, quantity, storage=Ingredient.Storage.FRIDGE, user=None):
+        # 실제 등록 흐름(created 이벤트 포함)으로 재고 1건
+        [item] = create_inventory_items(
+            user or self.user,
+            [
+                {
+                    "ingredient": ingredient,
+                    "quantity": quantity,
+                    "unit": ingredient.default_unit,
+                    "purchase_date": date(2026, 12, 11),
+                    "storage": storage,
+                    "price": 5000,
+                }
+            ],
+        )
+        return item
+
+    def move(self, item, body):
+        url = reverse("inventory_item_move", args=[item.pk])
+        return self.client.post(url, body, format="json")
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_냉동으로_옮기면_기한을_다시_계산하고_이벤트를_남김(self):
+        item = self.make_item(self.pork, 500)
+
+        response = self.move(item, {"storage": "freezer"})
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["item"]["storage"], "freezer")
+        self.assertEqual(body["item"]["zone"], "freezer")
+        self.assertEqual(body["item"]["expiry"]["expected_date"], "2027-01-10")
+        self.assertEqual(body["item"]["events"][0]["event_type"], "storage_changed")
+        self.assertFalse(body["item"]["cancelable"])  # 등록 후 다른 처리가 생김
+        self.assertIsNone(body["new_item"])
+        self.assertFalse(body["thawed"])
+
+        event = InventoryEvent.objects.get(item=item, event_type="storage_changed")
+        self.assertEqual((event.storage_before, event.storage_after), ("fridge", "freezer"))
+        self.assertEqual(event.expiry_before, date(2026, 12, 14))
+        self.assertEqual(event.expiry_after, date(2027, 1, 10))
+        self.assertEqual(event.days_left, 30)
+
+    def test_냉동에서_꺼내면_해동_표시와_짧은_기한(self):
+        item = self.make_item(self.pork, 500, storage=Ingredient.Storage.FREEZER)
+
+        response = self.move(item, {"storage": "fridge"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["thawed"])
+        self.assertEqual(response.json()["item"]["expiry"]["expected_date"], "2026-12-12")
+
+    def test_남은_양_전부를_보내면_통째로_이동(self):
+        item = self.make_item(self.pork, 500)
+
+        response = self.move(item, {"storage": "freezer", "quantity": 500})
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_presence_재료는_수량이_와도_무시하고_통째로(self):
+        item = self.make_item(self.soy, None)
+
+        response = self.move(item, {"storage": "room", "quantity": 1})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["item"]["storage"], "room")
+
+    def test_지금과_같은_위치면_400(self):
+        item = self.make_item(self.pork, 500)
+
+        response = self.move(item, {"storage": "fridge"})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("storage", response.json()["error"]["fields"])
+
+    def test_보관할_수_없는_위치면_400(self):
+        item = self.make_item(self.egg, 10)
+
+        response = self.move(item, {"storage": "freezer"})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json()["error"]["fields"]["storage"], ["계란은(는) 냉동 보관할 수 없어요."]
+        )
+
+    def test_기한이_지난_재료는_냉동할_수_없음(self):
+        item = self.make_item(self.pork, 500)
+        item.expected_expiry_date = date(2026, 12, 10)
+        item.save(update_fields=["expected_expiry_date"])
+
+        response = self.move(item, {"storage": "freezer"})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json()["error"]["fields"]["storage"], ["기한이 지난 재료는 냉동할 수 없어요."]
+        )
+
+    def test_일부만_옮기기는_아직_400(self):
+        # TODO(INV-09, P1): 소분을 구현하면 이 테스트를 200 + new_item 확인으로 바꿈
+        item = self.make_item(self.pork, 500)
+
+        response = self.move(item, {"storage": "freezer", "quantity": 200})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("quantity", response.json()["error"]["fields"])
+
+    def test_남은_양보다_많으면_400(self):
+        item = self.make_item(self.pork, 500)
+
+        response = self.move(item, {"storage": "freezer", "quantity": 600})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("quantity", response.json()["error"]["fields"])
+
+    def test_검증에_실패하면_아무것도_바뀌지_않음(self):
+        item = self.make_item(self.pork, 500)
+
+        self.move(item, {"storage": "freezer", "quantity": 200})
+
+        item.refresh_from_db()
+        self.assertEqual(item.storage, "fridge")
+        self.assertFalse(item.events.filter(event_type="storage_changed").exists())
+
+    def test_보관_중이_아니면_409(self):
+        item = self.make_item(self.pork, 500)
+        item.status = InventoryItem.Status.USED_UP
+        item.save(update_fields=["status"])
+
+        response = self.move(item, {"storage": "freezer"})
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"]["code"], "conflict")
+
+    def test_다른_사용자의_재고면_404(self):
+        item = self.make_item(self.pork, 500, user=self.other)
+
+        response = self.move(item, {"storage": "freezer"})
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_로그인하지_않으면_401(self):
+        item = self.make_item(self.pork, 500)
+        self.client.force_authenticate(user=None)
+
+        response = self.move(item, {"storage": "freezer"})
+
+        self.assertEqual(response.status_code, 401)
