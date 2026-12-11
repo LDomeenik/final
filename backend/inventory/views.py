@@ -10,10 +10,16 @@ from rest_framework.response import Response
 
 from .serializers import (
     InventoryItemBulkCreateSerializer,
+    InventoryItemDetailSerializer,
     InventoryItemListQuerySerializer,
     InventoryItemSerializer,
 )
-from .services import create_inventory_items, get_active_items, get_inventory_summary
+from .services import (
+    create_inventory_items,
+    get_active_items,
+    get_inventory_summary,
+    get_user_item,
+)
 
 
 # 재고 목록 (GET: 냉장고 조회 INV-04 / POST: 재료 직접 추가 INV-03)
@@ -55,3 +61,15 @@ def inventory_item_list(request):
             {"created_items": InventoryItemSerializer(items, many=True).data},
             status=status.HTTP_201_CREATED,
         )
+
+
+# 재고 상세 (GET: 상세 조회 INV-05 / PATCH: 수정은 이후 추가)
+@api_view(["GET"])
+def inventory_item_detail(request, item_id):
+    # 내 재고 한 건 (없거나 다른 사용자의 재고면 404)
+    item = get_user_item(request.user, item_id=item_id)
+
+    # 응답 (남은 일수 기준 날짜는 목록과 같은 방식으로 context에 담아 넘김)
+    serializer = InventoryItemDetailSerializer(item, context={"today": timezone.localdate()})
+
+    return Response(serializer.data)

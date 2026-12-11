@@ -8,4 +8,7 @@ from . import views
 
 urlpatterns = [
     path("inventory-items/", views.inventory_item_list, name="inventory_item_list"),
+    path(
+        "inventory-items/<int:item_id>/", views.inventory_item_detail, name="inventory_item_detail"
+    ),
 ]

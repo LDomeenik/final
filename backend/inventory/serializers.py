@@ -11,12 +11,14 @@ from rest_framework import serializers
 
 from ingredients.models import Ingredient
 
-from .models import InventoryItem
+from .models import InventoryEvent, InventoryItem
 from .services import (
     calculate_days_left,
+    calculate_remaining_value,
     get_available_storages,
     get_expiry_status,
     get_quantity_level,
+    is_cancelable,
 )
 from .services import get_zone as calculate_zone
 from .units import convert_to_default_unit
@@ -257,7 +259,7 @@ class InventoryItemSerializer(serializers.ModelSerializer):
             "text": text,
         }
 
-    # 소비기한 표시 (기준 날짜는 뷰가 context로 넘긴 tody, 없으면 오늘)
+    # 소비기한 표시 (기준 날짜는 뷰가 context로 넘긴 today, 없으면 오늘)
     def get_expiry(self, obj):
         days_left = calculate_days_left(obj.expected_expiry_date, self.context.get("today"))
         return {
@@ -270,3 +272,86 @@ class InventoryItemSerializer(serializers.ModelSerializer):
     # 나눔 중 여부 (나눔은 P1 단계에서 개발, 그 전까지는 항상 False)
     def get_is_sharing(self, obj):
         return False
+
+
+# 재고 이벤트 (상세의 변경 이력)
+class InventoryEventSerializer(serializers.ModelSerializer):
+    """
+    재고 이벤트 1건을 상세 응답의 이력 형식으로 내보냅니다.
+    revertible(처리 취소 가능 여부)은 INV-07 전까지 항상 False 입니다.
+    """
+
+    quantity_delta = serializers.SerializerMethodField()
+    revertible = serializers.SerializerMethodField()
+
+    class Meta:
+        model = InventoryEvent
+        fields = [
+            "event_id",
+            "event_type",
+            "quantity_delta",
+            "value_delta",
+            "effective_date",
+            "created_at",
+            "revertible",
+        ]
+
+    # 수량 변화 (Decimal -> JSON 숫자)
+    def get_quantity_delta(self, obj):
+        return to_number(obj.quantity_delta)
+
+    # 처리 취소 가능 여부 (INV-07에서 계산)
+    def get_revertible(self, obj):
+        return False
+
+
+# 재고 상세 (목록 형식 + 상세 패널용 필드)
+class InventoryItemDetailSerializer(InventoryItemSerializer):
+    """
+    재고 1건을 상세 패널 형식으로 내보냅니다. 목록 형식(InventoryItemSerializer)을 상속해 필드를 더합니다.
+
+    - status: 재고 상태 (active가 아닌 재고도 조회 가능, 명세 보완)
+    - remaining_value: 남은 가치 (원)
+    - opened_at: 개봉일
+    - available_storages: 옮길 수 있는 보관 위치
+    - has_opened_days: 개봉 개념이 있는 재료인지 (개봉 버튼 표시)
+    - parent_item_id: 소분 전 원래 재고 (P1)
+    - share_post_id: 연결된 나눔 글 (P1 전까지 null)
+    - cancelable: 등록 취소 가능 여부
+    - events: 변경 이력 (최신순)
+    """
+
+    remaining_value = serializers.SerializerMethodField()
+    available_storages = serializers.SerializerMethodField()
+    has_opened_days = serializers.SerializerMethodField()
+    share_post_id = serializers.SerializerMethodField()
+    cancelable = serializers.SerializerMethodField()
+    events = InventoryEventSerializer(many=True, read_only=True)
+
+    class Meta(InventoryItemSerializer.Meta):
+        fields = InventoryItemSerializer.Meta.fields + [
+            "status",
+            "remaining_value",
+            "opened_at",
+            "available_storages",
+            "has_opened_days",
+            "parent_item_id",
+            "share_post_id",
+            "cancelable",
+            "events",
+        ]
+
+    def get_remaining_value(self, obj):
+        return calculate_remaining_value(obj)
+
+    def get_available_storages(self, obj):
+        return get_available_storages(obj.ingredient)
+
+    def get_has_opened_days(self, obj):
+        return obj.ingredient.opened_days is not None
+
+    def get_share_post_id(self, obj):
+        return None
+
+    def get_cancelable(self, obj):
+        return is_cancelable(obj)

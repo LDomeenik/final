@@ -4,10 +4,11 @@
 """
 
 from datetime import timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import Count, F, Q
+from django.db.models import Count, F, Prefetch, Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from ingredients.models import Ingredient
@@ -255,3 +256,55 @@ def get_inventory_summary(user, today=None):
         expiring_count=Count("item_id", filter=expiring),
         check_needed_count=Count("item_id", filter=check_needed),
     )
+
+
+# 재고 상세 조회 (내 재고만, 재료·그룹·이벤트 함께 조회)
+def get_user_item(user, item_id):
+    """
+    로그인한 사용자의 재고 한 건을 상세 응답에 필요한 데이터와 함께 조회합니다.
+    상태(active 여부)와 상관없이 조회하고, 없거나 다른 사용자의 재고면 404입니다.
+
+    - user: 재고 주인 (User)
+    - item_id: 재고 ID
+    - 반환: 재고 (InventoryItem, events는 최신순으로 미리 불러옴)
+    """
+    queryset = InventoryItem.objects.select_related("ingredient__group").prefetch_related(
+        Prefetch("events", queryset=InventoryEvent.objects.order_by("-created_at", "-event_id"))
+    )
+    return get_object_or_404(queryset, pk=item_id, user=user)
+
+
+# 남은 가치 (원)
+def calculate_remaining_value(item):
+    """
+    구매 가격 중 아직 남아 있는 몫을 계산합니다. (데이터 명세: 가격 x 남은 수량 / 처음 수량)
+
+    - item: 재고 (InventoryItem)
+    - 반환: 원 단위 정수 (반올림), 가격 미입력이면 None
+      presence 재료는 수량이 없으므로 구매 가격 전액
+    """
+
+    # 가격이 없을 경우
+    if item.purchase_price is None:
+        return None
+
+    # presence 재료면 (수량이 None)
+    if item.initial_quantity is None:
+        return item.purchase_price
+
+    # 그 외는 비율로 계산 후 원 단위 반올림
+    value = (item.purchase_price * item.remaining_quantity) / item.initial_quantity
+    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+# 등록 취소 가능 여부 (INV-07: 등록 이후 다른 처리가 없는 재고만)
+def is_cancelable(item):
+    """
+    등록(created) 이후 다른 처리가 없는 보관 중 재고인지 확인합니다.
+    이벤트가 created 하나 뿐이면 등록 후 아무 처리도 하지 않은 상태입니다.
+
+    - item: 재고 (get_user_item()으로 이벤트를 미리 불러온 것)
+    - 반환: bool
+    """
+
+    return item.status == InventoryItem.Status.ACTIVE and len(item.events.all()) == 1
