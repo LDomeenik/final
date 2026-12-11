@@ -11,11 +11,10 @@ from django.db.models import Count, F, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
+from common.exceptions import ConflictError
 from ingredients.models import Ingredient
 
 from .models import InventoryEvent, InventoryItem
-
-from common.exceptions import ConflictError
 
 
 # 보관 위치별 기준 일수
@@ -433,7 +432,7 @@ def update_inventory_item(item_id, field, value):
             return  # 이미 개봉 → 변경 없음
 
         before_expiry = item.expected_expiry_date
-        new_expiry = min(before_expiry, ...)
+        new_expiry = min(before_expiry, today + timedelta(days=item.ingredient.opened_days))
 
         item.is_opened = True
         item.opened_at = today
