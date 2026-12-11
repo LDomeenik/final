@@ -1,6 +1,6 @@
 /*
  * 모든 API 요청이 거치는 공통 설정 파일입니다.
- * 토큰 자동 첨부, 에러 형식 통일, 401일 때 로그인 화면 이동을 처리합니다.
+ * 토큰 자동 첨부, 에러 형식 통일, 401일 때 토큰 재발급·로그인 화면 이동을 처리합니다.
  * 기능별 API 함수(api/inventory.js 등)는 axios 대신 이 client를 불러서 씁니다.
  */
 
@@ -8,43 +8,81 @@ import axios from 'axios'
 
 import router from '@/router'
 
-import { clearToken, getToken } from './token'
+import { clearTokens, getAccess, getRefresh, setTokens } from './token'
+
+// 백엔드 주소 (.env의 VITE_API_BASE_URL)
+const BASE_URL = import.meta.env.VITE_API_BASE_URL
 
 // 백엔드 주소와 기본 설정
 const client = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL, // 백엔드 주소 (.env의 VITE_API_BASE_URL)
+  baseURL: BASE_URL,
   timeout: 30000, // 응답 대기 시간: 캡처 인식(최대 20초)을 고려해 30초
 })
 
-// 요청을 보내기 전: 토큰이 있으면 헤더에 붙임
+// 요청을 보내기 전: access가 있으면 헤더에 붙임
 client.interceptors.request.use((config) => {
-  const token = getToken()
-  if (token) {
-    config.headers.Authorization = `Token ${token}` // DRF 토큰 인증 형식
+  const access = getAccess()
+  if (access) {
+    config.headers.Authorization = `Bearer ${access}` // JWT 인증 형식
   }
   return config
 })
 
-// 응답을 받은 뒤: 에러를 API 명세의 공통 형식으로 정리
+// 진행 중인 재발급 요청 (여러 요청이 동시에 401을 받아도 재발급은 한 번만 보내고 결과를 함께 기다림)
+let refreshing = null
+
+// refresh로 새 access·refresh 받기
+function refreshTokens() {
+  if (!refreshing) {
+    // client가 아닌 axios로 보냄: 재발급 요청의 401이 다시 이 인터셉터로 들어와 반복되지 않게
+    refreshing = axios
+      .post(`${BASE_URL}/auth/token/refresh/`, { refresh: getRefresh() })
+      .then((response) => setTokens(response.data.access, response.data.refresh))
+      .finally(() => {
+        refreshing = null
+      })
+  }
+  return refreshing
+}
+
+// 로그인 화면으로 이동 (가려던 주소는 redirect에 저장)
+function goToLogin() {
+  const current = router.currentRoute.value
+  if (current.name !== 'login') {
+    router.push({ name: 'login', query: { redirect: current.fullPath } })
+  }
+}
+
+// 응답을 받은 뒤: 401이면 재발급 후 다시 보내고, 에러는 API 명세의 공통 형식으로 정리
 client.interceptors.response.use(
   // 성공: 그대로 돌려줌
   (response) => response,
 
-  // 실패: 화면에서 쓰기 쉬운 형태로 바꿔서 돌려줌
-  (error) => {
+  // 실패
+  async (error) => {
     // 서버가 보낸 {"error": {code, message, fields}}를 꺼냄 (서버 응답이 없으면 연결 오류)
     const apiError = error.response?.data?.error ?? {
       code: 'network_error',
       message: '서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.',
     }
+    const original = error.config
 
-    // 401: 토큰이 없거나 잘못됨 → 토큰 삭제 후 로그인 화면으로 (가려던 주소는 redirect에 저장)
-    if (error.response?.status === 401) {
-      clearToken()
-      const current = router.currentRoute.value
-      if (current.name !== 'login') {
-        router.push({ name: 'login', query: { redirect: current.fullPath } })
+    // 401 처리 규칙 (API 명세 0.1). 로그인 실패(invalid_credentials)는 메시지만 보여주므로 제외
+    if (error.response?.status === 401 && apiError.code !== 'invalid_credentials') {
+      // 1. 재발급은 요청 하나당 한 번만 시도 -> 성공하면 원래 요청을 새 access로 다시 보냄
+      if (getRefresh() && !original.retried) {
+        original.retried = true
+        try {
+          await refreshTokens()
+          return client(original)
+        } catch {
+          // 재발급도 실패 -> 아래 2번으로
+        }
       }
+
+      // 2. refresh가 없거나 재발급 실패 -> 토큰 삭제 후 로그인 화면으로
+      clearTokens()
+      goToLogin()
     }
 
     // 화면에서는 catch로 { status, code, message, fields }를 받음
