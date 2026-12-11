@@ -14,4 +14,14 @@ urlpatterns = [
     path(
         "inventory-items/<int:item_id>/move/", views.inventory_item_move, name="inventory_item_move"
     ),
+    path(
+        "inventory-items/<int:item_id>/use-up/",
+        views.inventory_item_use_up,
+        name="inventory_item_use_up",
+    ),
+    path(
+        "inventory-items/<int:item_id>/discard/",
+        views.inventory_item_discard,
+        name="inventory_item_discard",
+    ),
 ]
