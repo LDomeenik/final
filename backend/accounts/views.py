@@ -5,7 +5,7 @@ from django.db import IntegrityError, transaction
 from django.db.models.functions import Collate
 from django.utils import timezone
 from rest_framework import serializers, status
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework_simplejwt.exceptions import TokenError
@@ -191,7 +191,10 @@ def login(request):
 
 
 # 로그아웃 (refresh를 블랙리스트에 등록해 더는 재발급에 못 쓰게 함)
+# refresh 자체가 본인 확인 수단이라 access는 보지 않음 (만료된 access가 붙어 와도 401 없이 처리)
 @api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
 def logout(request):
     serializer = LogoutSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)

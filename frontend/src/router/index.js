@@ -5,7 +5,7 @@
 
 import { createRouter, createWebHistory } from 'vue-router'
 
-import { getToken } from '@/api/token'
+import { getRefresh } from '@/api/token'
 import BlankLayout from '@/layouts/BlankLayout.vue'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
 
@@ -69,7 +69,8 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 }), // 페이지 이동 시 맨 위로
 })
 
-// 로그인이 필요한 화면인데 토큰이 없으면 로그인 화면으로 (가려던 주소는 redirect에 저장)
+// 로그인이 필요한 화면인데 refresh가 없으면 로그인 화면으로 (가려던 주소는 redirect에 저장)
+// access는 새로고침하면 사라지므로 refresh로 로그인 여부를 판단 (access는 첫 API 요청에서 재발급)
 router.beforeEach((to) => {
   // 자식 화면의 설정이 부모보다 우선 (예: 레시피 상세는 비회원 허용)
   const requiresAuth = to.matched.reduce(
@@ -77,7 +78,7 @@ router.beforeEach((to) => {
     false,
   )
 
-  if (requiresAuth && !getToken()) {
+  if (requiresAuth && !getRefresh()) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
 })
