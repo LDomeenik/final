@@ -24,8 +24,9 @@ export function setTokens(access, refresh) {
   localStorage.setItem(REFRESH_KEY, refresh)
 }
 
-// 로그아웃·재발급 실패 시 두 토큰 삭제
+// 로그아웃·재발급 실패 시 두 토큰과 사용자 정보 삭제
 export function clearTokens() {
   useAuthStore().access = null
+  useAuthStore().user = null
   localStorage.removeItem(REFRESH_KEY)
 }

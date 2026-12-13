@@ -1,7 +1,9 @@
 /*
- * 로그인·로그아웃 API입니다.
+ * 회원가입·로그인·로그아웃 API입니다.
  * 받은 토큰은 여기서 저장하고 지우므로, 화면에서는 함수만 부르면 됩니다.
  */
+
+import { useAuthStore } from '@/stores/auth'
 
 import client from './client'
 import { clearTokens, getRefresh, setTokens } from './token'
@@ -10,7 +12,32 @@ import { clearTokens, getRefresh, setTokens } from './token'
 export async function login(email, password) {
   const { data } = await client.post('/auth/login/', { email, password })
   setTokens(data.access, data.refresh)
-  return data.user
+  useAuthStore().user = data.user
+}
+
+// POST /auth/signup/ -> { access, refresh, user } (가입 즉시 로그인 상태)
+export async function signup(form) {
+  const { data } = await client.post('/auth/signup/', form)
+  setTokens(data.access, data.refresh)
+  useAuthStore().user = data.user
+}
+
+// GET /users/me/ -> 새로고침으로 사라진 사용자 정보를 다시 채움
+export async function loadMe() {
+  const { data } = await client.get('/users/me/')
+  useAuthStore().user = data
+}
+
+// GET /auth/check-email/ -> { available, message }
+export async function checkEmail(email) {
+  const { data } = await client.get('/auth/check-email/', { params: { email } })
+  return data
+}
+
+// GET /auth/check-nickname/ -> { available, message }
+export async function checkNickname(nickname) {
+  const { data } = await client.get('/auth/check-nickname/', { params: { nickname } })
+  return data
 }
 
 // POST /auth/logout/ -> 204 (서버에서 refresh를 폐기)
