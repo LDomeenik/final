@@ -168,13 +168,34 @@ class JWTErrorTests(APITestCase):
     def test_위조된_토큰은_token_invalid(self):
         self.client.credentials(HTTP_AUTHORIZATION="Bearer invalid.token.value")
 
-        response = self.client.get(reverse("region_list"))
+        response = self.client.get(reverse("me"))
 
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertEqual(response.data["error"]["code"], "token_invalid")
         self.assertEqual(
             response.data["error"]["message"], "로그인이 만료됐어요. 다시 로그인해 주세요."
         )
+
+
+# 로그인 없이 쓰는 API는 만료·위조된 access가 붙어 와도 401을 내지 않음
+class PublicAPITests(APITestCase):
+    def setUp(self):
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer invalid.token.value")
+
+    def test_조회_API는_200(self):
+        for name in ["region_list", "check_email", "check_nickname"]:
+            with self.subTest(name=name):
+                response = self.client.get(reverse(name))
+
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_가입과_로그인은_입력_검사까지_진행(self):
+        # 빈 값을 보내서 401이 아니라 입력 오류(400)가 나오면 헤더 검사를 지나간 것
+        for name in ["signup", "login"]:
+            with self.subTest(name=name):
+                response = self.client.post(reverse(name), {}, format="json")
+
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
 
 # 로그인

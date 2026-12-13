@@ -60,6 +60,13 @@
 </template>
 
 <script setup>
+import { computed, onMounted } from 'vue'
+
+import { loadMe } from '@/api/auth'
+import { getRefresh } from '@/api/token'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
 // 상단 메뉴 (주소는 router/index.js와 맞춰야 함)
 const menus = [
   { label: '홈', to: '/home' },
@@ -72,8 +79,22 @@ const menus = [
 // TODO(NOTI-02): 안 읽은 알림 수를 API 값으로 연결
 const unreadCount = 0
 
-// TODO(AUTH-02): 로그인 사용자 닉네임 첫 글자로 연결
-const profileInitial = '나'
+// 프로필 원에 보여줄 닉네임 첫 글자 (사용자 정보가 없으면 빈칸)
+const profileInitial = computed(() => {
+  if (!auth.user) return ''
+  return Array.from(auth.user.nickname)[0] // 이모지도 깨지지 않게 글자 단위로 나눔
+})
+
+// 새로고침하면 스토어가 비므로, 로그인 상태(refresh 있음)면 사용자 정보를 다시 받아 옴
+onMounted(async () => {
+  if (auth.user || !getRefresh()) return
+
+  try {
+    await loadMe()
+  } catch {
+    // 401은 api/client.js가 처리하고, 그 밖의 실패는 빈칸으로 둠
+  }
+})
 </script>
 
 <style scoped>

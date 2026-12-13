@@ -445,7 +445,17 @@ type(scope): 요약 (#이슈번호)
 - [x] README에 실제 실행 방법·프로젝트 구조 추가
 - [x] 이슈·Projects 보드 생성 (P0 이슈 16개, 이슈 템플릿)
 - [x] 역할 분담 확정 (기능 단위, 개인 브랜치 방식)
-- [ ] 설계 정리 반영: DRF 토큰 → simplejwt 전환(회원가입 응답 포함), 라이브러리 추가(Pydantic, pgvector-python, django-filter, drf-spectacular, django-import-export, time-machine, VueUse), pg_trgm 확장 활성화, users 프로필 공개 여부·팔로우 상태 반영
+- [x] 설계 정리 반영: DRF 토큰 → simplejwt 전환 (회원가입 응답 포함)
+- [x] 설계 정리 반영: users 프로필 공개 여부(`is_public`)
+- [x] 설계 정리 반영: pgvector-python, time-machine 설치
+- [ ] 설계 정리 반영: 나머지 라이브러리 추가 (각 기능 PR에서 체크)
+  - [ ] Pydantic
+  - [ ] django-filter
+  - [ ] drf-spectacular
+  - [ ] django-import-export
+  - [ ] VueUse
+- [ ] 설계 정리 반영: pg_trgm 확장 활성화
+- [ ] 설계 정리 반영: 팔로우 상태 (COM-09)
 
 ### 1. 데이터 준비
 - [ ] 식품안전나라 인증키 발급
@@ -469,7 +479,8 @@ type(scope): 요약 (#이슈번호)
 
 ### 3. P0 프론트엔드
 - [x] 프론트 공통 기반 (레이아웃, 라우터, 공통 컴포넌트) — FE-00
-- [ ] 시작 화면(비회원 재료 선택·레시피 결과)·로그인·회원가입
+- [ ] 시작 화면 (비회원 재료 선택·레시피 결과, 가입 안내, 고른 재료 옮기기)
+- [x] 로그인·회원가입 화면
 - [ ] 캡처 업로드·인식 확인 화면
 - [ ] 냉장고(재고 그림·상세 패널)
 - [x] JWT 인터셉터 (access 만료 시 재발급, 401 처리 규칙)

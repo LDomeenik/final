@@ -19,6 +19,7 @@ from .serializers import LoginSerializer, LogoutSerializer, SignupSerializer
 
 # 시·군·구 목록 (회원가입 지역 선택용)
 @api_view(["GET"])
+@authentication_classes([])  # 만료된 access가 붙어 와도 401을 내지 않음
 @permission_classes([AllowAny])
 def region_list(request):
     """
@@ -59,6 +60,7 @@ def region_list(request):
 
 # 이메일 중복 확인 (회원가입 입력칸용)
 @api_view(["GET"])
+@authentication_classes([])  # 만료된 access가 붙어 와도 401을 내지 않음
 @permission_classes([AllowAny])
 def check_email(request):
     """
@@ -85,6 +87,7 @@ def check_email(request):
 
 # 닉네임 중복 확인 (회원가입 입력칸용)
 @api_view(["GET"])
+@authentication_classes([])  # 만료된 access가 붙어 와도 401을 내지 않음
 @permission_classes([AllowAny])
 def check_nickname(request):
     """
@@ -128,6 +131,7 @@ def user_summary(user):
 
 # 회원가입 (가입 즉시 로그인 상태가 되도록 토큰까지 발급)
 @api_view(["POST"])
+@authentication_classes([])  # 만료된 access가 붙어 와도 401을 내지 않음
 @permission_classes([AllowAny])
 def signup(request):
     # 1. 입력 검사 (불합격이면 여기서 바로 400 응답)
@@ -164,6 +168,7 @@ def signup(request):
 
 # 로그인
 @api_view(["POST"])
+@authentication_classes([])  # 만료된 access가 붙어 와도 401을 내지 않음
 @permission_classes([AllowAny])
 def login(request):
     # 1. 입력 검사 (빈 값이면 400)
