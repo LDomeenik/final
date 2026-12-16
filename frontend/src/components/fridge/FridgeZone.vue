@@ -12,16 +12,18 @@
 
     <!-- 재료가 있는 칸: 같은 재료는 하나로 묶음 -->
     <ul v-else class="fridge-zone__list">
-      <!-- TODO(INV-05): 누르면 상세 패널 열기 -->
-      <li v-for="row in rows" :key="row.ingredient.ingredient_id" class="fridge-item">
-        <span :class="['fridge-item__badge', `fridge-item__badge--${row.badge.type}`]">
-          {{ row.badge.text }}
-        </span>
-        <IngredientIcon :name="row.ingredient.ingredient_name" :icon="row.ingredient.icon" />
-        <span class="fridge-item__name">
-          {{ row.ingredient.ingredient_name }}
-          <template v-if="row.count > 1"> {{ row.count }}건</template>
-        </span>
+      <li v-for="row in rows" :key="row.ingredient.ingredient_id">
+        <!-- 누르면 부모에게 이 묶음을 알림 (상세 서랍 열기) -->
+        <button type="button" class="fridge-item" @click="$emit('select', row.group)">
+          <span :class="['fridge-item__badge', `fridge-item__badge--${row.badge.type}`]">
+            {{ row.badge.text }}
+          </span>
+          <IngredientIcon :name="row.ingredient.ingredient_name" :icon="row.ingredient.icon" />
+          <span class="fridge-item__name">
+            {{ row.ingredient.ingredient_name }}
+            <template v-if="row.count > 1"> {{ row.count }}건</template>
+          </span>
+        </button>
       </li>
     </ul>
   </div>
@@ -46,9 +48,13 @@ const props = defineProps({
   },
 })
 
+// 부메에게 보내는 이벤트: select(묶음) - 재료를 눌렀을 때
+defineEmits(['select'])
+
 // 화면에 보여 줄 값을 묶음마다 미리 계산 (배지는 가장 빠른 건 기준)
 const rows = computed(() =>
   props.groups.map((group) => ({
+    group,
     ingredient: group.ingredient,
     count: group.items.length,
     badge: getExpiryBadge(group.items[0].expiry),
@@ -94,6 +100,16 @@ const rows = computed(() =>
   align-items: center;
   gap: 4px;
   width: 64px; /* 재료 한 칸 너비 (이름이 길면 줄바꿈) */
+  padding: 4px;
+  border: 0; /* 버튼 기본 테두리 지우기 */
+  border-radius: var(--radius-md);
+  background: none; /* 버튼 기본 배경 지우기 */
+  cursor: pointer; /* 마우스를 올리면 손가락 모양 */
+}
+
+/* 마우스를 올렸을 때 */
+.fridge-item:hover {
+  background: var(--color-surface-muted);
 }
 
 .fridge-item__name {

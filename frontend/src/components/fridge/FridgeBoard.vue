@@ -7,20 +7,45 @@
     <!-- 냉장고 몸체 (테두리 안: 냉동 + 냉장) -->
     <div class="fridge-board__cabinet">
       <!-- 위: 냉동칸 -->
-      <FridgeZone class="zone-freezer" label="냉동" :groups="groupsByZone.freezer" />
+      <FridgeZone
+        class="zone-freezer"
+        label="냉동"
+        :groups="groupsByZone.freezer"
+        @select="$emit('select', $event)"
+      />
 
       <!-- 아래: 냉장실 (왼쪽 선반·채소칸, 오른쪽 도어) -->
       <div class="fridge-board__fridge">
         <div class="fridge-board__main">
-          <FridgeZone class="zone-shelf" label="냉장" :groups="groupsByZone.fridge_shelf" />
-          <FridgeZone class="zone-vegetable" label="채소칸" :groups="groupsByZone.vegetable" />
+          <FridgeZone
+            class="zone-shelf"
+            label="냉장"
+            :groups="groupsByZone.fridge_shelf"
+            @select="$emit('select', $event)"
+          />
+          <FridgeZone
+            class="zone-vegetable"
+            label="채소칸"
+            :groups="groupsByZone.vegetable"
+            @select="$emit('select', $event)"
+          />
         </div>
-        <FridgeZone class="zone-door" label="도어" :groups="groupsByZone.door" />
+        <FridgeZone
+          class="zone-door"
+          label="도어"
+          :groups="groupsByZone.door"
+          @select="$emit('select', $event)"
+        />
       </div>
     </div>
 
     <!-- 냉장고 밖: 실온 선반 -->
-    <FridgeZone class="zone-room" label="실온 선반" :groups="groupsByZone.room_shelf" />
+    <FridgeZone
+      class="zone-room"
+      label="실온 선반"
+      :groups="groupsByZone.room_shelf"
+      @select="$emit('select', $event)"
+    />
   </div>
 </template>
 
@@ -34,6 +59,9 @@ defineProps({
     required: true,
   },
 })
+
+// 부모에게 보내는 이벤트: select(묶음) - 칸 안의 재료를 눌렀을 때 그대로 전달
+defineEmits(['select'])
 </script>
 
 <style scoped>

@@ -38,7 +38,7 @@
         <p v-if="items.length === 0" class="fridge-page__message">
           냉장고가 아직 비어 있어요. 재료를 넣어 보세요.
         </p>
-        <FridgeBoard v-else :groups-by-zone="groupsByZone" />
+        <FridgeBoard v-else :groups-by-zone="groupsByZone" @select="onSelectGroup" />
       </div>
 
       <!-- TODO(INV-04): 먼저 챙길 재료 목록 -->
@@ -119,6 +119,11 @@ const URGENT_STATUSES = ['expiring', 'expired', 'check_needed']
 const urgentItems = computed(() =>
   items.value.filter((item) => URGENT_STATUSES.includes(item.expiry.status)),
 )
+
+// 냉장고 그림에서 재료 묶음을 눌렀을 때
+function onSelectGroup(group) {
+  console.log('선택한 묶음', group)
+}
 
 // 냉장고 목록 불러오기 (처음 열 때, "다시 시도"를 누를 때)
 async function load() {
