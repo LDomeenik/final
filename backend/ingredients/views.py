@@ -35,19 +35,25 @@ def ingredient_list(request):
     q = query.validated_data.get("q")
     group_id = query.validated_data.get("group_id")
 
-        # 응답에 그룹 정보가 들어가므로 그룹을 함께 조회 (한글 가나다순)
-    ingredients = Ingredient.objects.select_related("group").order_by(Collate("ingredient_name", "C"))
+    # 응답에 그룹 정보가 들어가므로 그룹을 함께 조회 (한글 가나다순)
+    ingredients = Ingredient.objects.select_related("group").order_by(
+        Collate("ingredient_name", "C")
+    )
 
     if group_id is not None:
         ingredients = ingredients.filter(group_id=group_id)
 
     if q is not None:
         # 한 두 글자 검색어("파")는 유사도가 0이라 포함 검색으로 잡고, 정렬만 유사도로
-        ingredients = ingredients.annotate(
-            similarity = TrigramSimilarity("ingredient_name", q),
-        ).filter(
-            Q(ingredient_name__icontains=q) | Q(similarity__gte=SIMILARITY_THRESHOLD),
-        ).order_by("-similarity", Collate("ingredient_name", "C"))
+        ingredients = (
+            ingredients.annotate(
+                similarity=TrigramSimilarity("ingredient_name", q),
+            )
+            .filter(
+                Q(ingredient_name__icontains=q) | Q(similarity__gte=SIMILARITY_THRESHOLD),
+            )
+            .order_by("-similarity", Collate("ingredient_name", "C"))
+        )
 
     return Response({"results": IngredientSerializer(ingredients, many=True).data})
 
@@ -69,17 +75,21 @@ def ingredient_group_list(request):
     q = query.validated_data.get("q")
     featured = query.validated_data.get("featured")
 
-        # DB 기본 정렬(en_US)은 한글이 가나다순이 아니라서 글자 코드 순서(C)로
+    # DB 기본 정렬(en_US)은 한글이 가나다순이 아니라서 글자 코드 순서(C)로
     groups = IngredientGroup.objects.order_by(Collate("category", "C"), Collate("group_name", "C"))
 
     if featured:
         groups = groups.filter(is_featured=True)
 
     if q is not None:
-        groups = groups.annotate(
-            similarity=TrigramSimilarity("group_name", q),
-        ).filter(
-            Q(group_name__icontains=q) | Q(similarity__gte=SIMILARITY_THRESHOLD),
-        ).order_by("-similarity", Collate("group_name", "C"))
+        groups = (
+            groups.annotate(
+                similarity=TrigramSimilarity("group_name", q),
+            )
+            .filter(
+                Q(group_name__icontains=q) | Q(similarity__gte=SIMILARITY_THRESHOLD),
+            )
+            .order_by("-similarity", Collate("group_name", "C"))
+        )
 
     return Response({"results": IngredientGroupSerializer(groups, many=True).data})
