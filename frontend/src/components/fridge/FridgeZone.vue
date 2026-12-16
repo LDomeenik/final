@@ -15,9 +15,7 @@
       <li v-for="row in rows" :key="row.ingredient.ingredient_id">
         <!-- 누르면 부모에게 이 묶음을 알림 (상세 서랍 열기) -->
         <button type="button" class="fridge-item" @click="$emit('select', row.group)">
-          <span :class="['fridge-item__badge', `fridge-item__badge--${row.badge.type}`]">
-            {{ row.badge.text }}
-          </span>
+          <ExpiryBadge :expiry="row.group.items[0].expiry" size="sm" />
           <IngredientIcon :name="row.ingredient.ingredient_name" :icon="row.ingredient.icon" />
           <span class="fridge-item__name">
             {{ row.ingredient.ingredient_name }}
@@ -32,8 +30,8 @@
 <script setup>
 import { computed } from 'vue'
 
+import ExpiryBadge from '@/components/common/ExpiryBadge.vue'
 import IngredientIcon from '@/components/common/IngredientIcon.vue'
-import { getExpiryBadge } from '@/utils/expiry'
 
 const props = defineProps({
   // 칸 이름 (예: 냉장)
@@ -48,16 +46,15 @@ const props = defineProps({
   },
 })
 
-// 부메에게 보내는 이벤트: select(묶음) - 재료를 눌렀을 때
+// 부모에게 보내는 이벤트: select(묶음) - 재료를 눌렀을 때
 defineEmits(['select'])
 
-// 화면에 보여 줄 값을 묶음마다 미리 계산 (배지는 가장 빠른 건 기준)
+// 화면에 보여 줄 값을 묶음마다 미리 계산 (배지는 템플릿에서 items[0], 가장 빠른 건 기준)
 const rows = computed(() =>
   props.groups.map((group) => ({
     group,
     ingredient: group.ingredient,
     count: group.items.length,
-    badge: getExpiryBadge(group.items[0].expiry),
   })),
 )
 </script>
@@ -118,30 +115,5 @@ const rows = computed(() =>
   text-align: center;
   line-height: 1.3;
   word-break: keep-all; /* 한글 단어 중간에서 줄바꿈하지 않기 */
-}
-
-/* 소비기한 배지 */
-.fridge-item__badge {
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-/* 배지 색: getExpiryBadge의 type 값과 이름을 맞춤 */
-.fridge-item__badge--ok {
-  background: var(--color-surface-muted);
-  color: var(--color-text-muted);
-}
-
-.fridge-item__badge--expiring {
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-}
-
-.fridge-item__badge--expired {
-  background: var(--color-warning);
-  color: var(--color-surface); /* 흰 글자 */
 }
 </style>

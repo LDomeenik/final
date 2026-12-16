@@ -21,7 +21,7 @@
         <dt>예상 소비기한</dt>
         <dd>
           {{ formatDate(detail.expiry.expected_date) }}
-          <span :class="['info__badge', `info__badge--${badge.type}`]">{{ badge.text }}</span>
+          <ExpiryBadge :expiry="detail.expiry" size="sm" class="info__badge" />
           <span v-if="detail.expiry.source === 'manual'" class="info__sub">(직접 수정)</span>
         </dd>
       </div>
@@ -61,7 +61,7 @@
 <script setup>
 import { computed } from 'vue'
 
-import { getExpiryBadge } from '@/utils/expiry'
+import ExpiryBadge from '@/components/common/ExpiryBadge.vue'
 import { getZoneLabel } from '@/utils/fridge'
 import { formatDate, formatDateTime, formatPrice } from '@/utils/format'
 
@@ -95,10 +95,7 @@ const STATUS_NOTICES = {
   cancelled: '등록을 취소한 재료예요.',
 }
 
-// 소비기한 배지 (목록과 같은 규칙)
-const badge = computed(() => getExpiryBadge(props.detail.expiry))
-
-// 보관 위치: '냉장 · 냉장 선반'
+// 보관 위치: '냉장 선반, 채소칸, 냉동'
 const storageText = computed(() => getZoneLabel(props.detail.zone))
 
 // 남은 양: '2개 (처음 2개)', 있음/없음 재료는 '있음'
@@ -166,28 +163,9 @@ function formatQuantityDelta(delta) {
   color: var(--color-text-muted);
 }
 
-/* 소비기한 배지 (색 규칙은 FridgeZone 등과 같음) */
+/* 소비기한 배지와 날짜 사이 간격 (모양은 ExpiryBadge) */
 .info__badge {
-  margin-left: 6px;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.info__badge--ok {
-  background: var(--color-surface-muted);
-  color: var(--color-text-muted);
-}
-
-.info__badge--expiring {
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-}
-
-.info__badge--expired {
-  background: var(--color-warning);
-  color: var(--color-surface); /* 흰 글자 */
+  margin-left: 6px; /* 날짜와 배지 사이 */
 }
 
 /* 이력 */

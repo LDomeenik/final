@@ -15,7 +15,7 @@
           <span class="lot__date">{{ row.purchaseDate }} 구매</span>
           <span class="lot__quantity">{{ row.quantityText }}</span>
         </span>
-        <span :class="['lot__badge', `lot__badge--${row.badge.type}`]">{{ row.badge.text }}</span>
+        <ExpiryBadge :expiry="row.expiry" />
       </button>
     </li>
   </ul>
@@ -24,7 +24,7 @@
 <script setup>
 import { computed } from 'vue'
 
-import { getExpiryBadge } from '@/utils/expiry'
+import ExpiryBadge from '@/components/common/ExpiryBadge.vue'
 
 const props = defineProps({
   // 같은 재료의 구매 건들 (냉장고 목록 API의 재고 형식, 소비기한 빠른 순)
@@ -48,7 +48,7 @@ const rows = computed(() =>
     itemId: item.item_id,
     purchaseDate: item.purchase_date,
     quantityText: item.quantity.text,
-    badge: getExpiryBadge(item.expiry),
+    expiry: item.expiry,
   })),
 )
 </script>
@@ -103,29 +103,5 @@ const rows = computed(() =>
 .lot__quantity {
   font-size: 12px;
   color: var(--color-text-muted);
-}
-
-/* 소비기한 배지 (색 규칙은 FridgeZone·ExpiringList와 같음) */
-.lot__badge {
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.lot__badge--ok {
-  background: var(--color-surface-muted);
-  color: var(--color-text-muted);
-}
-
-.lot__badge--expiring {
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-}
-
-.lot__badge--expired {
-  background: var(--color-warning);
-  color: var(--color-surface); /* 흰 글자 */
 }
 </style>

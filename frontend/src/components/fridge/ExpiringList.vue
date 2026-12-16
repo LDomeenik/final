@@ -21,9 +21,7 @@
             <span class="expiring-row__name">{{ row.name }}</span>
             <span class="expiring-row__meta">{{ row.zoneLabel }} · {{ row.quantityText }}</span>
           </span>
-          <span :class="['expiring-row__badge', `expiring-row__badge--${row.badge.type}`]">
-            {{ row.badge.text }}
-          </span>
+          <ExpiryBadge :expiry="row.item.expiry" />
         </button>
       </li>
     </ul>
@@ -33,8 +31,8 @@
 <script setup>
 import { computed } from 'vue'
 
+import ExpiryBadge from '@/components/common/ExpiryBadge.vue'
 import IngredientIcon from '@/components/common/IngredientIcon.vue'
-import { getExpiryBadge } from '@/utils/expiry'
 import { getZoneLabel } from '@/utils/fridge'
 
 const props = defineProps({
@@ -57,7 +55,6 @@ const rows = computed(() =>
     icon: item.ingredient.icon,
     zoneLabel: getZoneLabel(item.zone),
     quantityText: item.quantity.text,
-    badge: getExpiryBadge(item.expiry),
   })),
 )
 </script>
@@ -127,29 +124,5 @@ const rows = computed(() =>
   margin: 2px 0 0;
   font-size: 12px;
   color: var(--color-text-muted);
-}
-
-/* 소비기한 배지 (색 규칙은 FridgeZone과 같음) */
-.expiring-row__badge {
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.expiring-row__badge--ok {
-  background: var(--color-surface-muted);
-  color: var(--color-text-muted);
-}
-
-.expiring-row__badge--expiring {
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-}
-
-.expiring-row__badge--expired {
-  background: var(--color-warning);
-  color: var(--color-surface); /* 흰 글자 */
 }
 </style>
