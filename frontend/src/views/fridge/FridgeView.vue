@@ -36,6 +36,7 @@
           <!-- 재료가 있는 칸 -->
           <ul v-else>
             <li v-for="group in groupsByZone[zone.key]" :key="group.ingredient.ingredient_id">
+              <IngredientIcon :name="group.ingredient.ingredient_name" size="sm" />
               {{ group.ingredient.ingredient_name }} ·
               {{
                 group.items.length > 1 ? `${group.items.length}건` : group.items[0].quantity.text
@@ -55,6 +56,7 @@ import { computed, onMounted, ref } from 'vue'
 
 import { fetchInventory } from '@/api/inventory'
 import { getExpiryBadge } from '@/utils/expiry'
+import IngredientIcon from '@/components/common/IngredientIcon.vue'
 
 // 냉장고 칸 (화면에 그리는 순서, API의 zone 값과 화면 이름)
 const ZONES = [
