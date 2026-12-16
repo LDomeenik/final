@@ -46,6 +46,16 @@
         <ExpiringList :items="urgentItems" />
       </aside>
     </div>
+
+    <!-- 재고 상세 서랍 -->
+    <BaseDrawer
+      :open="isDrawerOpen"
+      :title="selectedGroup?.ingredient.ingredient_name ?? ''"
+      @close="closeDrawer"
+    >
+      <!-- TODO(INV-05): 구매 건 목록과 상세 -->
+      <p v-if="selectedGroup">구매 건 {{ selectedGroup.items.length }}건</p>
+    </BaseDrawer>
   </section>
 </template>
 
@@ -57,12 +67,17 @@ import { ZONES } from '@/utils/fridge'
 import BaseButton from '@/components/common/BaseButton.vue'
 import FridgeBoard from '@/components/fridge/FridgeBoard.vue'
 import ExpiringList from '@/components/fridge/ExpiringList.vue'
+import BaseDrawer from '@/components/common/BaseDrawer.vue'
 
 // 화면 상태
 const summary = ref(null)
 const items = ref([])
 const isLoading = ref(true)
 const errorMessage = ref('')
+
+// 상세 서랍 상태
+const isDrawerOpen = ref(false)
+const selectedGroup = ref(null) // 누른 재료 묶음 { ingredient, items: [...] }
 
 // 칸별 재고 목록 { freezer: [...], fridge_shelf: [...], ... }
 const itemsByZone = computed(() => {
@@ -120,9 +135,15 @@ const urgentItems = computed(() =>
   items.value.filter((item) => URGENT_STATUSES.includes(item.expiry.status)),
 )
 
-// 냉장고 그림에서 재료 묶음을 눌렀을 때
+// 냉장고 그림에서 재료 묶음을 눌렀을 때: 서랍 열기 (열려 있으면 내용만 바뀜)
 function onSelectGroup(group) {
-  console.log('선택한 묶음', group)
+  selectedGroup.value = group
+  isDrawerOpen.value = true
+}
+
+// 서랍 닫기
+function closeDrawer() {
+  isDrawerOpen.value = false
 }
 
 // 냉장고 목록 불러오기 (처음 열 때, "다시 시도"를 누를 때)
