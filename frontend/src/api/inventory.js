@@ -18,3 +18,15 @@ export async function fetchInventoryItem(itemId) {
   const { data } = await client.get(`/inventory-items/${itemId}/`)
   return data
 }
+
+// POST /inventory-items/{item_id}/use-up/ -> { item_id, status, value_delta, message, score, ... }
+export async function useUpItem(itemId) {
+  const { data } = await client.post(`/inventory-items/${itemId}/use-up/`)
+  return data
+}
+
+// POST /inventory-items/{item_id}/discard/ -> 응답 형식은 다 씀과 같음
+export async function discardItem(itemId) {
+  const { data } = await client.post(`/inventory-items/${itemId}/discard/`)
+  return data
+}

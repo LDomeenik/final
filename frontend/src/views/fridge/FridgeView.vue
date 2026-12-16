@@ -51,6 +51,7 @@
     <BaseDrawer
       :open="isDrawerOpen"
       :title="selectedGroup?.ingredient.ingredient_name ?? ''"
+      :closable="!confirmAction"
       @close="closeDrawer"
     >
       <template v-if="selectedGroup">
@@ -64,12 +65,40 @@
           />
         </section>
 
-        <!-- TODO(INV-05): 선택한 구매 건 상세 (GET /inventory-items/{item_id}/) -->
+        <!-- 선택한 구매 건 상세 (GET /inventory-items/{item_id}/) -->
         <p v-if="isDetailLoading" class="drawer-message">불러오는 중이에요.</p>
         <p v-else-if="detailError" class="drawer-message">{{ detailError }}</p>
         <ItemDetail v-else-if="itemDetail" :detail="itemDetail" />
       </template>
+
+      <!-- 아래 버튼: 처리할 수 있는 재고일 때만 -->
+      <template v-if="canProcess" #footer>
+        <BaseButton variant="outline" block @click="openConfirm('use-up')">다 씀</BaseButton>
+        <BaseButton variant="danger" block @click="openConfirm('discard')">버림</BaseButton>
+      </template>
     </BaseDrawer>
+
+    <!-- 다 씀·버림 확인 창 -->
+    <BaseModal
+      :open="confirmAction !== null"
+      :title="confirmTitle"
+      :closable="!isProcessing"
+      @close="closeConfirm"
+    >
+      {{ confirmMessage }}
+      <template #footer>
+        <BaseButton variant="outline" :disabled="isProcessing" @click="closeConfirm"
+          >취소</BaseButton
+        >
+        <BaseButton
+          :variant="confirmAction === 'discard' ? 'danger' : 'primary'"
+          :disabled="isProcessing"
+          @click="confirmProcess"
+        >
+          {{ confirmAction === 'discard' ? '버림' : '다 씀' }}
+        </BaseButton>
+      </template>
+    </BaseModal>
   </section>
 </template>
 
@@ -78,12 +107,14 @@ import { computed, onMounted, ref, watch } from 'vue'
 
 import { fetchInventory, fetchInventoryItem } from '@/api/inventory'
 import { ZONES } from '@/utils/fridge'
+import { formatPrice } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
 import FridgeBoard from '@/components/fridge/FridgeBoard.vue'
 import ExpiringList from '@/components/fridge/ExpiringList.vue'
 import BaseDrawer from '@/components/common/BaseDrawer.vue'
 import LotList from '@/components/fridge/LotList.vue'
 import ItemDetail from '@/components/fridge/ItemDetail.vue'
+import BaseModal from '@/components/common/BaseModal.vue'
 
 // 화면 상태
 const summary = ref(null)
@@ -98,6 +129,10 @@ const selectedItemId = ref(null) // 서랍에서 선택한 구매 건의 item_id
 const itemDetail = ref(null) // 선택한 구매 건의 상세 (GET /inventory-items/{item_id}/)
 const isDetailLoading = ref(false)
 const detailError = ref('')
+
+// 다 씀·버림 확인 창 상태
+const confirmAction = ref(null) // 열린 확인 창: 'use-up' | 'discard' | null(닫힘)
+const isProcessing = ref(false) // 처리 요청 중 (버튼 잠금)
 
 // 칸별 재고 목록 { freezer: [...], fridge_shelf: [...], ... }
 const itemsByZone = computed(() => {
@@ -155,6 +190,25 @@ const urgentItems = computed(() =>
   items.value.filter((item) => URGENT_STATUSES.includes(item.expiry.status)),
 )
 
+// 다 씀·버림 버튼을 보여 줄지: 상세를 다 불러왔고 아직 처리되지 않은(active) 재고일 때만
+const canProcess = computed(() => !isDetailLoading.value && itemDetail.value?.status === 'active')
+
+// 확인 창 제목 (예: '두부를 버릴까요?')
+const confirmTitle = computed(() => {
+  const name = itemDetail.value?.ingredient.ingredient_name ?? ''
+  return confirmAction.value === 'discard' ? `${name}를 버릴까요?` : `${name}를 다 썼나요?`
+})
+
+// 확인 창 안내 (예: '1,800원어치가 폐기로 기록돼요.')
+const confirmMessage = computed(() => {
+  if (!itemDetail.value) return ''
+  const value = formatPrice(itemDetail.value.remaining_value)
+  const amount = value ? `${value}어치가 ` : ''
+  return confirmAction.value === 'discard'
+    ? `${amount}폐기로 기록돼요.`
+    : `남은 ${itemDetail.value.quantity.text}이 모두 쓴 것으로 기록돼요.`
+})
+
 // 냉장고 그림에서 재료 묶음을 눌렀을 때: 서랍 열기 (열려 있으면 내용만 바뀜)
 // 구매 건은 가장 빠른 건을 기본 선택
 function onSelectGroup(group) {
@@ -166,6 +220,23 @@ function onSelectGroup(group) {
 // 서랍 닫기
 function closeDrawer() {
   isDrawerOpen.value = false
+}
+
+// 다 씀·버림 확인 창 열기
+function openConfirm(action) {
+  confirmAction.value = action
+}
+
+// 확인 창 닫기 (처리 중에는 닫지 않음)
+function closeConfirm() {
+  if (isProcessing.value) return
+  confirmAction.value = null
+}
+
+// 확인 창에서 다 씀·버림을 눌렀을 때 (다음 단계에서 실제 처리로 바꿈)
+function confirmProcess() {
+  console.log('처리할 재고', selectedItemId.value, confirmAction.value)
+  closeConfirm()
 }
 
 // 선택한 구매 건의 상세 불러오기
