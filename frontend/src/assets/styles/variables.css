@@ -17,6 +17,7 @@
   --color-surface: #ffffff; /* 카드·헤더 */
   --color-surface-muted: #f1f3ef; /* 재료 아이콘 칸, 회색 배지 */
   --color-avatar-bg: #dce5df; /* 프로필 원 배경 */
+  --color-freezer-bg: #eaf2f7; /* 냉장고 그림의 냉동칸 배경 (연한 파랑) */
 
   /* 글자 */
   --color-text: #1b1f1c;
