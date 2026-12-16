@@ -38,31 +38,112 @@
         <p v-if="items.length === 0" class="fridge-page__message">
           냉장고가 아직 비어 있어요. 재료를 넣어 보세요.
         </p>
-        <FridgeBoard v-else :groups-by-zone="groupsByZone" />
+        <FridgeBoard v-else :groups-by-zone="groupsByZone" @select="onSelectGroup" />
       </div>
 
-      <!-- TODO(INV-04): 먼저 챙길 재료 목록 -->
+      <!-- 오른쪽: 먼저 챙길 재료 목록 -->
       <aside class="fridge-page__side">
-        <ExpiringList :items="urgentItems" />
+        <ExpiringList :items="urgentItems" @select="onSelectItem" />
       </aside>
     </div>
+
+    <!-- 재고 상세 서랍 -->
+    <BaseDrawer
+      :open="isDrawerOpen"
+      :title="selectedGroup?.ingredient.ingredient_name ?? ''"
+      :closable="!confirmAction && !emptyNotice"
+      @close="closeDrawer"
+    >
+      <template v-if="selectedGroup">
+        <!-- 구매 건이 2건 이상일 때만 목록 (1건이면 바로 상세) -->
+        <section v-if="selectedGroup.items.length > 1" class="drawer-section">
+          <h3 class="drawer-section__title">구매 건 {{ selectedGroup.items.length }}건</h3>
+          <LotList
+            :items="selectedGroup.items"
+            :selected-id="selectedItemId"
+            @select="selectedItemId = $event"
+          />
+        </section>
+
+        <!-- 선택한 구매 건 상세 (GET /inventory-items/{item_id}/) -->
+        <p v-if="isDetailLoading" class="drawer-message">불러오는 중이에요.</p>
+        <p v-else-if="detailError" class="drawer-message">{{ detailError }}</p>
+        <ItemDetail v-else-if="itemDetail" :detail="itemDetail" />
+      </template>
+
+      <!-- 아래 버튼: 처리할 수 있는 재고일 때만 -->
+      <template v-if="canProcess" #footer>
+        <BaseButton variant="outline" block @click="openConfirm('use-up')">다 씀</BaseButton>
+        <BaseButton variant="danger" block @click="openConfirm('discard')">버림</BaseButton>
+      </template>
+    </BaseDrawer>
+
+    <!-- 다 씀·버림 확인 창 -->
+    <BaseModal
+      :open="confirmAction !== null"
+      :title="confirmTitle"
+      :closable="!isProcessing"
+      @close="closeConfirm"
+    >
+      {{ confirmMessage }}
+      <template #footer>
+        <BaseButton variant="outline" :disabled="isProcessing" @click="closeConfirm">
+          취소
+        </BaseButton>
+        <BaseButton
+          :variant="confirmAction === 'discard' ? 'danger' : 'primary'"
+          :disabled="isProcessing"
+          @click="confirmProcess"
+        >
+          {{ confirmAction === 'discard' ? '버림' : '다 씀' }}
+        </BaseButton>
+      </template>
+    </BaseModal>
+
+    <!-- 처리 후 같은 재료가 없을 때 안내 -->
+    <BaseModal :open="emptyNotice !== ''" @close="closeEmptyNotice">
+      {{ emptyNotice }}
+      <template #footer>
+        <BaseButton @click="closeEmptyNotice">확인</BaseButton>
+      </template>
+    </BaseModal>
   </section>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
-import { fetchInventory } from '@/api/inventory'
+import { discardItem, fetchInventory, fetchInventoryItem, useUpItem } from '@/api/inventory'
+import { useToastStore } from '@/stores/toast'
 import { ZONES } from '@/utils/fridge'
+import { formatPrice, withJosa } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
 import FridgeBoard from '@/components/fridge/FridgeBoard.vue'
 import ExpiringList from '@/components/fridge/ExpiringList.vue'
+import BaseDrawer from '@/components/common/BaseDrawer.vue'
+import LotList from '@/components/fridge/LotList.vue'
+import ItemDetail from '@/components/fridge/ItemDetail.vue'
+import BaseModal from '@/components/common/BaseModal.vue'
 
 // 화면 상태
 const summary = ref(null)
 const items = ref([])
 const isLoading = ref(true)
 const errorMessage = ref('')
+
+// 상세 서랍 상태
+const isDrawerOpen = ref(false)
+const selectedGroup = ref(null) // 누른 재료 묶음 { ingredient, items: [...] }
+const selectedItemId = ref(null) // 서랍에서 선택한 구매 건의 item_id
+const itemDetail = ref(null) // 선택한 구매 건의 상세 (GET /inventory-items/{item_id}/)
+const isDetailLoading = ref(false)
+const detailError = ref('')
+
+// 다 씀·버림 확인 창 상태
+const confirmAction = ref(null) // 열린 확인 창: 'use-up' | 'discard' | null(닫힘)
+const isProcessing = ref(false) // 처리 요청 중 (버튼 잠금)
+const toast = useToastStore()
+const emptyNotice = ref('') // 처리 후 같은 재료가 없을 때 안내 (예: '남은 두부가 없어요.')
 
 // 칸별 재고 목록 { freezer: [...], fridge_shelf: [...], ... }
 const itemsByZone = computed(() => {
@@ -120,6 +201,146 @@ const urgentItems = computed(() =>
   items.value.filter((item) => URGENT_STATUSES.includes(item.expiry.status)),
 )
 
+// 다 씀·버림 버튼을 보여 줄지: 상세를 다 불러왔고 아직 처리되지 않은(active) 재고일 때만
+const canProcess = computed(() => !isDetailLoading.value && itemDetail.value?.status === 'active')
+
+// 확인 창 제목 (예: '두부를 버릴까요?', '간장을 다 썼나요?')
+const confirmTitle = computed(() => {
+  const name = itemDetail.value?.ingredient.ingredient_name ?? ''
+  const target = withJosa(name, '을', '를')
+  return confirmAction.value === 'discard' ? `${target} 버릴까요?` : `${target} 다 썼나요?`
+})
+
+// 확인 창 안내 (예: '1,800원어치가 폐기로 기록돼요.')
+const confirmMessage = computed(() => {
+  if (!itemDetail.value) return ''
+  const value = formatPrice(itemDetail.value.remaining_value)
+  const amount = value ? `${value}어치가 ` : ''
+  return confirmAction.value === 'discard'
+    ? `${amount}폐기로 기록돼요.`
+    : `남은 양(${itemDetail.value.quantity.text})을 모두 쓴 것으로 기록돼요.`
+})
+
+// 서랍 열기: 묶음과 선택할 구매 건을 받아서 엶 (열려 있으면 내용만 바뀜)
+function openDrawer(group, itemId) {
+  selectedGroup.value = group
+  selectedItemId.value = itemId
+  isDrawerOpen.value = true
+}
+
+// 냉장고 그림에서 재료 묶음을 눌렀을 때: 가장 빠른 건을 선택
+function onSelectGroup(group) {
+  openDrawer(group, group.items[0].item_id)
+}
+
+// 먼저 챙길 재료에서 구매 건을 눌렀을 때: 그 건이 속한 묶음을 찾아 그 건을 선택
+function onSelectItem(item) {
+  const group = groupsByZone.value[item.zone].find(
+    (g) => g.ingredient.ingredient_id === item.ingredient.ingredient_id,
+  )
+  if (group) openDrawer(group, item.item_id)
+}
+
+// 서랍 닫기
+function closeDrawer() {
+  isDrawerOpen.value = false
+}
+
+// 점수 결과 토스트 (예: '-2점 · 두부 1,800원어치 폐기', '0점 · 등록 당일 처리는 점수가 없어요')
+function showScoreToast(score) {
+  const sign = score.delta > 0 ? '+' : '' // 마이너스는 숫자에 이미 붙어 있음
+  const type = score.delta > 0 ? 'success' : score.delta < 0 ? 'warning' : 'info'
+  toast.show(`${sign}${score.delta}점 · ${score.reason}`, { type })
+}
+
+// 다 씀·버림 확인 창 열기
+function openConfirm(action) {
+  confirmAction.value = action
+}
+
+// 확인 창 닫기 (처리 중에는 닫지 않음)
+function closeConfirm() {
+  if (isProcessing.value) return
+  confirmAction.value = null
+}
+
+// 처리 후 서랍 정리: 같은 칸에 같은 재료가 남았으면 그 묶음으로 유지, 없으면 안내
+function updateDrawerAfterProcess(zone, ingredient) {
+  // 다시 불러온 목록에서 같은 칸·같은 재료의 묶음 찾기
+  const remaining = groupsByZone.value[zone].find(
+    (group) => group.ingredient.ingredient_id === ingredient.ingredient_id,
+  )
+
+  if (remaining) {
+    selectedGroup.value = remaining // 새 목록의 묶음으로 바꿈 (처리한 건이 빠진 상태)
+    selectedItemId.value = remaining.items[0].item_id // 남은 건 중 가장 빠른 건
+  } else {
+    emptyNotice.value = `남은 ${withJosa(ingredient.ingredient_name, '이', '가')} 없어요.`
+  }
+}
+
+// "남은 재료가 없어요" 안내를 닫으면 서랍도 닫기
+function closeEmptyNotice() {
+  emptyNotice.value = ''
+  closeDrawer()
+}
+
+// 확인 창에서 다 씀·버림을 눌렀을 때: 처리 -> 점수 토스트 -> 냉장고 다시 불러오기
+async function confirmProcess() {
+  if (isProcessing.value) return // 두 번 눌러도 요청은 한 번만
+  isProcessing.value = true
+
+  const itemId = selectedItemId.value // 누른 순간의 재고로 고정
+  const { zone, ingredient } = itemDetail.value // 처리 후 같은 재료를 찾기 위해 미리 기억
+  const request = confirmAction.value === 'discard' ? discardItem : useUpItem
+
+  try {
+    const result = await request(itemId)
+    showScoreToast(result.score)
+  } catch (error) {
+    // 예: 409 이미 처리된 재료예요. / 404 다른 사용자의 재고
+    toast.show(error.message, { type: 'warning' })
+  } finally {
+    isProcessing.value = false
+    confirmAction.value = null // 확인 창 닫기
+  }
+
+  // 성공·실패 모두 냉장고를 다시 불러와 화면을 서버와 맞춤
+  try {
+    await refresh()
+  } catch {
+    toast.show('냉장고를 다시 불러오지 못했어요. 새로고침해 주세요.', { type: 'warning' })
+  }
+
+  // 같은 재료가 남았으면 서랍 유지, 없으면 안내 후 닫기
+  updateDrawerAfterProcess(zone, ingredient)
+}
+
+// 선택한 구매 건의 상세 불러오기
+async function loadDetail(itemId) {
+  isDetailLoading.value = true
+  detailError.value = ''
+
+  try {
+    const data = await fetchInventoryItem(itemId)
+
+    // 응답을 기다리는 사이에 다른 건을 골랐으면 이 응답은 버림 (늦게 온 응답이 덮어쓰지 않게)
+    if (itemId !== selectedItemId.value) return
+
+    itemDetail.value = data
+  } catch (error) {
+    detailError.value = error.message
+  } finally {
+    // 지금 선택한 건의 요청일 때만 로딩을 끔 (버린 응답이 다른 요청의 로딩을 끄지 않게)
+    if (itemId === selectedItemId.value) isDetailLoading.value = false
+  }
+}
+
+// 선택한 구매 건이 바뀌면 상세를 다시 불러옴
+watch(selectedItemId, (itemId) => {
+  if (itemId !== null) loadDetail(itemId)
+})
+
 // 냉장고 목록 불러오기 (처음 열 때, "다시 시도"를 누를 때)
 async function load() {
   isLoading.value = true
@@ -134,6 +355,13 @@ async function load() {
   } finally {
     isLoading.value = false
   }
+}
+
+// 냉장고 목록을 화면 깜빡임 없이 다시 불러오기 (다 씀·버림 처리 후)
+async function refresh() {
+  const data = await fetchInventory()
+  summary.value = data.summary
+  items.value = data.results
 }
 
 onMounted(load)
@@ -188,6 +416,23 @@ onMounted(load)
 
 /* 불러오는 중·실패·빈 냉장고 안내 */
 .fridge-page__message {
+  color: var(--color-text-muted);
+}
+
+/* 상세 서랍 안의 구역 */
+.drawer-section {
+  margin-bottom: 20px;
+}
+
+.drawer-section__title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.drawer-message {
+  font-size: 14px;
   color: var(--color-text-muted);
 }
 </style>

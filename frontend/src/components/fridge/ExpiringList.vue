@@ -13,16 +13,16 @@
 
     <!-- 재료 목록 (한 줄 = 구매 건 하나) -->
     <ul v-else class="expiring-list__items">
-      <!-- TODO(INV-05): 누르면 상세 패널 열기 -->
-      <li v-for="row in rows" :key="row.itemId" class="expiring-row">
-        <IngredientIcon :name="row.name" :icon="row.icon" size="sm" />
-        <div class="expiring-row__text">
-          <p class="expiring-row__name">{{ row.name }}</p>
-          <p class="expiring-row__meta">{{ row.zoneLabel }} · {{ row.quantityText }}</p>
-        </div>
-        <span :class="['expiring-row__badge', `expiring-row__badge--${row.badge.type}`]">
-          {{ row.badge.text }}
-        </span>
+      <li v-for="row in rows" :key="row.itemId">
+        <!-- 누르면 부모에게 이 구매 건을 알림 (상세 서랍 열기) -->
+        <button type="button" class="expiring-row" @click="$emit('select', row.item)">
+          <IngredientIcon :name="row.name" :icon="row.icon" size="sm" />
+          <span class="expiring-row__text">
+            <span class="expiring-row__name">{{ row.name }}</span>
+            <span class="expiring-row__meta">{{ row.zoneLabel }} · {{ row.quantityText }}</span>
+          </span>
+          <ExpiryBadge :expiry="row.item.expiry" />
+        </button>
       </li>
     </ul>
   </section>
@@ -31,8 +31,8 @@
 <script setup>
 import { computed } from 'vue'
 
+import ExpiryBadge from '@/components/common/ExpiryBadge.vue'
 import IngredientIcon from '@/components/common/IngredientIcon.vue'
-import { getExpiryBadge } from '@/utils/expiry'
 import { getZoneLabel } from '@/utils/fridge'
 
 const props = defineProps({
@@ -43,15 +43,18 @@ const props = defineProps({
   },
 })
 
+// 부모에게 보내는 이벤트: select(재고) - 줄을 눌렀을 때
+defineEmits(['select'])
+
 // 한 줄에 보여 줄 값을 재고마다 미리 계산
 const rows = computed(() =>
   props.items.map((item) => ({
+    item, // 누르면 부모에게 그대로 보냄
     itemId: item.item_id,
     name: item.ingredient.ingredient_name,
     icon: item.ingredient.icon,
     zoneLabel: getZoneLabel(item.zone),
     quantityText: item.quantity.text,
-    badge: getExpiryBadge(item.expiry),
   })),
 )
 </script>
@@ -86,14 +89,27 @@ const rows = computed(() =>
   list-style: none;
 }
 
-/* 한 줄: 아이콘 | 이름·설명 | 배지 */
+/* 한 줄: 아이콘 | 이름·설명 | 배지 (누를 수 있는 버튼) */
 .expiring-row {
   display: flex;
   align-items: center;
   gap: 12px;
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none; /* 버튼 기본 배경 지우기 */
+  text-align: left;
+  cursor: pointer;
+}
+
+.expiring-row:hover {
+  background: var(--color-surface-muted);
 }
 
 .expiring-row__text {
+  display: flex; /* span을 세로로 쌓기 */
+  flex-direction: column;
   flex: 1; /* 배지를 오른쪽 끝으로 밀기 */
   min-width: 0; /* 긴 이름이 줄을 넘치지 않게 */
 }
@@ -108,29 +124,5 @@ const rows = computed(() =>
   margin: 2px 0 0;
   font-size: 12px;
   color: var(--color-text-muted);
-}
-
-/* 소비기한 배지 (색 규칙은 FridgeZone과 같음) */
-.expiring-row__badge {
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.expiring-row__badge--ok {
-  background: var(--color-surface-muted);
-  color: var(--color-text-muted);
-}
-
-.expiring-row__badge--expiring {
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-}
-
-.expiring-row__badge--expired {
-  background: var(--color-warning);
-  color: var(--color-surface); /* 흰 글자 */
 }
 </style>
