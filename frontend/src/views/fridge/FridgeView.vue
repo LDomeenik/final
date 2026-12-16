@@ -31,13 +31,17 @@
           <h2>{{ zone.label }}</h2>
 
           <!-- 재료가 없는 칸 -->
-          <p v-if="itemsByZone[zone.key].length === 0">비어 있어요</p>
+          <p v-if="groupsByZone[zone.key].length === 0">비어 있어요</p>
 
           <!-- 재료가 있는 칸 -->
           <ul v-else>
-            <li v-for="item in itemsByZone[zone.key]" :key="item.item_id">
-              {{ item.ingredient.ingredient_name }} · {{ item.quantity.text }} ·
-              {{ getExpiryBadge(item.expiry).text }}
+            <li v-for="group in groupsByZone[zone.key]" :key="group.ingredient.ingredient_id">
+              {{ group.ingredient.ingredient_name }} ·
+              {{
+                group.items.length > 1 ? `${group.items.length}건` : group.items[0].quantity.text
+              }}
+              ·
+              {{ getExpiryBadge(group.items[0].expiry).text }}
             </li>
           </ul>
         </div>
@@ -80,6 +84,38 @@ const itemsByZone = computed(() => {
     result[item.zone].push(item)
   }
 
+  return result
+})
+
+// 한 칸의 재고를 같은 재료끼리 묶기 -> [{ ingredient, items: [...] }, ...]
+// 서버가 소비기한 빠른 순으로 주므로 각 묶음의 items[0]이 가장 빠른 건
+function groupByIngredient(zoneItems) {
+  const groups = [] // 화면에 보여 줄 순서
+  const groupById = {} // 재료 ID -> 묶음 (이미 만든 묶음을 찾기 위해)
+
+  for (const item of zoneItems) {
+    const id = item.ingredient.ingredient_id
+
+    // 이 재료의 묶음이 아직 없으면 새로 만듦
+    if (!groupById[id]) {
+      const group = { ingredient: item.ingredient, items: [] }
+      groupById[id] = group
+      groups.push(group)
+    }
+
+    // 묶음에 재고 넣기
+    groupById[id].items.push(item)
+  }
+
+  return groups
+}
+
+// 칸별 재료 묶음 { freezer: [묶음...], fridge_shelf: [묶음...], ... }
+const groupsByZone = computed(() => {
+  const result = {}
+  for (const zone of ZONES) {
+    result[zone.key] = groupByIngredient(itemsByZone.value[zone.key])
+  }
   return result
 })
 
