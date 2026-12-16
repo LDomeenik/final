@@ -16,3 +16,15 @@ export const ZONES = [
 export function getZoneLabel(zoneKey) {
   return ZONES.find((zone) => zone.key === zoneKey)?.label ?? zoneKey
 }
+
+// 보관 위치 (API의 storage 값과 화면 이름)
+export const STORAGE_LABELS = {
+  fridge: '냉장',
+  freezer: '냉동',
+  room: '실온',
+}
+
+// storage 값 -> 화면 이름 (예: 'fridge' -> '냉장')
+export function getStorageLabel(storage) {
+  return STORAGE_LABELS[storage] ?? storage
+}

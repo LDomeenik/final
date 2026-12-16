@@ -67,7 +67,7 @@
         <!-- TODO(INV-05): 선택한 구매 건 상세 (GET /inventory-items/{item_id}/) -->
         <p v-if="isDetailLoading" class="drawer-message">불러오는 중이에요.</p>
         <p v-else-if="detailError" class="drawer-message">{{ detailError }}</p>
-        <pre v-else-if="itemDetail">{{ itemDetail }}</pre>
+        <ItemDetail v-else-if="itemDetail" :detail="itemDetail" />
       </template>
     </BaseDrawer>
   </section>
@@ -83,6 +83,7 @@ import FridgeBoard from '@/components/fridge/FridgeBoard.vue'
 import ExpiringList from '@/components/fridge/ExpiringList.vue'
 import BaseDrawer from '@/components/common/BaseDrawer.vue'
 import LotList from '@/components/fridge/LotList.vue'
+import ItemDetail from '@/components/fridge/ItemDetail.vue'
 
 // 화면 상태
 const summary = ref(null)
