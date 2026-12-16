@@ -65,16 +65,18 @@
         </section>
 
         <!-- TODO(INV-05): 선택한 구매 건 상세 (GET /inventory-items/{item_id}/) -->
-        <p>선택한 구매 건: {{ selectedItemId }}</p>
+        <p v-if="isDetailLoading" class="drawer-message">불러오는 중이에요.</p>
+        <p v-else-if="detailError" class="drawer-message">{{ detailError }}</p>
+        <pre v-else-if="itemDetail">{{ itemDetail }}</pre>
       </template>
     </BaseDrawer>
   </section>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
-import { fetchInventory } from '@/api/inventory'
+import { fetchInventory, fetchInventoryItem } from '@/api/inventory'
 import { ZONES } from '@/utils/fridge'
 import BaseButton from '@/components/common/BaseButton.vue'
 import FridgeBoard from '@/components/fridge/FridgeBoard.vue'
@@ -92,6 +94,9 @@ const errorMessage = ref('')
 const isDrawerOpen = ref(false)
 const selectedGroup = ref(null) // 누른 재료 묶음 { ingredient, items: [...] }
 const selectedItemId = ref(null) // 서랍에서 선택한 구매 건의 item_id
+const itemDetail = ref(null) // 선택한 구매 건의 상세 (GET /inventory-items/{item_id}/)
+const isDetailLoading = ref(false)
+const detailError = ref('')
 
 // 칸별 재고 목록 { freezer: [...], fridge_shelf: [...], ... }
 const itemsByZone = computed(() => {
@@ -161,6 +166,31 @@ function onSelectGroup(group) {
 function closeDrawer() {
   isDrawerOpen.value = false
 }
+
+// 선택한 구매 건의 상세 불러오기
+async function loadDetail(itemId) {
+  isDetailLoading.value = true
+  detailError.value = ''
+
+  try {
+    const data = await fetchInventoryItem(itemId)
+
+    // 응답을 기다리는 사이에 다른 건을 골랐으면 이 응답은 버림 (늦게 온 응답이 덮어쓰지 않게)
+    if (itemId !== selectedItemId.value) return
+
+    itemDetail.value = data
+  } catch (error) {
+    detailError.value = error.message
+  } finally {
+    // 지금 선택한 건의 요청일 때만 로딩을 끔 (버린 응답이 다른 요청의 로딩을 끄지 않게)
+    if (itemId === selectedItemId.value) isDetailLoading.value = false
+  }
+}
+
+// 선택한 구매 건이 바뀌면 상세를 다시 불러옴
+watch(selectedItemId, (itemId) => {
+  if (itemId !== null) loadDetail(itemId)
+})
 
 // 냉장고 목록 불러오기 (처음 열 때, "다시 시도"를 누를 때)
 async function load() {
@@ -242,6 +272,11 @@ onMounted(load)
   margin: 0 0 10px;
   font-size: 13px;
   font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.drawer-message {
+  font-size: 14px;
   color: var(--color-text-muted);
 }
 </style>

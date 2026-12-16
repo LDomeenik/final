@@ -12,3 +12,9 @@ export async function fetchInventory(storage) {
   const { data } = await client.get('/inventory-items/', { params: { storage } })
   return data
 }
+
+// GET /inventory-items/{item_id}/ -> 재고 상세 (목록의 재고 형식 + status, remaining_value, events 등)
+export async function fetchInventoryItem(itemId) {
+  const { data } = await client.get(`/inventory-items/${itemId}/`)
+  return data
+}
