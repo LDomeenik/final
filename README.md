@@ -61,6 +61,7 @@
 - **냉장고 화면**: 냉장고 그림(냉동칸·냉장 선반·채소칸·도어·실온 선반) 안에 재료를 배치하고, 다 쓰거나 버리면 그림에서 빠지고 등록하면 들어갑니다. 같은 재료를 여러 번 샀으면 그림 하나에 "2건"처럼 묶어 보여줍니다.
 - **보관 위치 바꾸기**: 재료를 끌어 냉동칸 등에 놓으면 확인 창에서 옮길 구매 건과 "전부 / 일부(수량)"를 고르고, 바뀌는 예상 소비기한을 확인한 뒤 옮깁니다. 일부만 옮기면 구매 건이 둘로 나뉩니다 (소분).
 - **즉시 피드백**: 요리 완료·다 씀·버림·나눔 완료 직후 점수 변화와 이유를 보여주고 취소할 수 있습니다.
+- **재고 상세**: 그림이나 "먼저 챙길 재료"에서 재료를 누르면 오른쪽 서랍에서 구매 건별 정보·이력을 보고 다 씀·버림을 처리합니다. (시안에 없던 화면이라 구현 기준으로 정함)
 
 전체 화면 목록, 화면별 기능 ID, 흐름, 시안 이후 바뀐 화면 메모는 [화면 설계 문서](docs/Wireframe.md)를 참고하세요.
 
@@ -130,6 +131,7 @@ py -3.12 -m venv .venv          # macOS/Linux: python3.12 -m venv .venv
 source .venv/Scripts/activate   # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
+python manage.py seed_reference    # 시·군·구, 재료 그룹·표준 재료 기준 데이터 (여러 번 실행해도 중복 없음)
 python manage.py createsuperuser   # 이메일, 닉네임, 비밀번호
 python manage.py runserver
 ```
@@ -184,8 +186,12 @@ final/
 ├── docs/                   # 기획·데이터·기능·화면·API 문서
 ├── backend/                # Django + DRF
 │   ├── config/             # 설정(settings), 전체 URL
-│   ├── accounts/           # 회원 (커스텀 User, 시·군·구 Region)
+│   ├── accounts/           # 회원 (커스텀 User, 시·군·구 Region, JWT 로그인)
 │   ├── common/             # 공통 에러 형식, health API
+│   ├── ingredients/        # 재료 그룹·표준 재료·상품명 매핑, 기준 데이터 시드 (seed_reference)
+│   ├── inventory/          # 재고·재고 이벤트 (직접 추가, 냉장고 조회, 상세·수정·이동, 다 씀·버림)
+│   ├── captures/           # 결제내역 캡처·인식 품목
+│   ├── scores/             # 점수 규칙·점수 이벤트·주간 점수
 │   ├── requirements.txt
 │   └── pyproject.toml      # ruff 설정
 ├── frontend/               # Vue 3 (Vite, Router, Pinia)
@@ -193,11 +199,13 @@ final/
 │       ├── api/            # axios 공통 설정(client), 토큰 저장, 기능별 API 함수
 │       ├── assets/styles/  # 디자인 변수(variables.css), 기본 스타일(main.css)
 │       ├── components/
-│       │   ├── common/     # 공통 컴포넌트 (BaseButton, BaseModal, AppToast)
+│       │   ├── common/     # 공통 컴포넌트 (BaseButton, BaseModal, BaseDrawer, AppToast, IngredientIcon, ExpiryBadge)
+│       │   ├── fridge/     # 냉장고 화면 컴포넌트 (FridgeBoard, FridgeZone, ExpiringList, LotList, ItemDetail)
 │       │   └── layout/     # 상단 메뉴 (AppHeader)
 │       ├── layouts/        # DefaultLayout(메뉴 있음), BlankLayout(메뉴 없음)
 │       ├── router/         # 페이지 주소, 로그인 가드
 │       ├── stores/         # Pinia 스토어 (toast, auth)
+│       ├── utils/          # 공통 함수 (format: 날짜·금액·조사, expiry: 소비기한 배지, fridge: 칸·보관 위치 이름)
 │       └── views/          # 화면 (기능별 폴더: fridge/, recipe/ ...)
 ├── docker-compose.yml      # PostgreSQL 16 + pgvector
 └── .env.example            # 환경변수 예시 (실제 값은 .env, 커밋 금지)
@@ -265,17 +273,18 @@ final/
 
 | 함수 | 위치 | 담당 | 사용처 |
 | :--- | --- | --- | --- |
-| `record_inventory_event()` | `inventory/services.py` | 종윤 | REC-05 |
-| `apply_score()` | `scores/services.py` | 종윤 | REC-05 |
-| 활성 재고·임박 재료 조회 | `inventory/services.py` | 종윤 | REC-01 |
+| `get_active_items(user, storage=None)` | `inventory/services.py` | 종윤 | REC-01 (보유·임박 재료 조회) |
+| `apply_judgement()`, `record_score()` | `scores/services.py` | 종윤 | REC-05 (점수 판정 결과 반영, 하루 가점 상한·주간 점수 행 잠금 포함) |
+| 재고 차감·이벤트 기록 | `inventory/services.py` | 종윤·대영 | REC-05 (아직 없음, REC-05 시작 전에 함께 정함) |
 
 - 이름·인자를 먼저 합의하고, 빈 함수부터 develop에 올려 서로 기다리지 않게 합니다.
+- 재고와 점수를 함께 바꾸는 처리는 `finish_inventory_item()`과 같은 잠금 순서(재고 행 → 주간 점수 행)를 따릅니다.
 
 ### 먼저 할 일 (다른 작업이 기다리는 것)
 
-1. ADM-01 1차: 재료 그룹·표준 재료 모델과 소량 시드 (대영)
-2. SCR-01 1차: 공통 함수 빈 함수 (종윤)
-3. FE-00: 프론트 공통 기반 (종윤)
+1. [x] ADM-01 1차: 재료 그룹·표준 재료 모델과 소량 시드 (대영)
+2. [x] SCR-01 1차: 점수 기반 (종윤, 빈 함수 대신 점수 앱을 바로 구현)
+3. [x] FE-00: 프론트 공통 기반 (종윤)
 
 ---
 
@@ -405,19 +414,23 @@ type(scope): 요약 (#이슈번호)
   | :--- | --- |
   | `BaseButton` | `<BaseButton variant="dark">` (primary · dark · outline · soft · danger, size: md · sm) |
   | `BaseModal` | `<BaseModal :open="isOpen" title="..." @close="isOpen = false">` |
+  | `BaseDrawer` | `<BaseDrawer :open="isOpen" title="두부" @close="isOpen = false">` (오른쪽 서랍, 뒤 화면을 가리지 않음, 위에 모달이 뜨면 `:closable="false"`) |
+  | `IngredientIcon` | `<IngredientIcon name="두부" size="sm" />` (재료 첫 글자 동그라미, 그림이 생기면 이 파일만 교체) |
+  | `ExpiryBadge` | `<ExpiryBadge :expiry="item.expiry" size="sm" />` (소비기한 배지 `D-2`·`8일`·`지남`, size: md · sm) |
   | 토스트 | `useToastStore().show('+3점 · 재료 다 씀', { type: 'success' })` |
 
 - **화면 파일**은 `views/{기능 폴더}/`에 두고, 주소는 `router/index.js`에 추가 (로그인 필요 여부는 `meta.requiresAuth`)
 - API 호출은 `api/` 모듈에 모아서 관리하고, 토큰 저장·헤더·401 처리(JWT 재발급 포함)는 `api/client.js` 한 곳에서만 처리
 - access 토큰은 메모리(Pinia), refresh 토큰은 localStorage (401 처리 규칙은 API 명세 0.1)
 - 시각은 `2026-11-27 11:34`, 날짜는 `2026-11-27` 형식으로 표시 (공통 함수 사용)
+- **공통 함수**: 날짜·시각·금액·조사는 `utils/format.js` (`formatDate`, `formatDateTime`, `formatPrice`, `withJosa`), 소비기한 배지 규칙은 `utils/expiry.js` (`getExpiryBadge`), 냉장고 칸·보관 위치 이름은 `utils/fridge.js` (`ZONES`, `getZoneLabel`, `getStorageLabel`)
 - 데스크톱 화면 우선으로 작성하고, 모바일 대응은 이후 확장 (화면 설계 문서 기준)
 
 ---
 
 ## 진행 현황
 
-> 마지막 업데이트: 2026-12-10
+> 마지막 업데이트: 2026-12-16
 
 ### ✅ 완료
 - 서비스 기획서 작성 (팀 프로젝트 MVP 범위로 개편)
@@ -429,6 +442,9 @@ type(scope): 요약 (#이슈번호)
 - 데이터베이스 결정: PostgreSQL + pgvector
 - 개발 환경 구성: Django 5.2 + DRF, Vue 3 + Vite, Docker PostgreSQL 16 + pgvector, 프론트 → 백엔드 연결 확인
 - 설계 정리 (2026-12-10): 서비스명 변경, JWT 인증, 한 문장 요청 추천, 비공개 계정·팔로우 승인, 점수 가점 조건, 취소의 날짜·주 반영, 방치 감점 추적, 등록 취소·중복 캡처 경고, 중복 요청·동시 처리, 캡처 보관 정책, 사용 라이브러리 결정
+- 회원 (AUTH-01·02): 회원가입·로그인·로그아웃·토큰 재발급 API와 화면, JWT 인터셉터
+- 재고 백엔드 (INV-03~06): 재료 직접 추가, 냉장고 조회, 재고 상세·수정·이동, 다 씀·버림 + 점수 기반 (SCR-01)
+- 냉장고 화면 (INV-04~06, 2026-12-16): 냉장고 그림(칸별 배치·같은 재료 묶기), 먼저 챙길 재료, 상세 서랍(구매 건·정보·이력), 다 씀·버림과 점수 토스트
 
 ### 0. 문서·개발 환경 세팅
 - [x] 서비스 기획서
@@ -461,7 +477,7 @@ type(scope): 요약 (#이슈번호)
 - [ ] 식품안전나라 인증키 발급
 - [ ] 레시피 수집·정제 (COOKRCP01)
 - [ ] LLM 재료 분리·재료 그룹 매칭, 매칭 결과 검수
-- [ ] 재료 그룹·표준 재료 100~150개, 소비기한 기준값(해동 후 일수 포함) 구축
+- [ ] 재료 그룹·표준 재료 100~150개, 소비기한 기준값(해동 후 일수 포함) 구축 (1차 소량 시드: 재료 그룹 11개·표준 재료 12개, 임시 일수)
 - [x] 시·군·구 시드
 - [x] 점수 규칙 시드 (데이터 마이그레이션 `scores/0002_seed_score_rules`)
 - [ ] 뱃지 시드 (SCR-03)
@@ -473,6 +489,7 @@ type(scope): 요약 (#이슈번호)
 - [x] AUTH-01·02 회원가입·로그인·토큰 재발급 (JWT)
 - [ ] INV-01·02 캡처 인식·확인 후 저장
 - [x] INV-03~06 재료 직접 추가, 냉장고 조회, 재고 상세·수정·이동, 다 씀·버림
+- [ ] INV-03 재료 자동완성 API (`GET /ingredients/`)
 - [ ] REC-01·03·05·07 RAG 추천(자동·한 문장 요청), 레시피 상세, 완료 체크·재고 차감, 비회원 레시피 보기
 - [x] SCR-01 점수 반영 (점수 규칙·주간 점수, 다 씀·버림 연결, 요리 완료는 REC-05에서 연결)
 - [ ] ADM-01·02 기준 데이터 관리, 레시피 적재
@@ -482,10 +499,12 @@ type(scope): 요약 (#이슈번호)
 - [ ] 시작 화면 (비회원 재료 선택·레시피 결과, 가입 안내, 고른 재료 옮기기)
 - [x] 로그인·회원가입 화면
 - [ ] 캡처 업로드·인식 확인 화면
-- [ ] 냉장고(재고 그림·상세 패널)
+- [x] 냉장고 (재고 그림·먼저 챙길 재료·상세 서랍·다 씀/버림)
+- [ ] 냉장고 상세 서랍의 수정·옮기기 (INV-05: 개봉, 남은 양, 소비기한, 보관 위치)
+- [ ] 재료 넣기 창 (INV-03, 자동완성 포함)
 - [x] JWT 인터셉터 (access 만료 시 재발급, 401 처리 규칙)
 - [ ] 추천 목록(한 문장 요청 입력 포함)·레시피 상세·요리 완료 화면
-- [ ] 점수 변화 표시
+- [x] 점수 변화 표시 (토스트, 게이지는 SCR-02 P1)
 
 ### 4. P1 기능
 - [ ] 프로필·공개 여부·탈퇴 (AUTH-03~05)
