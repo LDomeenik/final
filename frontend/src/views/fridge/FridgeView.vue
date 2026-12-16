@@ -87,9 +87,9 @@
     >
       {{ confirmMessage }}
       <template #footer>
-        <BaseButton variant="outline" :disabled="isProcessing" @click="closeConfirm"
-          >취소</BaseButton
-        >
+        <BaseButton variant="outline" :disabled="isProcessing" @click="closeConfirm">
+          취소
+        </BaseButton>
         <BaseButton
           :variant="confirmAction === 'discard' ? 'danger' : 'primary'"
           :disabled="isProcessing"
@@ -107,7 +107,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 
 import { fetchInventory, fetchInventoryItem } from '@/api/inventory'
 import { ZONES } from '@/utils/fridge'
-import { formatPrice } from '@/utils/format'
+import { formatPrice, withJosa } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
 import FridgeBoard from '@/components/fridge/FridgeBoard.vue'
 import ExpiringList from '@/components/fridge/ExpiringList.vue'
@@ -193,10 +193,11 @@ const urgentItems = computed(() =>
 // 다 씀·버림 버튼을 보여 줄지: 상세를 다 불러왔고 아직 처리되지 않은(active) 재고일 때만
 const canProcess = computed(() => !isDetailLoading.value && itemDetail.value?.status === 'active')
 
-// 확인 창 제목 (예: '두부를 버릴까요?')
+// 확인 창 제목 (예: '두부를 버릴까요?', '간장을 다 썼나요?')
 const confirmTitle = computed(() => {
   const name = itemDetail.value?.ingredient.ingredient_name ?? ''
-  return confirmAction.value === 'discard' ? `${name}를 버릴까요?` : `${name}를 다 썼나요?`
+  const target = withJosa(name, '을', '를')
+  return confirmAction.value === 'discard' ? `${target} 버릴까요?` : `${target} 다 썼나요?`
 })
 
 // 확인 창 안내 (예: '1,800원어치가 폐기로 기록돼요.')
@@ -206,7 +207,7 @@ const confirmMessage = computed(() => {
   const amount = value ? `${value}어치가 ` : ''
   return confirmAction.value === 'discard'
     ? `${amount}폐기로 기록돼요.`
-    : `남은 ${itemDetail.value.quantity.text}이 모두 쓴 것으로 기록돼요.`
+    : `남은 양(${itemDetail.value.quantity.text})을 모두 쓴 것으로 기록돼요.`
 })
 
 // 냉장고 그림에서 재료 묶음을 눌렀을 때: 서랍 열기 (열려 있으면 내용만 바뀜)
