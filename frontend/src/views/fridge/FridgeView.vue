@@ -43,7 +43,7 @@
 
       <!-- 오른쪽: 먼저 챙길 재료 목록 -->
       <aside class="fridge-page__side">
-        <ExpiringList :items="urgentItems" />
+        <ExpiringList :items="urgentItems" @select="onSelectItem" />
       </aside>
     </div>
 
@@ -221,12 +221,24 @@ const confirmMessage = computed(() => {
     : `남은 양(${itemDetail.value.quantity.text})을 모두 쓴 것으로 기록돼요.`
 })
 
-// 냉장고 그림에서 재료 묶음을 눌렀을 때: 서랍 열기 (열려 있으면 내용만 바뀜)
-// 구매 건은 가장 빠른 건을 기본 선택
-function onSelectGroup(group) {
+// 서랍 열기: 묶음과 선택할 구매 건을 받아서 엶 (열려 있으면 내용만 바뀜)
+function openDrawer(group, itemId) {
   selectedGroup.value = group
-  selectedItemId.value = group.items[0].item_id
+  selectedItemId.value = itemId
   isDrawerOpen.value = true
+}
+
+// 냉장고 그림에서 재료 묶음을 눌렀을 때: 가장 빠른 건을 선택
+function onSelectGroup(group) {
+  openDrawer(group, group.items[0].item_id)
+}
+
+// 먼저 챙길 재료에서 구매 건을 눌렀을 때: 그 건이 속한 묶음을 찾아 그 건을 선택
+function onSelectItem(item) {
+  const group = groupsByZone.value[item.zone].find(
+    (g) => g.ingredient.ingredient_id === item.ingredient.ingredient_id,
+  )
+  if (group) openDrawer(group, item.item_id)
 }
 
 // 서랍 닫기
