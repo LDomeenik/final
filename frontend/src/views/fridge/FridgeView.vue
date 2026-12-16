@@ -105,7 +105,8 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 
-import { fetchInventory, fetchInventoryItem } from '@/api/inventory'
+import { discardItem, fetchInventory, fetchInventoryItem, useUpItem } from '@/api/inventory'
+import { useToastStore } from '@/stores/toast'
 import { ZONES } from '@/utils/fridge'
 import { formatPrice, withJosa } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
@@ -133,6 +134,7 @@ const detailError = ref('')
 // 다 씀·버림 확인 창 상태
 const confirmAction = ref(null) // 열린 확인 창: 'use-up' | 'discard' | null(닫힘)
 const isProcessing = ref(false) // 처리 요청 중 (버튼 잠금)
+const toast = useToastStore()
 
 // 칸별 재고 목록 { freezer: [...], fridge_shelf: [...], ... }
 const itemsByZone = computed(() => {
@@ -223,6 +225,13 @@ function closeDrawer() {
   isDrawerOpen.value = false
 }
 
+// 점수 결과 토스트 (예: '-2점 · 두부 1,800원어치 폐기', '0점 · 등록 당일 처리는 점수가 없어요')
+function showScoreToast(score) {
+  const sign = score.delta > 0 ? '+' : '' // 마이너스는 숫자에 이미 붙어 있음
+  const type = score.delta > 0 ? 'success' : score.delta < 0 ? 'warning' : 'info'
+  toast.show(`${sign}${score.delta}점 · ${score.reason}`, { type })
+}
+
 // 다 씀·버림 확인 창 열기
 function openConfirm(action) {
   confirmAction.value = action
@@ -234,10 +243,34 @@ function closeConfirm() {
   confirmAction.value = null
 }
 
-// 확인 창에서 다 씀·버림을 눌렀을 때 (다음 단계에서 실제 처리로 바꿈)
-function confirmProcess() {
-  console.log('처리할 재고', selectedItemId.value, confirmAction.value)
-  closeConfirm()
+// 확인 창에서 다 씀·버림을 눌렀을 때: 처리 -> 점수 토스트 -> 냉장고 다시 불러오기
+async function confirmProcess() {
+  if (isProcessing.value) return // 두 번 눌러도 요청은 한 번만
+  isProcessing.value = true
+
+  const itemId = selectedItemId.value // 누른 순간의 재고로 고정
+  const request = confirmAction.value === 'discard' ? discardItem : useUpItem
+
+  try {
+    const result = await request(itemId)
+    showScoreToast(result.score)
+  } catch (error) {
+    // 예: 409 이미 처리된 재료에요. / 404 다른 사용자의 재고
+    toast.show(error.message, { type: 'warning' })
+  } finally {
+    isProcessing.value = false
+    confirmAction.value = null // 확인 창 닫기
+  }
+
+  // 성공·실패 모두 냉장고를 다시 불러와 화면을 서버와 맞춤
+  try {
+    await refresh()
+  } catch {
+    toast.show('냉장고를 다시 불러오지 못했어요. 새로고침해 주세요.', { type: 'warning' })
+  }
+
+  // TODO(INV-06): 같은 재료가 남았으면 서랍 유지 (다음 단계)
+  closeDrawer()
 }
 
 // 선택한 구매 건의 상세 불러오기
@@ -279,6 +312,13 @@ async function load() {
   } finally {
     isLoading.value = false
   }
+}
+
+// 냉장고 목록을 화면 깜빡임 없이 다시 불러오기 (다 씀·버림 처리 후)
+async function refresh() {
+  const data = await fetchInventory()
+  summary.value = data.summary
+  items.value = data.results
 }
 
 onMounted(load)
