@@ -51,7 +51,7 @@
     <BaseDrawer
       :open="isDrawerOpen"
       :title="selectedGroup?.ingredient.ingredient_name ?? ''"
-      :closable="!confirmAction"
+      :closable="!confirmAction && !emptyNotice"
       @close="closeDrawer"
     >
       <template v-if="selectedGroup">
@@ -99,6 +99,14 @@
         </BaseButton>
       </template>
     </BaseModal>
+
+    <!-- 처리 후 같은 재료가 없을 때 안내 -->
+    <BaseModal :open="emptyNotice !== ''" @close="closeEmptyNotice">
+      {{ emptyNotice }}
+      <template #footer>
+        <BaseButton @click="closeEmptyNotice">확인</BaseButton>
+      </template>
+    </BaseModal>
   </section>
 </template>
 
@@ -135,6 +143,7 @@ const detailError = ref('')
 const confirmAction = ref(null) // 열린 확인 창: 'use-up' | 'discard' | null(닫힘)
 const isProcessing = ref(false) // 처리 요청 중 (버튼 잠금)
 const toast = useToastStore()
+const emptyNotice = ref('') // 처리 후 같은 재료가 없을 때 안내 (예: '남은 두부가 없어요.')
 
 // 칸별 재고 목록 { freezer: [...], fridge_shelf: [...], ... }
 const itemsByZone = computed(() => {
@@ -243,19 +252,41 @@ function closeConfirm() {
   confirmAction.value = null
 }
 
+// 처리 후 서랍 정리: 같은 칸에 같은 재료가 남았으면 그 묶음으로 유지, 없으면 안내
+function updateDrawerAfterProcess(zone, ingredient) {
+  // 다시 불러온 목록에서 같은 칸·같은 재료의 묶음 찾기
+  const remaining = groupsByZone.value[zone].find(
+    (group) => group.ingredient.ingredient_id === ingredient.ingredient_id,
+  )
+
+  if (remaining) {
+    selectedGroup.value = remaining // 새 목록의 묶음으로 바꿈 (처리한 건이 빠진 상태)
+    selectedItemId.value = remaining.items[0].item_id // 남은 건 중 가장 빠른 건
+  } else {
+    emptyNotice.value = `남은 ${withJosa(ingredient.ingredient_name, '이', '가')} 없어요.`
+  }
+}
+
+// "남은 재료가 없어요" 안내를 닫으면 서랍도 닫기
+function closeEmptyNotice() {
+  emptyNotice.value = ''
+  closeDrawer()
+}
+
 // 확인 창에서 다 씀·버림을 눌렀을 때: 처리 -> 점수 토스트 -> 냉장고 다시 불러오기
 async function confirmProcess() {
   if (isProcessing.value) return // 두 번 눌러도 요청은 한 번만
   isProcessing.value = true
 
   const itemId = selectedItemId.value // 누른 순간의 재고로 고정
+  const { zone, ingredient } = itemDetail.value // 처리 후 같은 재료를 찾기 위해 미리 기억
   const request = confirmAction.value === 'discard' ? discardItem : useUpItem
 
   try {
     const result = await request(itemId)
     showScoreToast(result.score)
   } catch (error) {
-    // 예: 409 이미 처리된 재료에요. / 404 다른 사용자의 재고
+    // 예: 409 이미 처리된 재료예요. / 404 다른 사용자의 재고
     toast.show(error.message, { type: 'warning' })
   } finally {
     isProcessing.value = false
@@ -269,8 +300,8 @@ async function confirmProcess() {
     toast.show('냉장고를 다시 불러오지 못했어요. 새로고침해 주세요.', { type: 'warning' })
   }
 
-  // TODO(INV-06): 같은 재료가 남았으면 서랍 유지 (다음 단계)
-  closeDrawer()
+  // 같은 재료가 남았으면 서랍 유지, 없으면 안내 후 닫기
+  updateDrawerAfterProcess(zone, ingredient)
 }
 
 // 선택한 구매 건의 상세 불러오기
