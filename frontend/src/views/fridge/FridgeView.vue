@@ -41,7 +41,7 @@
         <FridgeBoard v-else :groups-by-zone="groupsByZone" @select="onSelectGroup" />
       </div>
 
-      <!-- TODO(INV-04): 먼저 챙길 재료 목록 -->
+      <!-- 오른쪽: 먼저 챙길 재료 목록 -->
       <aside class="fridge-page__side">
         <ExpiringList :items="urgentItems" />
       </aside>
@@ -53,8 +53,20 @@
       :title="selectedGroup?.ingredient.ingredient_name ?? ''"
       @close="closeDrawer"
     >
-      <!-- TODO(INV-05): 구매 건 목록과 상세 -->
-      <p v-if="selectedGroup">구매 건 {{ selectedGroup.items.length }}건</p>
+      <template v-if="selectedGroup">
+        <!-- 구매 건이 2건 이상일 때만 목록 (1건이면 바로 상세) -->
+        <section v-if="selectedGroup.items.length > 1" class="drawer-section">
+          <h3 class="drawer-section__title">구매 건 {{ selectedGroup.items.length }}건</h3>
+          <LotList
+            :items="selectedGroup.items"
+            :selected-id="selectedItemId"
+            @select="selectedItemId = $event"
+          />
+        </section>
+
+        <!-- TODO(INV-05): 선택한 구매 건 상세 (GET /inventory-items/{item_id}/) -->
+        <p>선택한 구매 건: {{ selectedItemId }}</p>
+      </template>
     </BaseDrawer>
   </section>
 </template>
@@ -68,6 +80,7 @@ import BaseButton from '@/components/common/BaseButton.vue'
 import FridgeBoard from '@/components/fridge/FridgeBoard.vue'
 import ExpiringList from '@/components/fridge/ExpiringList.vue'
 import BaseDrawer from '@/components/common/BaseDrawer.vue'
+import LotList from '@/components/fridge/LotList.vue'
 
 // 화면 상태
 const summary = ref(null)
@@ -78,6 +91,7 @@ const errorMessage = ref('')
 // 상세 서랍 상태
 const isDrawerOpen = ref(false)
 const selectedGroup = ref(null) // 누른 재료 묶음 { ingredient, items: [...] }
+const selectedItemId = ref(null) // 서랍에서 선택한 구매 건의 item_id
 
 // 칸별 재고 목록 { freezer: [...], fridge_shelf: [...], ... }
 const itemsByZone = computed(() => {
@@ -136,8 +150,10 @@ const urgentItems = computed(() =>
 )
 
 // 냉장고 그림에서 재료 묶음을 눌렀을 때: 서랍 열기 (열려 있으면 내용만 바뀜)
+// 구매 건은 가장 빠른 건을 기본 선택
 function onSelectGroup(group) {
   selectedGroup.value = group
+  selectedItemId.value = group.items[0].item_id
   isDrawerOpen.value = true
 }
 
@@ -214,6 +230,18 @@ onMounted(load)
 
 /* 불러오는 중·실패·빈 냉장고 안내 */
 .fridge-page__message {
+  color: var(--color-text-muted);
+}
+
+/* 상세 서랍 안의 구역 */
+.drawer-section {
+  margin-bottom: 20px;
+}
+
+.drawer-section__title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--color-text-muted);
 }
 </style>
