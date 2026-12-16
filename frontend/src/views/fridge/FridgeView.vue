@@ -27,25 +27,12 @@
 
       <!-- 칸별 재료 목록 (확인용, 다음 단계에서 냉장고 그림으로 바꿀 예정) -->
       <div v-else>
-        <div v-for="zone in ZONES" :key="zone.key">
-          <h2>{{ zone.label }}</h2>
-
-          <!-- 재료가 없는 칸 -->
-          <p v-if="groupsByZone[zone.key].length === 0">비어 있어요</p>
-
-          <!-- 재료가 있는 칸 -->
-          <ul v-else>
-            <li v-for="group in groupsByZone[zone.key]" :key="group.ingredient.ingredient_id">
-              <IngredientIcon :name="group.ingredient.ingredient_name" size="sm" />
-              {{ group.ingredient.ingredient_name }} ·
-              {{
-                group.items.length > 1 ? `${group.items.length}건` : group.items[0].quantity.text
-              }}
-              ·
-              {{ getExpiryBadge(group.items[0].expiry).text }}
-            </li>
-          </ul>
-        </div>
+        <FridgeZone
+          v-for="zone in ZONES"
+          :key="zone.key"
+          :label="zone.label"
+          :groups="groupsByZone[zone.key]"
+        />
       </div>
     </div>
   </section>
@@ -55,8 +42,7 @@
 import { computed, onMounted, ref } from 'vue'
 
 import { fetchInventory } from '@/api/inventory'
-import { getExpiryBadge } from '@/utils/expiry'
-import IngredientIcon from '@/components/common/IngredientIcon.vue'
+import FridgeZone from '@/components/fridge/FridgeZone.vue'
 
 // 냉장고 칸 (화면에 그리는 순서, API의 zone 값과 화면 이름)
 const ZONES = [
