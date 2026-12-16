@@ -8,4 +8,5 @@ from . import views
 
 urlpatterns = [
     path("ingredients/", views.ingredient_list, name="ingredient_list"),
+    path("ingredient-groups/", views.ingredient_group_list, name="ingredient_group_list"),
 ]

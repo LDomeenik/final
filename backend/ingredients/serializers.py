@@ -6,7 +6,7 @@ from rest_framework import serializers
 
 from inventory.services import get_available_storages
 
-from .models import Ingredient
+from .models import Ingredient, IngredientGroup
 
 
 # 표준 재료 자동완성 query string 검증
@@ -52,3 +52,26 @@ class IngredientSerializer(serializers.ModelSerializer):
 
     def get_available_storages(self, obj):
         return get_available_storages(obj)
+
+
+# 재료 그룹 목록 query string 검증
+class IngredientGroupQuerySerializer(serializers.Serializer):
+    """
+    - q: 그룹명 검색어 (선택)
+    - featured: true면 시작 화면 기본 칩만 (선택)
+    """
+
+    q = serializers.CharField(required=False, max_length=50)
+    featured = serializers.BooleanField(required=False)
+
+
+# 재료 그룹 응답
+class IngredientGroupSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = IngredientGroup
+        fields = [
+            "group_id",
+            "group_name",
+            "category",
+            "icon",
+        ]
