@@ -42,7 +42,9 @@
       </div>
 
       <!-- TODO(INV-04): 먼저 챙길 재료 목록 -->
-      <aside class="fridge-page__side"></aside>
+      <aside class="fridge-page__side">
+        <ExpiringList :items="urgentItems" />
+      </aside>
     </div>
   </section>
 </template>
@@ -51,17 +53,10 @@
 import { computed, onMounted, ref } from 'vue'
 
 import { fetchInventory } from '@/api/inventory'
+import { ZONES } from '@/utils/fridge'
 import BaseButton from '@/components/common/BaseButton.vue'
 import FridgeBoard from '@/components/fridge/FridgeBoard.vue'
-
-// 냉장고 칸 (화면에 그리는 순서, API의 zone 값과 화면 이름)
-const ZONES = [
-  { key: 'freezer', label: '냉동' },
-  { key: 'fridge_shelf', label: '냉장 선반' },
-  { key: 'vegetable', label: '채소칸' },
-  { key: 'door', label: '도어' },
-  { key: 'room_shelf', label: '실온 선반' },
-]
+import ExpiringList from '@/components/fridge/ExpiringList.vue'
 
 // 화면 상태
 const summary = ref(null)
@@ -116,6 +111,14 @@ const groupsByZone = computed(() => {
   }
   return result
 })
+
+// 먼저 챙길 재료로 보여 줄 소비기한 상태 (임박, 지남, 확인 필요)
+const URGENT_STATUSES = ['expiring', 'expired', 'check_needed']
+
+// 먼저 챙길 재료: 위 상태인 재고만 (서버가 소비기한 빠른 순으로 주므로 순서는 그대로)
+const urgentItems = computed(() =>
+  items.value.filter((item) => URGENT_STATUSES.includes(item.expiry.status)),
+)
 
 // 냉장고 목록 불러오기 (처음 열 때, "다시 시도"를 누를 때)
 async function load() {
