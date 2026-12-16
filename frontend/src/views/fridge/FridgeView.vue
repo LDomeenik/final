@@ -1,32 +1,48 @@
 <!--
-  냉장고 화면입니다. 재고 목록을 불러와 요약과 함께 보여줍니다.
-  TODO(INV-04): 냉장고 그림(칸별 배치·같은 재료 묶기)으로 바꾸기
+  냉장고 화면입니다. 재고 목록을 불러와 요약, 냉장고 그림, 먼저 챙길 재료를 보여줍니다.
+  재고를 칸별·재료별로 묶는 계산은 이 파일에서, 그림은 FridgeBoard에서 그립니다.
 -->
 <template>
-  <section>
-    <h1>내 냉장고</h1>
+  <section class="fridge-page">
+    <!-- 머리 영역: 제목·요약 + 버튼 -->
+    <header class="fridge-page__header">
+      <div>
+        <h1 class="fridge-page__title">내 냉장고</h1>
+        <p v-if="summary" class="fridge-page__summary">
+          재료 {{ summary.total_count }}개 · 임박
+          <strong class="fridge-page__expiring">{{ summary.expiring_count }}개</strong> · 확인 필요
+          {{ summary.check_needed_count }}개
+        </p>
+      </div>
+
+      <div class="fridge-page__actions">
+        <!-- TODO(INV-01): 캡처 업로드 화면으로 이동 -->
+        <BaseButton variant="outline">캡처 불러오기</BaseButton>
+        <!-- TODO(INV-03): 재료 넣기 창 열기 -->
+        <BaseButton>+ 재료 넣기</BaseButton>
+      </div>
+    </header>
 
     <!-- 불러오는 중 -->
-    <p v-if="isLoading">냉장고를 불러오는 중이에요.</p>
+    <p v-if="isLoading" class="fridge-page__message">냉장고를 불러오는 중이에요.</p>
 
     <!-- 실패: 문구 + 다시 시도 -->
-    <div v-else-if="errorMessage">
+    <div v-else-if="errorMessage" class="fridge-page__message">
       <p>{{ errorMessage }}</p>
-      <button type="button" @click="load">다시 시도</button>
+      <BaseButton variant="outline" size="sm" @click="load">다시 시도</BaseButton>
     </div>
 
-    <!-- 성공 -->
-    <div v-else>
-      <p>
-        재료 {{ summary.total_count }}개 · 임박 {{ summary.expiring_count }}개 · 확인 필요
-        {{ summary.check_needed_count }}개
-      </p>
+    <!-- 성공: 왼쪽 냉장고 그림, 오른쪽 사이드 영역 -->
+    <div v-else class="fridge-page__body">
+      <div class="fridge-page__card">
+        <p v-if="items.length === 0" class="fridge-page__message">
+          냉장고가 아직 비어 있어요. 재료를 넣어 보세요.
+        </p>
+        <FridgeBoard v-else :groups-by-zone="groupsByZone" />
+      </div>
 
-      <!-- 빈 냉장고 -->
-      <p v-if="items.length === 0">냉장고가 아직 비어 있어요.</p>
-
-      <!-- 칸별 재료 목록 (확인용, 다음 단계에서 냉장고 그림으로 바꿀 예정) -->
-      <FridgeBoard v-else :groups-by-zone="groupsByZone" />
+      <!-- TODO(INV-04): 먼저 챙길 재료 목록 -->
+      <aside class="fridge-page__side"></aside>
     </div>
   </section>
 </template>
@@ -35,6 +51,7 @@
 import { computed, onMounted, ref } from 'vue'
 
 import { fetchInventory } from '@/api/inventory'
+import BaseButton from '@/components/common/BaseButton.vue'
 import FridgeBoard from '@/components/fridge/FridgeBoard.vue'
 
 // 냉장고 칸 (화면에 그리는 순서, API의 zone 값과 화면 이름)
@@ -118,3 +135,56 @@ async function load() {
 
 onMounted(load)
 </script>
+
+<style scoped>
+/* 머리 영역: 왼쪽 제목·요약, 오른쪽 버튼 */
+.fridge-page__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end; /* 버튼을 요약 줄 높이에 맞춤 */
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.fridge-page__title {
+  margin: 0 0 6px;
+  font-size: 30px;
+  font-weight: 800;
+}
+
+.fridge-page__summary {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-text-muted);
+}
+
+/* 요약의 임박 개수만 오렌지로 강조 */
+.fridge-page__expiring {
+  color: var(--color-warning);
+}
+
+.fridge-page__actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* 본문: 왼쪽 냉장고 카드(남은 너비 전부), 오른쪽 사이드(고정 너비) */
+.fridge-page__body {
+  display: grid;
+  grid-template-columns: 1fr 320px; /* 사이드 영역 너비 */
+  gap: 24px;
+  align-items: start;
+}
+
+/* 냉장고 그림을 담는 흰 카드 */
+.fridge-page__card {
+  padding: 32px;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+}
+
+/* 불러오는 중·실패·빈 냉장고 안내 */
+.fridge-page__message {
+  color: var(--color-text-muted);
+}
+</style>
