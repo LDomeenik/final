@@ -28,9 +28,8 @@
       <!-- 재료 목록 (확인용, 다음 단계에서 냉장고 그림으로 바꿀 예정) -->
       <ul v-else>
         <li v-for="item in items" :key="item.item_id">
-          {{ item.ingredient.ingredient_name }} · {{ item.zone }} · {{ item.quantity.text }} · D-{{
-            item.expiry.days_left
-          }}
+          {{ item.ingredient.ingredient_name }} · {{ item.zone }} · {{ item.quantity.text }} ·
+          {{ getExpiryBadge(item.expiry).text }}
         </li>
       </ul>
     </div>
@@ -41,6 +40,7 @@
 import { onMounted, ref } from 'vue'
 
 import { fetchInventory } from '@/api/inventory'
+import { getExpiryBadge } from '@/utils/expiry'
 
 // 화면 상태
 const summary = ref(null)
