@@ -26,14 +26,7 @@
       <p v-if="items.length === 0">냉장고가 아직 비어 있어요.</p>
 
       <!-- 칸별 재료 목록 (확인용, 다음 단계에서 냉장고 그림으로 바꿀 예정) -->
-      <div v-else>
-        <FridgeZone
-          v-for="zone in ZONES"
-          :key="zone.key"
-          :label="zone.label"
-          :groups="groupsByZone[zone.key]"
-        />
-      </div>
+      <FridgeBoard v-else :groups-by-zone="groupsByZone" />
     </div>
   </section>
 </template>
@@ -42,7 +35,7 @@
 import { computed, onMounted, ref } from 'vue'
 
 import { fetchInventory } from '@/api/inventory'
-import FridgeZone from '@/components/fridge/FridgeZone.vue'
+import FridgeBoard from '@/components/fridge/FridgeBoard.vue'
 
 // 냉장고 칸 (화면에 그리는 순서, API의 zone 값과 화면 이름)
 const ZONES = [
