@@ -25,28 +25,63 @@
       <!-- 빈 냉장고 -->
       <p v-if="items.length === 0">냉장고가 아직 비어 있어요.</p>
 
-      <!-- 재료 목록 (확인용, 다음 단계에서 냉장고 그림으로 바꿀 예정) -->
-      <ul v-else>
-        <li v-for="item in items" :key="item.item_id">
-          {{ item.ingredient.ingredient_name }} · {{ item.zone }} · {{ item.quantity.text }} ·
-          {{ getExpiryBadge(item.expiry).text }}
-        </li>
-      </ul>
+      <!-- 칸별 재료 목록 (확인용, 다음 단계에서 냉장고 그림으로 바꿀 예정) -->
+      <div v-else>
+        <div v-for="zone in ZONES" :key="zone.key">
+          <h2>{{ zone.label }}</h2>
+
+          <!-- 재료가 없는 칸 -->
+          <p v-if="itemsByZone[zone.key].length === 0">비어 있어요</p>
+
+          <!-- 재료가 있는 칸 -->
+          <ul v-else>
+            <li v-for="item in itemsByZone[zone.key]" :key="item.item_id">
+              {{ item.ingredient.ingredient_name }} · {{ item.quantity.text }} ·
+              {{ getExpiryBadge(item.expiry).text }}
+            </li>
+          </ul>
+        </div>
+      </div>
     </div>
   </section>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 import { fetchInventory } from '@/api/inventory'
 import { getExpiryBadge } from '@/utils/expiry'
+
+// 냉장고 칸 (화면에 그리는 순서, API의 zone 값과 화면 이름)
+const ZONES = [
+  { key: 'freezer', label: '냉동' },
+  { key: 'fridge_shelf', label: '냉장 선반' },
+  { key: 'vegetable', label: '채소칸' },
+  { key: 'door', label: '도어' },
+  { key: 'room_shelf', label: '실온 선반' },
+]
 
 // 화면 상태
 const summary = ref(null)
 const items = ref([])
 const isLoading = ref(true)
 const errorMessage = ref('')
+
+// 칸별 재고 목록 { freezer: [...], fridge_shelf: [...], ... }
+const itemsByZone = computed(() => {
+  // 모든 칸을 빈 배열로 준비 (재료가 없는 칸도 화면에 보이게)
+  const result = {}
+  for (const zone of ZONES) {
+    result[zone.key] = []
+  }
+
+  // 재고를 자기 칸에 넣기
+  for (const item of items.value) {
+    result[item.zone].push(item)
+  }
+
+  return result
+})
 
 // 냉장고 목록 불러오기 (처음 열 때, "다시 시도"를 누를 때)
 async function load() {
