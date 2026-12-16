@@ -438,7 +438,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 #### `GET /ingredient-groups/`: 재료 그룹 목록·검색 (REC-07, COM-03)
 
 - **인증**: 없음 (시작 화면 재료 칩에서 사용)
-- **Query**: `q` (재료명 검색, pg_trgm 유사도 순), `featured=true` (시작 화면 기본 칩 20개 안팎만)
+- **Query**: `q` (재료명 검색, pg_trgm 유사도 순), `featured=true` (시작 화면 기본 칩 20개 안팎만), 둘 다 없으면 전체 그룹 (분류·그룹명 가나다순)
 
 **Response `200`**
 
@@ -452,6 +452,9 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 ```
 
 - `icon`: 재료 그림 키 (`ingredient_group.icon`), 없으면 `null` → 프론트는 분류 기본 그림 사용
+
+- 검색 규칙: 이름에 검색어가 들어 있거나 유사도 0.3 이상이면 결과에 포함, 유사도 높은 순 → 같으면 가나다순 (`/ingredients/`도 같음)
+- **Errors**: `400 validation_error` (빈 검색어, `featured`가 true/false가 아님)
 
 #### `GET /ingredients/`: 표준 재료 자동완성 (INV-02, INV-03)
 
@@ -476,6 +479,9 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 ```
 
 - `available_storages`: 일수가 NULL이 아닌 보관 위치만 (예: 계란은 냉동 제외), 보관 위치 선택칸과 드래그에서 사용
+
+- `group_id`만 보내면 그룹의 표준 재료를 가나다순으로, `q`와 함께 보내면 두 조건을 모두 적용
+- **Errors**: `400 validation_error` (`q`·`group_id` 둘 다 없음, 빈 검색어), `401` (로그인 필요)
 
 ---
 
