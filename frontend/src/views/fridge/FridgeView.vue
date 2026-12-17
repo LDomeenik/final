@@ -54,7 +54,7 @@
     <BaseDrawer
       :open="isDrawerOpen"
       :title="selectedGroup?.ingredient.ingredient_name ?? ''"
-      :closable="!confirmAction && !emptyNotice"
+      :closable="!confirmAction && !emptyNotice && !isMoveOpen"
       @close="closeDrawer"
     >
       <template v-if="selectedGroup">
@@ -76,6 +76,7 @@
           :detail="itemDetail"
           :updating="isUpdating"
           @update="updateDetail"
+          @move="isMoveOpen = true"
         />
       </template>
 
@@ -90,6 +91,16 @@
         />
       </template>
     </BaseDrawer>
+
+    <!-- 보관 위치 옮기기 창 -->
+    <MoveItemModal
+      v-if="itemDetail"
+      :open="isMoveOpen"
+      :detail="itemDetail"
+      :busy="isUpdating"
+      @close="isMoveOpen = false"
+      @confirm="moveItem"
+    />
 
     <!-- 다 씀·버림 확인 창 -->
     <BaseModal
@@ -131,11 +142,12 @@ import {
   fetchInventory,
   fetchInventoryItem,
   useUpItem,
+  moveInventoryItem,
   updateInventoryItem,
 } from '@/api/inventory'
 import { useToastStore } from '@/stores/toast'
-import { ZONES } from '@/utils/fridge'
-import { formatPrice, withJosa } from '@/utils/format'
+import { ZONES, getStorageLabel } from '@/utils/fridge'
+import { formatDate, formatPrice, withJosa } from '@/utils/format'
 import BaseButton from '@/components/common/BaseButton.vue'
 import FridgeBoard from '@/components/fridge/FridgeBoard.vue'
 import ExpiringList from '@/components/fridge/ExpiringList.vue'
@@ -143,6 +155,7 @@ import BaseDrawer from '@/components/common/BaseDrawer.vue'
 import LotList from '@/components/fridge/LotList.vue'
 import ItemDetail from '@/components/fridge/ItemDetail.vue'
 import ItemActions from '@/components/fridge/ItemActions.vue'
+import MoveItemModal from '@/components/fridge/MoveItemModal.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import AddItemsModal from '@/components/fridge/AddItemsModal.vue'
 
@@ -167,7 +180,8 @@ const toast = useToastStore()
 const emptyNotice = ref('') // 처리 후 같은 재료가 없을 때 안내 (예: '남은 두부가 없어요.')
 
 // 재고 수정 상태 (개봉·남은 양·소비기한)
-const isUpdating = ref(false) // 수정 요청 중 (버튼 잠금)
+const isUpdating = ref(false) // 수정·옮기기 요청 중 (버튼 잠금)
+const isMoveOpen = ref(false) // 보관 위치 옮기기 창
 
 // 재료 넣기 창 상태
 const isAddOpen = ref(false)
@@ -375,6 +389,46 @@ async function updateDetail(changes) {
     // 서랍의 구매 건 목록도 새 값으로 (상세를 불러온 건이 지금 선택한 건일 때만)
     if (itemDetail.value?.item_id === selectedItemId.value) {
       syncSelectedGroup(itemDetail.value.zone, itemDetail.value.ingredient.ingredient_id)
+    }
+  } catch {
+    toast.show('냉장고를 다시 불러오지 못했어요. 새로고침해 주세요.', { type: 'warning' })
+  }
+}
+
+// 옮기기 창에서 위치를 골랐을 때: 옮기기 -> 토스트 -> 냉장고 다시 불러오기 -> 새 칸에서 같은 건 유지
+async function moveItem(storage) {
+  if (isUpdating.value) return // 두 번 눌러도 요청은 한 번만
+  isUpdating.value = true
+
+  const itemId = selectedItemId.value // 누른 순간의 재고로 고정
+  const ingredientId = itemDetail.value.ingredient.ingredient_id
+  let moved = null // 옮긴 뒤의 재고 (목록 형식, 새 칸 zone 포함)
+
+  try {
+    const result = await moveInventoryItem(itemId, storage)
+    moved = result.item
+    isMoveOpen.value = false
+
+    // 예: '냉동으로 옮겼어요. 예상 소비기한 2027-01-16', 해동이면 안내 추가
+    const label = getStorageLabel(storage)
+    const date = formatDate(moved.expiry.expected_date)
+    const thawed = result.thawed ? ' 해동한 재료는 빨리 드세요.' : ''
+    toast.show(`${label}으로 옮겼어요. 예상 소비기한 ${date}.${thawed}`, { type: 'success' })
+  } catch (error) {
+    // 예: 400 기한이 지난 재료는 냉동할 수 없어요 / 409 보관 중인 재료만 옮길 수 있어요
+    toast.show(error.message, { type: 'warning' })
+  } finally {
+    isUpdating.value = false
+  }
+
+  if (!moved) return
+
+  // 칸이 바뀌었으므로 냉장고를 다시 불러오고, 새 칸의 묶음에서 같은 건을 계속 보여 줌
+  try {
+    await refresh()
+    if (itemId === selectedItemId.value) {
+      syncSelectedGroup(moved.zone, ingredientId)
+      loadDetail(itemId) // 응답이 목록 형식이라 이력까지 있는 상세를 다시 불러옴
     }
   } catch {
     toast.show('냉장고를 다시 불러오지 못했어요. 새로고침해 주세요.', { type: 'warning' })

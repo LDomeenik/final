@@ -11,7 +11,19 @@
     <dl class="info">
       <div class="info__row">
         <dt>보관 위치</dt>
-        <dd>{{ storageText }}</dd>
+        <dd>
+          {{ storageText }}
+          <!-- 옮길 다른 위치가 있을 때만 (예: 간장은 냉장·실온, 계란은 냉장만) -->
+          <button
+            v-if="canEdit && detail.available_storages.length > 1"
+            type="button"
+            class="info__action"
+            :disabled="updating"
+            @click="emit('move')"
+          >
+            옮기기
+          </button>
+        </dd>
       </div>
       <div class="info__row">
         <dt>구매일</dt>
@@ -111,8 +123,9 @@ const props = defineProps({
   },
 })
 
-// 수정 요청: 무엇을 바꿀지만 부모에 알림 (예: { is_opened: true }), API 호출은 FridgeView에서
-const emit = defineEmits(['update'])
+// update: 수정할 내용 (예: { expected_expiry_date: '2026-12-20' }) / move: 옮기기 창 열기 요청
+// API 호출과 창은 FridgeView에서
+const emit = defineEmits(['update', 'move'])
 
 // 수정 버튼을 보여 줄지: 아직 처리되지 않은(active) 재고만
 const canEdit = computed(() => props.detail.status === 'active')
