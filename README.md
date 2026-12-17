@@ -200,7 +200,7 @@ final/
 │       ├── assets/styles/  # 디자인 변수(variables.css), 기본 스타일(main.css)
 │       ├── components/
 │       │   ├── common/     # 공통 컴포넌트 (BaseButton, BaseModal, BaseDrawer, AppToast, IngredientIcon, ExpiryBadge)
-│       │   ├── fridge/     # 냉장고 화면 컴포넌트 (FridgeBoard, FridgeZone, ExpiringList, LotList, ItemDetail, IngredientSearch, AddItemRow, AddItemsModal)
+│       │   ├── fridge/     # 냉장고 화면 컴포넌트 (FridgeBoard, FridgeZone, ExpiringList, LotList, ItemDetail, ItemActions, MoveItemModal, IngredientSearch, AddItemRow, AddItemsModal)
 │       │   └── layout/     # 상단 메뉴 (AppHeader)
 │       ├── layouts/        # DefaultLayout(메뉴 있음), BlankLayout(메뉴 없음)
 │       ├── router/         # 페이지 주소, 로그인 가드
@@ -446,6 +446,7 @@ type(scope): 요약 (#이슈번호)
 - 재고 백엔드 (INV-03~06): 재료 직접 추가, 냉장고 조회, 재고 상세·수정·이동, 다 씀·버림 + 점수 기반 (SCR-01)
 - 냉장고 화면 (INV-04~06, 2026-12-16): 냉장고 그림(칸별 배치·같은 재료 묶기), 먼저 챙길 재료, 상세 서랍(구매 건·정보·이력), 다 씀·버림과 점수 토스트
 - 재료 넣기 창 (INV-03, 2026-12-17): 재료 자동완성, 여러 건 한 번에 추가, 줄별 에러 표시
+- 상세 서랍 수정·옮기기 (INV-05, 2026-12-17): 처리 영역(개봉, 사용할 양 입력·빠른 선택, 사용·버림), 소비기한 직접 수정, 보관 위치 옮기기(해동·임박 안내), amount 재료 남은 양 직접 입력 API
 
 ### 0. 문서·개발 환경 세팅
 - [x] 서비스 기획서
@@ -501,7 +502,7 @@ type(scope): 요약 (#이슈번호)
 - [x] 로그인·회원가입 화면
 - [ ] 캡처 업로드·인식 확인 화면
 - [x] 냉장고 (재고 그림·먼저 챙길 재료·상세 서랍·다 씀/버림)
-- [ ] 냉장고 상세 서랍의 수정·옮기기 (INV-05: 개봉, 남은 양, 소비기한, 보관 위치)
+- [x] 냉장고 상세 서랍의 수정·옮기기 (INV-05: 개봉, 남은 양, 소비기한, 보관 위치)
 - [x] 재료 넣기 창 (INV-03, 자동완성 포함)
 - [x] JWT 인터셉터 (access 만료 시 재발급, 401 처리 규칙)
 - [ ] 추천 목록(한 문장 요청 입력 포함)·레시피 상세·요리 완료 화면

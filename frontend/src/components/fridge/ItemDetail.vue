@@ -11,7 +11,19 @@
     <dl class="info">
       <div class="info__row">
         <dt>보관 위치</dt>
-        <dd>{{ storageText }}</dd>
+        <dd>
+          {{ storageText }}
+          <!-- 옮길 다른 위치가 있을 때만 (예: 간장은 냉장·실온, 계란은 냉장만) -->
+          <button
+            v-if="canEdit && detail.available_storages.length > 1"
+            type="button"
+            class="info__action"
+            :disabled="updating"
+            @click="emit('move')"
+          >
+            옮기기
+          </button>
+        </dd>
       </div>
       <div class="info__row">
         <dt>구매일</dt>
@@ -19,10 +31,41 @@
       </div>
       <div class="info__row">
         <dt>예상 소비기한</dt>
-        <dd>
+        <!-- 보기: 날짜 + 배지 + 수정 버튼 -->
+        <dd v-if="editing !== 'expiry'">
           {{ formatDate(detail.expiry.expected_date) }}
           <ExpiryBadge :expiry="detail.expiry" size="sm" class="info__badge" />
           <span v-if="detail.expiry.source === 'manual'" class="info__sub">(직접 수정)</span>
+          <button
+            v-if="canEdit"
+            type="button"
+            class="info__action"
+            :disabled="updating"
+            @click="startEdit('expiry')"
+          >
+            수정
+          </button>
+        </dd>
+
+        <!-- 수정: 오늘 이후 날짜만 -->
+        <dd v-else class="edit">
+          <input
+            v-model="expiryDraft"
+            type="date"
+            :min="today"
+            class="edit__input"
+            aria-label="예상 소비기한"
+          />
+          <button
+            type="button"
+            class="info__action"
+            :disabled="updating || !expiryDraft"
+            @click="emit('update', { expected_expiry_date: expiryDraft })"
+          >
+            저장
+          </button>
+          <button type="button" class="edit__cancel" @click="cancelEdit">취소</button>
+          <p class="edit__hint">직접 정한 날짜는 보관 위치를 바꿔도 그대로 유지돼요.</p>
         </dd>
       </div>
       <div class="info__row">
@@ -32,7 +75,9 @@
       <!-- 개봉 개념이 있는 재료만 (예: 우유, 두부) -->
       <div v-if="detail.has_opened_days" class="info__row">
         <dt>개봉</dt>
-        <dd>{{ detail.is_opened ? `${formatDate(detail.opened_at)} 개봉` : '안 함' }}</dd>
+        <dd>
+          {{ detail.is_opened ? `${formatDate(detail.opened_at)} 개봉` : '안 함' }}
+        </dd>
       </div>
       <div class="info__row">
         <dt>구매 가격</dt>
@@ -59,11 +104,11 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import ExpiryBadge from '@/components/common/ExpiryBadge.vue'
 import { getZoneLabel } from '@/utils/fridge'
-import { formatDate, formatDateTime, formatPrice } from '@/utils/format'
+import { formatDate, formatDateTime, formatPrice, todayString } from '@/utils/format'
 
 const props = defineProps({
   // 재고 상세 (GET /inventory-items/{item_id}/ 응답)
@@ -71,7 +116,43 @@ const props = defineProps({
     type: Object,
     required: true,
   },
+  // 수정 요청 중 (버튼 잠금, 부모가 내려 줌)
+  updating: {
+    type: Boolean,
+    default: false,
+  },
 })
+
+// update: 수정할 내용 (예: { expected_expiry_date: '2026-12-20' }) / move: 옮기기 창 열기 요청
+// API 호출과 창은 FridgeView에서
+const emit = defineEmits(['update', 'move'])
+
+// 수정 버튼을 보여 줄지: 아직 처리되지 않은(active) 재고만
+const canEdit = computed(() => props.detail.status === 'active')
+
+// 수정 중인 줄: 'expiry' | null
+const editing = ref(null)
+const expiryDraft = ref('') // 입력 중인 소비기한 'YYYY-MM-DD'
+const today = todayString() // 날짜 선택칸의 최솟값 (지난 날짜 막기)
+
+// 수정 시작: 입력칸을 지금 값으로 채움
+function startEdit(field) {
+  if (field === 'expiry') expiryDraft.value = props.detail.expiry.expected_date
+  editing.value = field
+}
+
+// 수정 취소
+function cancelEdit() {
+  editing.value = null
+}
+
+// 새 상세가 오면(수정 성공, 다른 구매 건 선택) 수정 모드 닫기, 실패하면 입력칸을 그대로 둠
+watch(
+  () => props.detail,
+  () => {
+    editing.value = null
+  },
+)
 
 // 이력의 이벤트 종류 -> 화면 이름 (데이터 명세서 inventory_event.event_type)
 const EVENT_LABELS = {
@@ -201,5 +282,55 @@ function formatQuantityDelta(delta) {
 .history__label {
   flex: 1; /* 수량 변화를 오른쪽 끝으로 */
   font-weight: 600;
+}
+
+/* 정보 줄 안의 작은 글자 버튼 (개봉했어요, 수정) */
+.info__action {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-primary-dark);
+  cursor: pointer;
+}
+
+.info__action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 수정 중인 줄: 입력·버튼을 오른쪽에 한 줄로, 안내는 아래 줄 */
+.edit {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+
+.edit__input {
+  padding: 4px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+}
+
+.edit__cancel {
+  border: none;
+  background: none;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.edit__hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-text-muted);
 }
 </style>

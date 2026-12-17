@@ -1077,6 +1077,27 @@ class InventoryItemUpdateAPITests(TestCase):
         self.assertEqual(body["remaining_value"], 4500)
         self.assertEqual(body["events"][0]["value_delta"], 4500)
 
+    def test_amount_재료는_남은_양을_직접_입력(self):
+        item = self.make_item(self.pork, 300, 9000)
+
+        body = self.patch(item, {"remaining_quantity": 120.5}).json()
+
+        self.assertEqual(body["quantity"]["remaining"], 120.5)
+        self.assertEqual(body["quantity"]["level"], "half")  # 40%
+        event = body["events"][0]
+        self.assertEqual(event["event_type"], "adjusted")
+        self.assertEqual(event["quantity_delta"], -179.5)
+        self.assertEqual(event["value_delta"], 5385)  # 9000 × 179.5 / 300
+
+    def test_amount_재료의_남은_양이_범위를_벗어나면_400(self):
+        item = self.make_item(self.pork, 300, 9000)
+
+        for value in (0, -10, 300.01):
+            with self.subTest(value=value):
+                response = self.patch(item, {"remaining_quantity": value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("remaining_quantity", response.json()["error"]["fields"])
+
     def test_이미_그_단계면_변경_없음(self):
         item = self.make_item(self.pork, 300, 9000)
 
