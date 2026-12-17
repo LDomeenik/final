@@ -722,7 +722,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | 필드 | 생성 이벤트 | 규칙 |
 | :--- | --- | --- |
 | `is_opened: true` | opened | 개봉 개념이 없는 재료는 불가, `false`는 불가, 소비기한 = MIN(현재, 오늘 + opened_days) (manual 기한에도 적용), 이미 개봉했으면 변경 없음 |
-| `remaining_quantity` | adjusted | count 재료, 0 초과 initial 이하의 정수 (0은 "다 씀" 사용 안내) |
+| `remaining_quantity` | adjusted | count·amount 재료, 0 초과 initial 이하 (count는 정수, amount는 소수 가능, 예: 저울로 잰 무게), 0은 "다 씀" 사용 안내 |
 | `remaining_level` | adjusted | amount 재료, `many` / `half` / `little` → 처음 양의 80% / 50% / 20%로 저장, 이미 그 단계면 변경 없음 (화면 문구 "지금 남은 양") |
 | `expected_expiry_date` | (이벤트 없음, expiry_source = manual) | 오늘 또는 그 이후 날짜 |
 

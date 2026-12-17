@@ -251,7 +251,7 @@ class InventoryItemUpdateSerializer(serializers.Serializer):
     한 번에 한 종류만 받고, 재고는 뷰가 context["item"]으로 넘깁니다.
 
     - is_opened: 개봉 처리 (true만 가능, 개봉 개념이 있는 재료만)
-    - remaining_quantity: 남은 개수 (count 재료, 0 초과 처음 수량 이하 정수)
+    - remaining_quantity: 남은 수량 (0 초과 처음 수량 이하, count는 정수, amount는 소수 가능)
     - remaining_level: 지금 남은 양 (amount 재료, many / half / little)
     - expected_expiry_date: 소비기한 직접 수정 (오늘 이후, manual로 바뀜)
     """
@@ -280,13 +280,14 @@ class InventoryItemUpdateSerializer(serializers.Serializer):
                 error = f"{ingredient.ingredient_name}은(는) 개봉 처리를 하지 않는 재료예요."
 
         elif field == "remaining_quantity":
-            if ingredient.quantity_mode != Ingredient.QuantityMode.COUNT:
-                error = "개수로 관리하는 재료가 아니에요."
+            # count는 개수, amount는 무게·부피를 직접 입력 (예: 저울로 잰 돼지고기 300g)
+            if ingredient.quantity_mode == Ingredient.QuantityMode.PRESENCE:
+                error = "수량으로 관리하는 재료가 아니에요."
             elif value <= 0:
-                error = "0개가 되면 '다 씀'을 눌러 주세요."
+                error = "남은 양이 0이 되면 '다 씀'을 눌러 주세요."
             elif value > item.initial_quantity:
                 error = "처음 수량보다 많이 남을 수는 없어요."
-            elif value % 1 != 0:
+            elif ingredient.quantity_mode == Ingredient.QuantityMode.COUNT and value % 1 != 0:
                 error = "개수는 정수로 입력해 주세요."
 
         elif field == "remaining_level":
