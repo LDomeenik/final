@@ -71,13 +71,23 @@
         <!-- 선택한 구매 건 상세 (GET /inventory-items/{item_id}/) -->
         <p v-if="isDetailLoading" class="drawer-message">불러오는 중이에요.</p>
         <p v-else-if="detailError" class="drawer-message">{{ detailError }}</p>
-        <ItemDetail v-else-if="itemDetail" :detail="itemDetail" />
+        <ItemDetail
+          v-else-if="itemDetail"
+          :detail="itemDetail"
+          :updating="isUpdating"
+          @update="updateDetail"
+        />
       </template>
 
-      <!-- 아래 버튼: 처리할 수 있는 재고일 때만 -->
+      <!-- 아래 처리 영역: 처리할 수 있는 재고일 때만 (남은 양·다 씀·개봉·버림) -->
       <template v-if="canProcess" #footer>
-        <BaseButton variant="outline" block @click="openConfirm('use-up')">다 씀</BaseButton>
-        <BaseButton variant="danger" block @click="openConfirm('discard')">버림</BaseButton>
+        <ItemActions
+          :detail="itemDetail"
+          :busy="isUpdating || isProcessing"
+          @update="updateDetail"
+          @use-up="openConfirm('use-up')"
+          @discard="openConfirm('discard')"
+        />
       </template>
     </BaseDrawer>
 
@@ -116,7 +126,13 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 
-import { discardItem, fetchInventory, fetchInventoryItem, useUpItem } from '@/api/inventory'
+import {
+  discardItem,
+  fetchInventory,
+  fetchInventoryItem,
+  useUpItem,
+  updateInventoryItem,
+} from '@/api/inventory'
 import { useToastStore } from '@/stores/toast'
 import { ZONES } from '@/utils/fridge'
 import { formatPrice, withJosa } from '@/utils/format'
@@ -126,6 +142,7 @@ import ExpiringList from '@/components/fridge/ExpiringList.vue'
 import BaseDrawer from '@/components/common/BaseDrawer.vue'
 import LotList from '@/components/fridge/LotList.vue'
 import ItemDetail from '@/components/fridge/ItemDetail.vue'
+import ItemActions from '@/components/fridge/ItemActions.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import AddItemsModal from '@/components/fridge/AddItemsModal.vue'
 
@@ -148,6 +165,9 @@ const confirmAction = ref(null) // 열린 확인 창: 'use-up' | 'discard' | nul
 const isProcessing = ref(false) // 처리 요청 중 (버튼 잠금)
 const toast = useToastStore()
 const emptyNotice = ref('') // 처리 후 같은 재료가 없을 때 안내 (예: '남은 두부가 없어요.')
+
+// 재고 수정 상태 (개봉·남은 양·소비기한)
+const isUpdating = ref(false) // 수정 요청 중 (버튼 잠금)
 
 // 재료 넣기 창 상태
 const isAddOpen = ref(false)
@@ -271,6 +291,13 @@ function closeConfirm() {
   confirmAction.value = null
 }
 
+// 다시 불러온 목록에서 서랍의 묶음을 새 객체로 바꾸기 (선택한 구매 건은 그대로)
+// 수정·옮기기 후 구매 건 목록의 배지·남은 양이 옛 값으로 남지 않게 (selectedGroup은 다시 불러오기 전 객체라서)
+function syncSelectedGroup(zone, ingredientId) {
+  const group = groupsByZone.value[zone]?.find((g) => g.ingredient.ingredient_id === ingredientId)
+  if (group) selectedGroup.value = group
+}
+
 // 처리 후 서랍 정리: 같은 칸에 같은 재료가 남았으면 그 묶음으로 유지, 없으면 안내
 function updateDrawerAfterProcess(zone, ingredient) {
   // 다시 불러온 목록에서 같은 칸·같은 재료의 묶음 찾기
@@ -321,6 +348,37 @@ async function confirmProcess() {
 
   // 같은 재료가 남았으면 서랍 유지, 없으면 안내 후 닫기
   updateDrawerAfterProcess(zone, ingredient)
+}
+
+// 상세 서랍에서 수정했을 때 (개봉·남은 양·소비기한): 수정 -> 상세 교체 -> 냉장고 다시 불러오기
+// changes: { is_opened: true } 처럼 한 종류만
+async function updateDetail(changes) {
+  if (isUpdating.value) return // 두 번 눌러도 요청은 한 번만
+  isUpdating.value = true
+
+  const itemId = selectedItemId.value // 누른 순간의 재고로 고정
+
+  try {
+    const data = await updateInventoryItem(itemId, changes)
+    // 응답이 상세 형식이라 그대로 교체 (그사이 다른 건을 골랐으면 그 건의 상세를 덮어쓰지 않음)
+    if (itemId === selectedItemId.value) itemDetail.value = data
+  } catch (error) {
+    // 예: 400 개봉할 수 없는 재료 / 409 이미 처리된 재료
+    toast.show(error.message, { type: 'warning' })
+  } finally {
+    isUpdating.value = false
+  }
+
+  // 소비기한·배지가 바뀔 수 있으므로 냉장고 그림·먼저 챙길 재료도 갱신
+  try {
+    await refresh()
+    // 서랍의 구매 건 목록도 새 값으로 (상세를 불러온 건이 지금 선택한 건일 때만)
+    if (itemDetail.value?.item_id === selectedItemId.value) {
+      syncSelectedGroup(itemDetail.value.zone, itemDetail.value.ingredient.ingredient_id)
+    }
+  } catch {
+    toast.show('냉장고를 다시 불러오지 못했어요. 새로고침해 주세요.', { type: 'warning' })
+  }
 }
 
 // 선택한 구매 건의 상세 불러오기
