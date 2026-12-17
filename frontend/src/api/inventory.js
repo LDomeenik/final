@@ -30,3 +30,10 @@ export async function discardItem(itemId) {
   const { data } = await client.post(`/inventory-items/${itemId}/discard/`)
   return data
 }
+
+// POST /inventory-items/ -> { created_items: [...냉장고 목록의 재고 형식...] }
+// items: [{ ingredient_id, quantity, unit, purchase_date, storage, price }] (1~20건, 한 건이라도 오류면 전체 저장 안 함)
+export async function createInventoryItems(items) {
+  const { data } = await client.post('/inventory-items/', { items })
+  return data
+}

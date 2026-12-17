@@ -18,8 +18,8 @@
       <div class="fridge-page__actions">
         <!-- TODO(INV-01): 캡처 업로드 화면으로 이동 -->
         <BaseButton variant="outline">캡처 불러오기</BaseButton>
-        <!-- TODO(INV-03): 재료 넣기 창 열기 -->
-        <BaseButton>+ 재료 넣기</BaseButton>
+
+        <BaseButton @click="isAddOpen = true">+ 재료 넣기</BaseButton>
       </div>
     </header>
 
@@ -46,6 +46,9 @@
         <ExpiringList :items="urgentItems" @select="onSelectItem" />
       </aside>
     </div>
+
+    <!-- 재료 넣기 창 (INV-03) -->
+    <AddItemsModal :open="isAddOpen" @close="isAddOpen = false" @saved="onItemsSaved" />
 
     <!-- 재고 상세 서랍 -->
     <BaseDrawer
@@ -124,6 +127,7 @@ import BaseDrawer from '@/components/common/BaseDrawer.vue'
 import LotList from '@/components/fridge/LotList.vue'
 import ItemDetail from '@/components/fridge/ItemDetail.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
+import AddItemsModal from '@/components/fridge/AddItemsModal.vue'
 
 // 화면 상태
 const summary = ref(null)
@@ -144,6 +148,9 @@ const confirmAction = ref(null) // 열린 확인 창: 'use-up' | 'discard' | nul
 const isProcessing = ref(false) // 처리 요청 중 (버튼 잠금)
 const toast = useToastStore()
 const emptyNotice = ref('') // 처리 후 같은 재료가 없을 때 안내 (예: '남은 두부가 없어요.')
+
+// 재료 넣기 창 상태
+const isAddOpen = ref(false)
 
 // 칸별 재고 목록 { freezer: [...], fridge_shelf: [...], ... }
 const itemsByZone = computed(() => {
@@ -362,6 +369,17 @@ async function refresh() {
   const data = await fetchInventory()
   summary.value = data.summary
   items.value = data.results
+}
+
+// 재료 넣기 저장 후: 창 닫기 -> 토스트 -> 냉장고 다시 불러오기
+async function onItemsSaved(createdItems) {
+  isAddOpen.value = false
+  toast.show(`재료 ${createdItems.length}개를 냉장고에 넣었어요.`, { type: 'success' })
+  try {
+    await refresh()
+  } catch {
+    toast.show('냉장고를 다시 불러오지 못했어요. 새로고침해 주세요.', { type: 'warning' })
+  }
 }
 
 onMounted(load)

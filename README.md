@@ -200,12 +200,12 @@ final/
 │       ├── assets/styles/  # 디자인 변수(variables.css), 기본 스타일(main.css)
 │       ├── components/
 │       │   ├── common/     # 공통 컴포넌트 (BaseButton, BaseModal, BaseDrawer, AppToast, IngredientIcon, ExpiryBadge)
-│       │   ├── fridge/     # 냉장고 화면 컴포넌트 (FridgeBoard, FridgeZone, ExpiringList, LotList, ItemDetail)
+│       │   ├── fridge/     # 냉장고 화면 컴포넌트 (FridgeBoard, FridgeZone, ExpiringList, LotList, ItemDetail, IngredientSearch, AddItemRow, AddItemsModal)
 │       │   └── layout/     # 상단 메뉴 (AppHeader)
 │       ├── layouts/        # DefaultLayout(메뉴 있음), BlankLayout(메뉴 없음)
 │       ├── router/         # 페이지 주소, 로그인 가드
 │       ├── stores/         # Pinia 스토어 (toast, auth)
-│       ├── utils/          # 공통 함수 (format: 날짜·금액·조사, expiry: 소비기한 배지, fridge: 칸·보관 위치 이름)
+│       ├── utils/          # 공통 함수 (format: 날짜·금액·조사·오늘 날짜, expiry: 소비기한 배지, fridge: 칸·보관 위치 이름)
 │       └── views/          # 화면 (기능별 폴더: fridge/, recipe/ ...)
 ├── docker-compose.yml      # PostgreSQL 16 + pgvector
 └── .env.example            # 환경변수 예시 (실제 값은 .env, 커밋 금지)
@@ -423,14 +423,14 @@ type(scope): 요약 (#이슈번호)
 - API 호출은 `api/` 모듈에 모아서 관리하고, 토큰 저장·헤더·401 처리(JWT 재발급 포함)는 `api/client.js` 한 곳에서만 처리
 - access 토큰은 메모리(Pinia), refresh 토큰은 localStorage (401 처리 규칙은 API 명세 0.1)
 - 시각은 `2026-11-27 11:34`, 날짜는 `2026-11-27` 형식으로 표시 (공통 함수 사용)
-- **공통 함수**: 날짜·시각·금액·조사는 `utils/format.js` (`formatDate`, `formatDateTime`, `formatPrice`, `withJosa`), 소비기한 배지 규칙은 `utils/expiry.js` (`getExpiryBadge`), 냉장고 칸·보관 위치 이름은 `utils/fridge.js` (`ZONES`, `getZoneLabel`, `getStorageLabel`)
+- **공통 함수**: 날짜·시각·금액·조사는 `utils/format.js` (`formatDate`, `formatDateTime`, `formatPrice`, `withJosa`, `todayString`: 오늘 날짜 `YYYY-MM-DD`, 로컬 시간 기준), 소비기한 배지 규칙은 `utils/expiry.js` (`getExpiryBadge`), 냉장고 칸·보관 위치 이름은 `utils/fridge.js` (`ZONES`, `getZoneLabel`, `getStorageLabel`)
 - 데스크톱 화면 우선으로 작성하고, 모바일 대응은 이후 확장 (화면 설계 문서 기준)
 
 ---
 
 ## 진행 현황
 
-> 마지막 업데이트: 2026-12-16
+> 마지막 업데이트: 2026-12-17
 
 ### ✅ 완료
 - 서비스 기획서 작성 (팀 프로젝트 MVP 범위로 개편)
@@ -445,6 +445,7 @@ type(scope): 요약 (#이슈번호)
 - 회원 (AUTH-01·02): 회원가입·로그인·로그아웃·토큰 재발급 API와 화면, JWT 인터셉터
 - 재고 백엔드 (INV-03~06): 재료 직접 추가, 냉장고 조회, 재고 상세·수정·이동, 다 씀·버림 + 점수 기반 (SCR-01)
 - 냉장고 화면 (INV-04~06, 2026-12-16): 냉장고 그림(칸별 배치·같은 재료 묶기), 먼저 챙길 재료, 상세 서랍(구매 건·정보·이력), 다 씀·버림과 점수 토스트
+- 재료 넣기 창 (INV-03, 2026-12-17): 재료 자동완성, 여러 건 한 번에 추가, 줄별 에러 표시
 
 ### 0. 문서·개발 환경 세팅
 - [x] 서비스 기획서
@@ -489,7 +490,7 @@ type(scope): 요약 (#이슈번호)
 - [x] AUTH-01·02 회원가입·로그인·토큰 재발급 (JWT)
 - [ ] INV-01·02 캡처 인식·확인 후 저장
 - [x] INV-03~06 재료 직접 추가, 냉장고 조회, 재고 상세·수정·이동, 다 씀·버림
-- [ ] INV-03 재료 자동완성 API (`GET /ingredients/`)
+- [x] INV-03 재료 자동완성 API (`GET /ingredients/`)
 - [ ] REC-01·03·05·07 RAG 추천(자동·한 문장 요청), 레시피 상세, 완료 체크·재고 차감, 비회원 레시피 보기
 - [x] SCR-01 점수 반영 (점수 규칙·주간 점수, 다 씀·버림 연결, 요리 완료는 REC-05에서 연결)
 - [ ] ADM-01·02 기준 데이터 관리, 레시피 적재 (재료 자동완성·재료 그룹 API 완료)
@@ -501,7 +502,7 @@ type(scope): 요약 (#이슈번호)
 - [ ] 캡처 업로드·인식 확인 화면
 - [x] 냉장고 (재고 그림·먼저 챙길 재료·상세 서랍·다 씀/버림)
 - [ ] 냉장고 상세 서랍의 수정·옮기기 (INV-05: 개봉, 남은 양, 소비기한, 보관 위치)
-- [ ] 재료 넣기 창 (INV-03, 자동완성 포함)
+- [x] 재료 넣기 창 (INV-03, 자동완성 포함)
 - [x] JWT 인터셉터 (access 만료 시 재발급, 401 처리 규칙)
 - [ ] 추천 목록(한 문장 요청 입력 포함)·레시피 상세·요리 완료 화면
 - [x] 점수 변화 표시 (토스트, 게이지는 SCR-02 P1)

@@ -35,3 +35,12 @@ export function withJosa(word, withBatchim, withoutBatchim) {
   const hasBatchim = code % 28 !== 0
   return `${word}${hasBatchim ? withBatchim : withoutBatchim}`
 }
+
+// 오늘 날짜를 'YYYY-MM-DD'로 (브라우저 로컬 시간 기준, toISOString은 UTC라 새벽에 하루 밀림)
+export function todayString() {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0') // getMonth()는 0부터 시작
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
