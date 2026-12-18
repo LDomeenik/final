@@ -10,6 +10,7 @@ from django.db import transaction
 from django.db.models import Count, F, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from rest_framework.exceptions import NotFound, ValidationError
 
 from common.exceptions import ConflictError
 from ingredients.models import Ingredient
@@ -408,6 +409,51 @@ def calculate_value_delta(item, before, after):
 # 남은 양 단계 → 처음 양 대비 비율 (API 명세: 80% / 50% / 20%)
 LEVEL_RATIOS = {"many": Decimal("0.8"), "half": Decimal("0.5"), "little": Decimal("0.2")}
 
+# 사용량 단계 -> 남은 양 대비 비율 (API 명세 REC-05: 100% / 50% / 25%)
+USAGE_RATIOS = {"all": Decimal("1"), "half": Decimal("0.5"), "little": Decimal("0.25")}
+MIN_AMOUNT = Decimal("0.01")  # amount 재료 최소 차감량 (반올림해서 0이 되는 것 방지)
+
+
+# 사용량 -> 차감 수량 (REC-05)
+def calculate_usage_quantity(item, usage_level, count=None):
+    """
+    요리 완료에서 고른 사용량을 실제로 줄일 수량으로 바꿉니다.
+    amount 재료는 남은 양 기준 비율, count 재료는 입력한 개수 그대로입니다.
+
+    - item: 재고 (quantity_mode, remaining_quantity만 사용)
+    - usage_level: all / half / little (amount), count (count)
+    - count: count 재료의 사용 개수 (1 이상 남은 개수 이하)
+    - 반환: 차감 수량 (Decimal, 0 초과 남은 수량 이하)
+    - 예외: presence 재료·방식 불일치·개수 범위 오류 ValidationError (400)
+    """
+    mode = item.ingredient.quantity_mode
+    remaining = item.remaining_quantity
+
+    # presence 재료: 차감 대상 아님
+    if mode == Ingredient.QuantityMode.PRESENCE:
+        raise ValidationError("있음/없음으로 관리하는 재료는 차감할 수 없어요.")
+
+    # count 재료: usage_level은 count만, 개수는 1 이상 남은 개수 이하
+    if mode == Ingredient.QuantityMode.COUNT:
+        if usage_level != "count":
+            raise ValidationError("사용량 형식이 재료와 맞지 않아요.")
+        elif count is None or count < 1:
+            raise ValidationError("사용 개수는 1개 이상이어야 해요.")
+        elif count > remaining:
+            raise ValidationError("남은 개수보다 많이 쓸 수 없어요.")
+
+        return Decimal(count)
+
+    # amount 재료: all / half / little만, 남은 양 x 비율 -> 소수 둘째 자리 반올림, 0이면 MIN_AMOUNT
+    if usage_level not in USAGE_RATIOS:
+        raise ValidationError("사용량 형식이 재료와 맞지 않아요.")
+
+    quantity = (remaining * USAGE_RATIOS[usage_level]).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+
+    return max(quantity, MIN_AMOUNT)
+
 
 # 재고 수정 (개봉·남은 양·소비기한, 한 번에 한 종류)
 @transaction.atomic
@@ -502,6 +548,89 @@ def calculate_revertible_until(processed_at):
 
     until = min(local + timedelta(hours=REVERT_HOURS), week_deadline)
     return until.replace(microsecond=0)
+
+
+# 레시피 차감 (REC-05 요리 완료에서 호출하는 공통 함수)
+@transaction.atomic
+def consume_inventory_items(user, usages, today=None):
+    """
+    차감할 재고를 item_id 순으로 잠근 뒤 사용량만큼 줄이고, 재료마다 consumed 이벤트를 기록합니다.
+    남은 수량이 0이 되면 used_up으로 바꿉니다. 점수는 기록하지 않습니다 (REC-05가 반환값으로 판정).
+
+    잠금 순서: 재고 행(item_id 순) → 주간 점수 행
+    REC-05는 이 함수와 apply_judgement()를 하나의 transaction.atomic 안에서 부릅니다.
+
+    - user: 재고 주인 (User)
+    - usages: [{"item_id": 1203, "usage_level": "count", "count": 1},
+               {"item_id": 1188, "usage_level": "half"}]
+      usage_level: amount 재료 all / half / little (남은 양의 100% / 50% / 25%),
+                   count 재료 count + count(1 이상 남은 개수 이하)
+      none·presence 재료는 넘기지 않음 (REC-05 serializer에서 제외)
+    - today: 기준 날짜 (기본 오늘, 테스트용)
+    - 반환: [(재고, consumed 이벤트), ...] item_id 순
+    - 예외: 같은 재고 중복·사용량 오류·presence 재료 400,
+            내 재고가 아님 404, active가 아님 409
+    """
+    today = today or timezone.localdate()
+
+    # 입력 검사: 비어 있으면 빈 목록, 같은 item_id 중복이면 400
+    if not usages:
+        return []
+
+    item_ids = [usage["item_id"] for usage in usages]
+    if len(set(item_ids)) != len(item_ids):
+        raise ValidationError("같은 재료를 두 번 넣을 수 없어요.")
+
+    # 잠금: 내 재고만, item_id 순 (list()로 평가하는 순간 잠김)
+    # of=("self",): 재고 행만 잠금 (함께 불러온 재료 행까지 잠그면 다른 사용자 요청과 엉킬 수 있음)
+    items = list(
+        InventoryItem.objects.select_for_update(of=("self",))
+        .select_related("ingredient")
+        .filter(user=user, pk__in=item_ids)
+        .order_by("pk")
+    )
+
+    # 개수가 모자라면 남의 재고이거나 없는 재고 -> 404
+    if len(items) != len(item_ids):
+        raise NotFound("재고를 찾을 수 없어요.")
+
+    # item_id -> 사용량
+    usage_by_id = {usage["item_id"]: usage for usage in usages}
+
+    results = []
+    for item in items:
+        # 잠근 뒤 상태 다시 확인 (다른 탭에서 이미 처리했을 수 있음)
+        if item.status != InventoryItem.Status.ACTIVE:
+            raise ConflictError("재고가 바뀌었어요. 다시 확인해 주세요.")
+
+        # 차감 수량 계산, 이벤트의 남은 일수는 차감 시점 기준
+        usage = usage_by_id[item.pk]
+        quantity = calculate_usage_quantity(item, usage["usage_level"], usage.get("count"))
+        before = item.remaining_quantity
+        after = before - quantity
+
+        # 재고 변경: 남은 수량 줄이기, 0이면 used_up
+        item.remaining_quantity = after
+        update_fields = ["remaining_quantity", "updated_at"]
+        if after == 0:
+            item.status = InventoryItem.Status.USED_UP
+            update_fields.append("status")
+        item.save(update_fields=update_fields)
+
+        # 이력 (이벤트 합계 = 현재 수량이 되도록 사용량을 음수로 기록)
+        event = InventoryEvent.objects.create(
+            item=item,
+            event_type=InventoryEvent.EventType.CONSUMED,
+            usage_level=usage["usage_level"],
+            quantity_delta=-quantity,
+            value_delta=calculate_value_delta(item, before, after),
+            days_left=calculate_days_left(item.expected_expiry_date, today),
+            effective_date=today,
+        )
+
+        results.append((item, event))
+
+    return results
 
 
 # 다 씀·버림 처리 (INV-06)

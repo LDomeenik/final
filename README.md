@@ -275,7 +275,7 @@ final/
 | :--- | --- | --- | --- |
 | `get_active_items(user, storage=None)` | `inventory/services.py` | 종윤 | REC-01 (보유·임박 재료 조회) |
 | `apply_judgement()`, `record_score()` | `scores/services.py` | 종윤 | REC-05 (점수 판정 결과 반영, 하루 가점 상한·주간 점수 행 잠금 포함) |
-| 재고 차감·이벤트 기록 | `inventory/services.py` | 종윤·대영 | REC-05 (아직 없음, REC-05 시작 전에 함께 정함) |
+| `consume_inventory_items(user, usages, today=None)` | `inventory/services.py` | 종윤 | REC-05 (요리 완료 재고 차감, item_id 순 잠금, consumed 이벤트·used_up, 점수는 호출하는 쪽에서) |
 
 - 이름·인자를 먼저 합의하고, 빈 함수부터 develop에 올려 서로 기다리지 않게 합니다.
 - 재고와 점수를 함께 바꾸는 처리는 `finish_inventory_item()`과 같은 잠금 순서(재고 행 → 주간 점수 행)를 따릅니다.

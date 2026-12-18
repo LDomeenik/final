@@ -4,6 +4,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest import mock
 from zoneinfo import ZoneInfo
 
@@ -12,8 +13,10 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.test import APIClient
 
+from common.exceptions import ConflictError
 from ingredients.models import Ingredient, IngredientGroup
 from scores.models import ScoreEvent, WeeklyScore
 
@@ -24,7 +27,9 @@ from .services import (
     calculate_moved_expiry_date,
     calculate_remaining_value,
     calculate_revertible_until,
+    calculate_usage_quantity,
     calculate_value_delta,
+    consume_inventory_items,
     create_inventory_items,
     get_available_storages,
 )
@@ -1396,3 +1401,211 @@ class InventoryItemFinishAPITests(TestCase):
         self.assertEqual(item.status, InventoryItem.Status.ACTIVE)
         self.assertEqual(item.remaining_quantity, 2)
         self.assertFalse(item.events.filter(event_type="used_up").exists())
+
+
+# 사용량 → 차감 수량 계산 (DB 없음)
+class CalculateUsageQuantityTests(SimpleTestCase):
+    """amount 비율·반올림·최소량, count 범위, presence·방식 불일치를 확인합니다."""
+
+    def make_item(self, mode, remaining):
+        return SimpleNamespace(
+            ingredient=SimpleNamespace(quantity_mode=mode),
+            remaining_quantity=None if remaining is None else Decimal(remaining),
+        )
+
+    def test_amount_levels_are_ratio_of_remaining(self):
+        pork = self.make_item("amount", "500")
+        self.assertEqual(calculate_usage_quantity(pork, "all"), Decimal("500"))
+        self.assertEqual(calculate_usage_quantity(pork, "half"), Decimal("250"))
+        self.assertEqual(calculate_usage_quantity(pork, "little"), Decimal("125"))
+
+    def test_amount_rounds_to_two_decimals(self):
+        pork = self.make_item("amount", "333")
+        self.assertEqual(calculate_usage_quantity(pork, "little"), Decimal("83.25"))
+
+    def test_amount_never_rounds_to_zero(self):
+        scallion = self.make_item("amount", "0.01")
+        self.assertEqual(calculate_usage_quantity(scallion, "little"), Decimal("0.01"))
+
+    def test_count_returns_count(self):
+        tofu = self.make_item("count", "3")
+        self.assertEqual(calculate_usage_quantity(tofu, "count", 2), Decimal("2"))
+        self.assertEqual(calculate_usage_quantity(tofu, "count", 3), Decimal("3"))
+
+    def test_count_out_of_range(self):
+        tofu = self.make_item("count", "3")
+        for count in (None, 0, 4):
+            with self.subTest(count=count), self.assertRaises(ValidationError):
+                calculate_usage_quantity(tofu, "count", count)
+
+    def test_level_must_match_mode(self):
+        with self.assertRaises(ValidationError):
+            calculate_usage_quantity(self.make_item("count", "3"), "half")
+        with self.assertRaises(ValidationError):
+            calculate_usage_quantity(self.make_item("amount", "500"), "count", 1)
+
+    def test_presence_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            calculate_usage_quantity(self.make_item("presence", None), "all")
+
+
+# 레시피 차감 공통 함수
+class ConsumeInventoryItemsTests(TestCase):
+    """
+    기준 날짜 2026-12-11로 차감·used_up·이벤트, 404·409·400, 실패 시 전체 롤백을 확인합니다.
+
+    - 두부: count 3개, 냉장 7일, 1,800원
+    - 돼지고기: amount 500g, 냉장 3일, 9,000원
+    - 간장: presence
+    """
+
+    TODAY = date(2026, 12, 11)
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.user = User.objects.create_user(
+            email="cook@example.com", password="pass1234!", nickname="요리하는사람"
+        )
+        cls.other = User.objects.create_user(
+            email="other-cook@example.com", password="pass1234!", nickname="다른사람"
+        )
+        cls.tofu = cls.make_ingredient("두부", "count", "개", fridge_days=7)
+        cls.pork = cls.make_ingredient("돼지고기", "amount", "g", fridge_days=3)
+        cls.soy = cls.make_ingredient("간장", "presence", None, fridge_days=365)
+
+    @classmethod
+    def make_ingredient(cls, name, mode, unit, **days):
+        # 테스트용 표준 재료 (그룹도 같이 만듦)
+        group = IngredientGroup.objects.create(group_name=name, category="기타")
+        return Ingredient.objects.create(
+            group=group,
+            ingredient_name=name,
+            default_storage=Ingredient.Storage.FRIDGE,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=mode,
+            default_unit=unit,
+            **days,
+        )
+
+    def make_item(self, ingredient, quantity, price, user=None):
+        # 실제 등록 흐름(created 이벤트 포함)으로 재고 1건
+        [item] = create_inventory_items(
+            user or self.user,
+            [
+                {
+                    "ingredient": ingredient,
+                    "quantity": quantity,
+                    "unit": ingredient.default_unit,
+                    "purchase_date": self.TODAY,
+                    "storage": Ingredient.Storage.FRIDGE,
+                    "price": price,
+                }
+            ],
+        )
+        return item
+
+    def consume(self, usages, user=None):
+        return consume_inventory_items(user or self.user, usages, today=self.TODAY)
+
+    def test_consume_count_and_amount(self):
+        tofu = self.make_item(self.tofu, 3, 1800)
+        pork = self.make_item(self.pork, 500, 9000)
+
+        results = self.consume(
+            [
+                {"item_id": pork.pk, "usage_level": "half"},
+                {"item_id": tofu.pk, "usage_level": "count", "count": 1},
+            ]
+        )
+
+        # item_id 순으로 반환
+        self.assertEqual([item.pk for item, _ in results], sorted([tofu.pk, pork.pk]))
+
+        tofu.refresh_from_db()
+        pork.refresh_from_db()
+        self.assertEqual(tofu.remaining_quantity, Decimal("2"))
+        self.assertEqual(pork.remaining_quantity, Decimal("250"))
+        self.assertEqual(tofu.status, InventoryItem.Status.ACTIVE)
+
+        event = pork.events.get(event_type=InventoryEvent.EventType.CONSUMED)
+        self.assertEqual(event.usage_level, "half")
+        self.assertEqual(event.quantity_delta, Decimal("-250"))
+        self.assertEqual(event.value_delta, 4500)
+        self.assertEqual(event.days_left, 3)
+        self.assertEqual(event.effective_date, self.TODAY)
+
+    def test_events_sum_to_remaining(self):
+        pork = self.make_item(self.pork, 333, 9000)
+        self.consume([{"item_id": pork.pk, "usage_level": "little"}])
+
+        pork.refresh_from_db()
+        total = sum(pork.events.values_list("quantity_delta", flat=True))
+        self.assertEqual(total, pork.remaining_quantity)
+
+    def test_using_all_marks_used_up(self):
+        tofu = self.make_item(self.tofu, 2, 1800)
+        pork = self.make_item(self.pork, 500, 9000)
+
+        self.consume(
+            [
+                {"item_id": tofu.pk, "usage_level": "count", "count": 2},
+                {"item_id": pork.pk, "usage_level": "all"},
+            ]
+        )
+
+        for item in (tofu, pork):
+            item.refresh_from_db()
+            self.assertEqual(item.remaining_quantity, Decimal("0"))
+            self.assertEqual(item.status, InventoryItem.Status.USED_UP)
+
+    def test_price_missing_gives_null_value(self):
+        tofu = self.make_item(self.tofu, 3, None)
+        [(_, event)] = self.consume([{"item_id": tofu.pk, "usage_level": "count", "count": 1}])
+        self.assertIsNone(event.value_delta)
+
+    def test_empty_usages(self):
+        self.assertEqual(self.consume([]), [])
+
+    def test_duplicate_item_is_400(self):
+        tofu = self.make_item(self.tofu, 3, 1800)
+        usage = {"item_id": tofu.pk, "usage_level": "count", "count": 1}
+        with self.assertRaises(ValidationError):
+            self.consume([usage, usage])
+
+    def test_other_users_item_is_404(self):
+        others = self.make_item(self.tofu, 3, 1800, user=self.other)
+        with self.assertRaises(NotFound):
+            self.consume([{"item_id": others.pk, "usage_level": "count", "count": 1}])
+
+    def test_finished_item_is_409(self):
+        tofu = self.make_item(self.tofu, 3, 1800)
+        tofu.status = InventoryItem.Status.USED_UP
+        tofu.save(update_fields=["status"])
+        with self.assertRaises(ConflictError):
+            self.consume([{"item_id": tofu.pk, "usage_level": "count", "count": 1}])
+
+    def test_presence_item_is_400(self):
+        soy = self.make_item(self.soy, None, 3000)
+        with self.assertRaises(ValidationError):
+            self.consume([{"item_id": soy.pk, "usage_level": "all"}])
+
+    def test_failure_rolls_back_everything(self):
+        # 앞의 두부는 정상, 뒤의 돼지고기에서 실패 → 두부 차감·이벤트도 취소
+        tofu = self.make_item(self.tofu, 3, 1800)
+        pork = self.make_item(self.pork, 500, 9000)
+        self.assertLess(tofu.pk, pork.pk)
+
+        with self.assertRaises(ValidationError):
+            self.consume(
+                [
+                    {"item_id": tofu.pk, "usage_level": "count", "count": 1},
+                    {"item_id": pork.pk, "usage_level": "count", "count": 1},
+                ]
+            )
+
+        tofu.refresh_from_db()
+        self.assertEqual(tofu.remaining_quantity, Decimal("3"))
+        self.assertFalse(
+            InventoryEvent.objects.filter(event_type=InventoryEvent.EventType.CONSUMED).exists()
+        )
