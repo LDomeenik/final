@@ -13,8 +13,11 @@
 | 추천 응답을 "먼저 쓸 재료" / "지금 바로 만들 수 있어요" / "하나만 더 있으면"으로 나눔 | 임박 재료 대신 먼저 쓸 재료(오래된 넣은 날짜 상위 30%) 기준 | `POST /recommendations/` |
 | 요리 완료는 다 쓴 재료 그룹 ID 목록만 받고, 그룹마다 가장 오래된 건 하나만 없음 처리 | 선입선출, 새로 산 건 유지, 사용량 입력 제외 | `GET /recipes/{id}/completion-preview/`, `POST /recipe-completions/` |
 | 리포트(RPT-01~03) 제외 | 리포트 제거 → 뱃지로 대체 | `/reports/daily/`·`weekly/`·`monthly/` 제외 (v2) |
-| 점수: 임박 소진 → 선입재고 소진, 감점(폐기·방치) 제거, 지역 랭킹 신규 | 감점 제거 합의, v1 확장 기능 '동네 랭킹'을 지역 기준으로 당겨옴 | 2.5 점수 표, `GET /rankings/region/` (SCR-04, 신규) |
-| 장보기 메모 신규 (경로·데이터 구조 추후 결정) | 와이어프레임 v2 | 3.8 장보기 메모 (후보) |
+| 점수: 임박 소진 → 선입재고 소진(+3 고정, used_up과 겹치면 큰 쪽만), 감점(폐기·방치) 제거, 다 씀 점수는 요리 완료의 다 쓴 재료 체크에만(칩 끄기는 점수 없음), 뱃지 보너스 +3~5, 지역 랭킹 신규 | 감점 제거 합의, 묵히기 유도 방지, v1 확장 기능 '동네 랭킹'을 지역 기준으로 당겨옴 | 2.5 점수 표, `POST /inventory-items/{id}/use-up/`·`turn-off/`의 `score`, `GET /rankings/region/` (SCR-04, 신규, P1) |
+| 장보기 메모 신규 (REC-08, P1): 조회·추가·완료·삭제 | 와이어프레임 v2 | `/shopping-memos/` (3.8) |
+| 오늘의 냉장고 카드(REC-02) 제외 | 메인(첫 화면)은 레시피 목록(REC-04) 중심 | `/welcome-card/`, `/recommendations/{id}/next/`·`dismiss/`, `trigger=welcome` 제외 (v2) |
+| 챌린지는 별도 규칙 없이 "이번 주 요리한 날 N/4일" 뱃지 진행 표시로 합침 | 챌린지 규칙을 따로 두지 않기로 합의 | `POST /recipe-completions/` 응답 (진행 필드) |
+| 우선순위 조정: 레시피 목록(REC-04)과 커뮤니티 COM-01·02·04·07·08을 P0로 | 13회차 명세 F1303(다양한 방식 소통, 필수), NF1304(URL·페이지 5개 이상), fixture 요건 | 1장 엔드포인트 목록의 우선 칸 |
 | 소비기한 배치(BAT-01 임박 알림, BAT-02 확인 요청·방치 감점) 제외 | 소비기한 기능 전부 제외 | 4장, 알림 `notif_type` |
 | `GET /health/` 목록에 추가 | v1 목록에 빠져 있었으나 코드에 있음 | `GET /health/` |
 
@@ -156,7 +159,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 ```json
 {
   "score": {
-    "delta": 8,
+    "delta": 6,
     "reason": "먼저 쓸 재료 2개 소진",
     "current_score": 72,
     "capped": false
@@ -185,7 +188,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 
 - 양념(분류 '음료·소스·양념')을 뺀 재료를 그룹 단위로, 그룹마다 가장 오래된 넣은 날짜(`purchase_date`)로 줄 세워 상위 30%(올림, 최소 1개)
 - 경계에 걸친 날짜는 통째로 뺌 → 모두 같은 날이면 먼저 쓸 재료 없음
-- 비율은 점수 규칙 params로 Admin에서 조정 (params 키 이름 추후 결정)
+- 비율은 점수 규칙 params로 Admin에서 조정 (params 키 이름은 구현 시 결정)
 
 **follow_status**: 사용자와의 팔로우 관계
 
@@ -234,7 +237,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | INV-06 | POST | `/inventory-items/{item_id}/use-up/` | 다 씀 (구매 건 하나) | 필요 | P0 |
 | INV-06 | POST | `/inventory-items/turn-off/` | 칩 끄기 (그 그룹 모든 건 없음, 신규) | 필요 | P0 |
 | INV-06 | POST | `/inventory-items/{item_id}/discard/` | 버림 | 필요 | 제외 (v2) |
-| REC-01 | POST | `/recommendations/` | RAG 추천 요청 (자동·한 문장 요청, REC-02·06 공용) | 필요 | P0 |
+| REC-01 | POST | `/recommendations/` | RAG 추천 요청 (자동·한 문장 요청, REC-06 공용) | 필요 | P0 |
 | REC-01 | POST | `/recommendations/impressions/{impression_id}/click/` | 추천 클릭 기록 | 필요 | P0 |
 | REC-03 | GET | `/recipes/{recipe_id}/` | 레시피 상세 | 선택 | P0 |
 | REC-05 | GET | `/recipes/{recipe_id}/completion-preview/` | 완료 확인 화면 데이터 | 필요 | P0 |
@@ -245,15 +248,15 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | AUTH-04 | POST | `/users/me/withdraw/` | 회원 탈퇴 | 필요 | P1 |
 | AUTH-05 | GET | `/users/{user_id}/` | 사용자 프로필 | 필요 | P1 |
 | AUTH-05 | GET | `/users/{user_id}/posts/` | 사용자 게시글 (피드 / 나눔) | 필요 | P1 |
-| 공통 | POST | `/uploads/images/` | 이미지 업로드 | 필요 | P1 |
+| 공통 | POST | `/uploads/images/` | 이미지 업로드 | 필요 | P0 (자랑 글 사진), P1 (그 외) |
 | INV-07 | POST | `/inventory-events/{event_id}/revert/` | 재고 처리 취소 | 필요 | P1 |
 | INV-07 | POST | `/recipe-completions/{completion_id}/revert/` | 요리 완료 취소 | 필요 | P1 |
 | INV-07 | POST | `/inventory-items/{item_id}/cancel/` | 등록 취소 | 필요 | P1 |
 | INV-08 | POST | `/inventory-items/{item_id}/check/` | "아직 있나요?" 응답 | 필요 | 제외 (v2) |
-| REC-02 | GET | `/welcome-card/` | 오늘의 냉장고 카드 표시 여부·재고 상태 | 필요 | P1 |
-| REC-02 | POST | `/recommendations/{request_id}/next/` | 다음 순위 추천 보기 | 필요 | P1 |
-| REC-02 | POST | `/recommendations/{request_id}/dismiss/` | 오늘은 그만 보기 | 필요 | P1 |
-| REC-04 | GET | `/recipes/` | 레시피 목록·검색 (비회원 기본 화면) | 선택 | P1 |
+| REC-02 | GET | `/welcome-card/` | 오늘의 냉장고 카드 표시 여부·재고 상태 | 필요 | 제외 (v2) |
+| REC-02 | POST | `/recommendations/{request_id}/next/` | 다음 순위 추천 보기 | 필요 | 제외 (v2) |
+| REC-02 | POST | `/recommendations/{request_id}/dismiss/` | 오늘은 그만 보기 | 필요 | 제외 (v2) |
+| REC-04 | GET | `/recipes/` | 레시피 목록·검색 (메인·비회원 기본 화면) | 선택 | P0 |
 | RPT-01 | GET | `/reports/daily/` | 오늘의 변화 | 필요 | 제외 (v2) |
 | RPT-02 | GET | `/reports/weekly/` | 주간 리포트 | 필요 | 제외 (v2) |
 | RPT-03 | GET | `/reports/monthly/` | 월간 가계부 | 필요 | 제외 (v2) |
@@ -261,22 +264,25 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | SCR-02 | GET | `/users/me/score-events/` | 점수 내역 | 필요 | P1 |
 | SCR-03 | GET | `/badges/` | 뱃지 목록 (획득 여부 포함) | 필요 | P1 |
 | SCR-04 | GET | `/rankings/region/` | 지역 랭킹 (신규) | 필요 | P1 |
-| REC-08 | — | 추후 결정 | 장보기 메모 (신규, 3.8 후보) | 필요 | P1 |
-| COM-01 | GET | `/posts/feed/` | 피드 목록 | 필요 | P1 |
-| COM-02 | POST | `/posts/feed/brag/` | 자랑 글 작성 | 필요 | P1 |
+| REC-08 | GET | `/shopping-memos/` | 장보기 메모 목록 (신규) | 필요 | P1 |
+| REC-08 | POST | `/shopping-memos/` | 장보기 메모 추가 (재료 그룹 또는 직접 입력) | 필요 | P1 |
+| REC-08 | PATCH | `/shopping-memos/{memo_id}/` | 장보기 메모 완료 표시·해제 | 필요 | P1 |
+| REC-08 | DELETE | `/shopping-memos/{memo_id}/` | 장보기 메모 삭제 | 필요 | P1 |
+| COM-01 | GET | `/posts/feed/` | 피드 목록 | 필요 | P0 |
+| COM-02 | POST | `/posts/feed/brag/` | 자랑 글 작성 | 필요 | P0 |
 | COM-03 | POST | `/posts/feed/recipe/` | 레시피 공유 글 작성 | 필요 | P1 |
-| COM-04 | GET | `/posts/{post_id}/` | 게시글 상세 | 필요 | P1 |
-| COM-02·03·06 | PATCH | `/posts/{post_id}/` | 게시글 수정 | 필요 | P1 |
-| COM-02·03·06 | DELETE | `/posts/{post_id}/` | 게시글 삭제 | 필요 | P1 |
+| COM-04 | GET | `/posts/{post_id}/` | 게시글 상세 | 필요 | P0 |
+| COM-02·03·06 | PATCH | `/posts/{post_id}/` | 게시글 수정 | 필요 | P0 (자랑 글), P1 (그 외) |
+| COM-02·03·06 | DELETE | `/posts/{post_id}/` | 게시글 삭제 | 필요 | P0 (자랑 글), P1 (그 외) |
 | COM-05 | GET | `/posts/share/` | 나눔 게시판 목록 | 필요 | P1 |
 | COM-06 | POST | `/posts/share/` | 나눔 글 작성 | 필요 | P1 |
 | COM-06 | POST | `/posts/{post_id}/trade-status/` | 거래 상태 변경 | 필요 | P1 |
-| COM-07 | GET | `/posts/{post_id}/comments/` | 댓글 목록 | 필요 | P1 |
-| COM-07 | POST | `/posts/{post_id}/comments/` | 댓글·답글 작성 | 필요 | P1 |
-| COM-07 | PATCH | `/comments/{comment_id}/` | 댓글 수정 | 필요 | P1 |
-| COM-07 | DELETE | `/comments/{comment_id}/` | 댓글 삭제 | 필요 | P1 |
-| COM-08 | POST | `/posts/{post_id}/reaction/` | 좋아요·관심 추가 | 필요 | P1 |
-| COM-08 | DELETE | `/posts/{post_id}/reaction/` | 좋아요·관심 취소 | 필요 | P1 |
+| COM-07 | GET | `/posts/{post_id}/comments/` | 댓글 목록 | 필요 | P0 |
+| COM-07 | POST | `/posts/{post_id}/comments/` | 댓글·답글 작성 | 필요 | P0 |
+| COM-07 | PATCH | `/comments/{comment_id}/` | 댓글 수정 | 필요 | P0 |
+| COM-07 | DELETE | `/comments/{comment_id}/` | 댓글 삭제 | 필요 | P0 |
+| COM-08 | POST | `/posts/{post_id}/reaction/` | 좋아요·관심 추가 | 필요 | P0 |
+| COM-08 | DELETE | `/posts/{post_id}/reaction/` | 좋아요·관심 취소 | 필요 | P0 |
 | COM-09 | POST | `/users/{user_id}/follow/` | 팔로우·팔로우 요청 | 필요 | P1 |
 | COM-09 | DELETE | `/users/{user_id}/follow/` | 언팔로우·요청 취소 | 필요 | P1 |
 | COM-09 | GET | `/users/{user_id}/followers/` | 팔로워 목록 | 필요 | P1 |
@@ -291,6 +297,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | NOTI-02 | POST | `/notifications/read-all/` | 모두 읽음 | 필요 | P1 |
 
 > 인증 칸 `필요` = 비로그인 호출 불가 (v2: 비로그인은 회원 API·`/health/`·레시피 목록·상세만)
+> v2 우선순위: P0 = AUTH-01·02, INV-01~04·06, REC-01·03·04·05, SCR-01, ADM-01·02, COM-01·02·04·07·08. P1 = 나머지 (그중 먼저 REC-08, SCR-04, SCR-03, COM-05·06, 그 다음 COM-03·09, NOTI, 프로필 등)
 > NOTI-01, BAT-01~04, ADM-02~04는 API 없이 서버 내부 처리·관리 명령·Django Admin으로 동작합니다. ([4장](#4-관리-명령배치) 참고)
 > 자동 생성 API 문서: `/api/schema/swagger-ui/` (drf-spectacular, 개발 환경)
 
@@ -662,7 +669,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - active 재고를 **구매 건(lot) 단위로 평평하게** 응답합니다. 칩(그룹) 단위 묶기·분류별 묶기는 프론트가 합니다.
 - 요약 숫자는 화면마다 같아야 하므로 서버가 `summary`로 함께 줍니다.
 - **Query**: `storage` (`fridge` / `freezer` / `room`, 생략 시 전체, v2 화면에서는 안 씀)
-- 정렬: 넣은 날짜(`purchase_date`) 오래된 순 → `item_id` 순 (프론트의 칩 날짜·×N이 이 순서를 사용)
+- 정렬: 넣은 날짜(`purchase_date`) 오래된 순 → 그룹명 가나다순 → `item_id` 순 (프론트의 칩 날짜·×N·칩 정렬이 이 순서를 사용)
 
 **Response `200`**
 
@@ -687,7 +694,8 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - `ingredient.category` (v2 추가): 칩 묶음 제목 (분류 7개)
 - `is_use_first` (v2 신규): 이 건의 그룹이 먼저 쓸 재료인지 ([use_first](#07-공통-객체) 규칙), 양념은 항상 `false`
 - `is_sharing`: 진행 중인 나눔 글에 연결된 재고 (P1)
-- 프론트 묶기 규칙: 같은 `group_id`면 칩 하나로 묶고, 칩에는 남은 건 중 가장 오래된 `purchase_date`와 건수(×N)를 표시 (색 표시 없이 넣은 순서 정렬만)
+- 프론트 묶기 규칙: 같은 `group_id`면 칩 하나로 묶고, 칩에는 남은 건 중 가장 오래된 `purchase_date`("N일째" 표기)와 건수(×N)를 표시
+- 칩 정렬: 분류 묶음 안에서 N일째 큰 순(= 남은 건 중 가장 오래된 `purchase_date`가 오래된 순), 같으면 가나다순. 양념(분류 '음료·소스·양념')은 날짜 표시 없이 가나다순. 색 강조 없이 순서로만 구분 (먼저 쓸 재료 포함)
 
 #### `GET /inventory-items/{item_id}/`: 재고 상세 (INV-05)
 
@@ -725,10 +733,10 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 - 본문 없음, 구매 건 하나를 없음 처리합니다.
 - 재고 행을 잠근 뒤 상태를 확인하므로, 같은 요청을 두 번 보내면 두 번째는 `409`입니다.
-- **처리** (한 트랜잭션, 잠금 순서: 재고 행 → 이번 주 점수 행)
+- **처리** (한 트랜잭션, 재고 행 잠금)
   - `status`를 `used_up`으로 바꿈
   - 이벤트(`used_up`) 기록 (`quantity_delta`·`value_delta`는 v2 미사용)
-  - 점수 판정·기록 (2.5 참고), 점수 기록이 실패하면 재고 변경과 이벤트도 함께 취소
+  - v2: 점수 없음 (다 씀 점수는 요리 완료의 다 쓴 재료 체크에만, 2.5 참고)
 
 **Response `200`**
 
@@ -738,13 +746,13 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
   "status": "used_up",
   "event_id": 9050,
   "message": "두부 다 씀",
-  "score": { "delta": 2, "reason": "두부 다 씀", "current_score": 62, "capped": false },
+  "score": null,
   "revertible_until": "2026-11-28T10:30:00+09:00"
 }
 ```
 
 - v2 제외 필드: `value_delta`, `message`의 금액 문구 (`"1,800원어치 다 씀"`)
-- 다 씀은 등록 당일이면 `score.delta = 0`, `reason = "등록 당일 처리는 점수가 없어요"` (점수 이벤트 없음)
+- `score`: v2는 항상 `null` (다 씀 점수는 요리 완료의 다 쓴 재료 체크에만 줌, v1의 다 씀 가점은 이 API에서 제외)
 - `revertible_until` = MIN(처리 + 24시간, 처리한 주의 다음 월요일 00:30)
 - 토스트의 취소 버튼은 `revertible_until`까지 `POST /inventory-events/{event_id}/revert/` (P1)를 호출합니다.
 - **Errors**: `404 not_found` (다른 사용자의 재고), `409 conflict` (이미 처리된 재고, "이미 처리된 재료예요.")
@@ -760,7 +768,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 ```
 
 - **처리** (한 트랜잭션): 그 그룹의 내 active 재고를 `item_id` 순으로 잠근 뒤, 건마다 `use-up`과 같은 상태·이벤트로 처리
-- 점수 적용 여부(다 씀 가점·먼저 쓸 재료 가점을 줄지)는 추후 결정
+- 점수 없음: 칩 끄기에는 버린 경우도 포함되므로 다 씀 가점·먼저 쓸 재료 가점을 주지 않습니다. (`score`는 항상 `null`)
 
 **Response `200`**
 
@@ -778,7 +786,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 ### 2.4 레시피·추천 (REC)
 
-#### `POST /recommendations/`: RAG 추천 요청 (REC-01, REC-02, REC-06)
+#### `POST /recommendations/`: RAG 추천 요청 (REC-01, REC-06)
 
 - 요청·후보·LLM 응답·노출을 기록하는 동작이라 `POST`를 씁니다.
 
@@ -793,18 +801,18 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | `home` | 레시피 화면·홈 자동 추천 | 같은 날 같은 재고 조합·같은 시간대면 캐시 사용 |
 | `refresh` | 새로 추천 받기 | 캐시 사용 안 함, 이전 노출 레시피 후순위 |
 | `query` | 한 문장 요청 추천 | `query` 필수 (1~100자), 캐시 사용 안 함, 사용자당 하루 30회 |
-| `welcome` | 오늘의 냉장고 카드 (P1) | 1개만 노출, 다음 순위는 `/next/` |
+| `welcome` | 오늘의 냉장고 카드 | v2 제외 (REC-02 제외) |
 | `ingredient` | 특정 재료로 추천 (P1) | `item_id` 필수 |
 
 - `meal_slot`은 서버가 요청 시각으로 계산합니다. (`breakfast` 05~10시 / `lunch` 10~14시 / `snack` 14~17시 / `dinner` 17~22시 / `late_night` 22~05시)
 - **검색**
-  - `home`·`refresh`·`welcome`·`ingredient`: 보유(칩)·먼저 쓸 재료 그룹과 레시피 재료 그룹의 겹침 점수
+  - `home`·`refresh`·`ingredient`: 보유(칩)·먼저 쓸 재료 그룹과 레시피 재료 그룹의 겹침 점수
   - `query`: 재료 겹침 상위 후보 + 요청 문장 임베딩 유사도 상위 후보를 합쳐 가중합 점수
 - **생성**: `query`는 요청 조건을 먼저 따르고, 같은 조건이면 먼저 쓸 재료를 쓰는 레시피를 위로 올립니다. 요청 문장은 프롬프트에서 데이터로만 다룹니다.
 - **나누기 (v2)**: 결과를 세 묶음으로 나눠 응답합니다. 한 레시피는 한 묶음에만 들어가며, 묶음별 개수는 추후 결정
   - `use_first`: 먼저 쓸 재료를 쓰는 레시피 (맨 위)
-  - `ready_now`: 지금 바로 만들 수 있어요 (양념 제외 재료를 모두 보유)
-  - `one_more`: 하나만 더 있으면 (양념 제외 부족 재료 1개, 장보기 메모에 추가 버튼)
+  - `ready_now`: 지금 바로 만들 수 있어요 (양념(분류 '음료·소스·양념')을 제외하고 세어 재료를 모두 보유)
+  - `one_more`: 하나만 더 있으면 (양념을 제외하고 세어 부족 재료 1개, 장보기 메모에 추가 버튼 → `POST /shopping-memos/`)
 - **처리 시간**: 동기 처리, 캐시 적중 1초 이내·미적중 수 초 (LLM 시간 제한 15초, 넘으면 검색 상위 결과로 대체), 화면은 카드 자리만 먼저 표시
 
 **Response `200`**
@@ -963,7 +971,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 - v2 제외 필드: `servings`, `usages[]` (`usage_level`, `count`, `item_id`)
 - 서버는 그룹마다 가장 오래된 건(`purchase_date` → `item_id` 순)을 `item_id` 순으로 잠근 뒤 상태를 다시 확인하고, 한 트랜잭션으로 처리합니다.
-- 다 쓴 재료는 장보기 메모에 자동 추가합니다. (응답 필드·처리 방식은 장보기 메모 데이터 구조와 함께 추후 결정)
+- 다 쓴 재료는 장보기 메모에 자동 추가합니다. (같은 재료가 미완료로 이미 있으면 다시 추가하지 않음, 3.8 참고. 추가 결과를 응답에 담을지는 구현 시 결정)
 - 프론트는 요청 중에 저장 버튼을 비활성화합니다.
 
 **Response `201`** (처음 요청) / **`200`** (같은 `request_key`의 재요청, 처음 결과 그대로)
@@ -979,6 +987,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
   ],
   "score": { "delta": 3, "reason": "먼저 쓸 재료 1개 소진", "current_score": 72, "capped": false },
   "badges_earned": [],
+  "challenge": { "cooked_days": 3, "target_days": 4 },
   "revertible_until": "2026-11-28T12:40:00+09:00"
 }
 ```
@@ -986,9 +995,10 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - v2 제외 필드: `used_value`, `consumed[].usage_level`, `quantity_delta`, `value_delta`
 - `use_first_used_cnt` (v1 `expiring_used_cnt` 대체): 다 쓴 재료 중 먼저 쓸 재료 수
 - `consumed[].remaining_lot_cnt` (v2 신규): 처리 후 그 그룹에 남은 건수 (1 이상이면 "1건 더 있음")
-- `score.delta` 값은 예시 (선입재고 소진 점수는 추후 결정)
-- `badges_earned`: 뱃지 판정 결과 (조건은 추후 결정)
-- 화면: 결과 메시지 + 점수·챌린지 진행 표시(챌린지 응답 필드는 규칙과 함께 추후 결정) + "피드에 자랑하기"(`completion_id`로 COM-02 연결) + 취소 버튼 (`POST /recipe-completions/{completion_id}/revert/`, P1)
+- `score.delta`: 다 쓴 그룹마다 먼저 쓸 재료면 +3(선입재고 소진, 고정), 아니면 +2(used_up), 두 조건이 겹치면 큰 쪽만 (2.5 참고)
+- `badges_earned`: 뱃지 판정 결과 (뱃지 조건은 3.5 참고)
+- `challenge` (v2 신규, 필드 이름은 구현 시 결정): "이번 주 요리한 날 N/4일" 뱃지 진행. `cooked_days` = 이번 주 요리한 날 수 (하루 여러 번 요리해도 1일, 이번 완료 포함), `target_days` = 4. 챌린지는 별도 규칙 없이 이 진행 표시로 합침. 마이·랭킹 화면에서 같은 진행을 보여 줄 때 어느 응답에 넣을지는 구현 시 결정
+- 화면: 결과 메시지 + 점수·챌린지 진행 표시(`challenge`, "이번 주 요리한 날 3/4일") + "피드에 자랑하기"(`completion_id`로 COM-02 연결) + 취소 버튼 (`POST /recipe-completions/{completion_id}/revert/`, P1)
 - **Errors**: `400 validation_error` (그룹 ID 중복, 보유 재료 없이 확인 안 함, `request_key` 없음), `404 not_found` (내 active 재고가 없는 그룹), `409 conflict` (다른 탭에서 재고가 바뀜 → "재고가 바뀌었어요. 다시 확인해 주세요")
 
 #### `GET /guest/recipes/`: 비회원 재료로 레시피 보기 (REC-07)
@@ -1004,13 +1014,13 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 | 규칙 | 초기 점수 | 조건 |
 | :--- | --- | --- |
-| expiring_used (v2: 선입재고 소진) | 추후 결정 (v1의 남은 일수별 가점은 소비기한이 없어 쓸 수 없음) | 등록 다음 날부터(`min_days_after_created`) + 처리한 건의 그룹이 먼저 쓸 재료([use_first](#07-공통-객체))일 때. 규칙 틀(`score_rule` code·params)은 그대로, 판정 기준만 변경 |
-| used_up | +2 | 등록 다음 날부터, 선입재고 소진 가점 조건을 채우지 못한 다 씀 |
+| expiring_used (v2: 선입재고 소진) | +3 고정 (오래된 정도로 차등 없음, 묵히기 유도 방지) | 등록 다음 날부터(`min_days_after_created`) + 처리한 건의 그룹이 먼저 쓸 재료([use_first](#07-공통-객체))일 때. used_up과 겹치면 큰 쪽만(+3). 규칙 틀(`score_rule` code·params)은 그대로, 판정 기준만 변경 |
+| used_up | +2 | 등록 다음 날부터, 선입재고 소진 가점 조건을 채우지 못한 다 씀 (v2: 요리 완료의 다 쓴 재료 체크에만) |
 | discarded | v2 제외 (`is_active = FALSE`) | 감점 제거 |
 | shared_done | +3 | 연결된 재고가 active일 때 (P1) |
 | neglected | v2 제외 (`is_active = FALSE`) | 감점 제거, BAT-02 제외 |
-| 뱃지 획득 보너스 (v2 신규) | 작은 고정값, 값은 추후 결정 (Admin 조정) | 뱃지(SCR-03)를 받을 때 |
-| 이번 주 챌린지 (v2 신규) | 추후 결정 | 세부 규칙 추후 결정 (예: 장 안 보고 6끼 해 먹기) |
+| 뱃지 획득 보너스 (v2 신규) | +3~5 고정 (뱃지별 값, Admin 조정) | 뱃지(SCR-03)를 받을 때. 값 저장 위치(badge 컬럼 또는 score_rule)는 구현 시 결정 |
+| 이번 주 챌린지 (v2 신규) | 없음 | 별도 규칙 없음. "이번 주 요리한 날 N/4일" 뱃지 진행 표시로 합침 (`POST /recipe-completions/` 응답의 `challenge`) |
 
 - **하루 가점 상한**: 가점 규칙 전체 합계 +20 (서비스 상수 `DAILY_BONUS_CAP`, v2는 감점 규칙 없음), 넘으면 남은 만큼만 반영하고 `capped = true`, `reason` 뒤에 " (오늘 가점 상한 도달)"
 - 실제 반영 점수가 0이면(조건 미충족, 상한 도달, 꺼진 규칙) 점수 이벤트를 만들지 않습니다.
@@ -1018,23 +1028,24 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 | 점수가 바뀌는 API | 적용 규칙 |
 | :--- | --- |
-| `POST /inventory-items/{id}/use-up/` | expiring_used(선입재고 소진) 또는 used_up (등록 다음 날부터) |
-| `POST /inventory-items/turn-off/` (v2 신규) | 추후 결정 |
+| `POST /inventory-items/{id}/use-up/` | v2: 점수 없음 (다 씀 점수는 요리 완료의 다 쓴 재료 체크에만) |
+| `POST /inventory-items/turn-off/` (v2 신규) | 점수 없음 (버린 경우도 포함되므로) |
 | `POST /inventory-items/{id}/discard/` | v2 제외 |
-| `POST /recipe-completions/` | 다 쓴 그룹마다 판정: 먼저 쓸 재료는 expiring_used(선입재고 소진), 아니면 used_up (조건은 위와 같음) |
+| `POST /recipe-completions/` | 다 쓴 그룹마다 판정: 먼저 쓸 재료는 expiring_used(선입재고 소진 +3), 아니면 used_up(+2), 겹치면 큰 쪽만 (등록 다음 날부터) |
 | `POST /inventory-items/{id}/check/` (P1) | v2 제외 |
 | `POST /posts/{id}/trade-status/` (P1) | done 변경 시 shared_done (연결된 재고가 active일 때) |
 | `POST /inventory-events/{id}/revert/`, `POST /recipe-completions/{id}/revert/` (P1) | 원래 점수의 반대 값을 원래 주·날짜에 기록 |
 
 - 등록 취소(`cancel`)에는 점수가 없습니다. (`score: null`)
 - 가점 조건을 채우지 못하면 `score.delta = 0`과 이유를 응답합니다.
-- 프론트는 `score`가 있으면 토스트("+2점 · 두부 다 씀", "0점 · 등록 당일 처리는 점수가 없어요", 선입재고 소진 문구는 점수 값과 함께 추후 결정)와 게이지 애니메이션을 띄우고, 게이지 값은 `current_score`로 갱신합니다.
+- 프론트는 `score`가 있으면 토스트("+3점 · 먼저 쓸 재료 1개 소진", "+2점 · 두부 다 씀", "0점 · 등록 당일 처리는 점수가 없어요")와 게이지 애니메이션을 띄우고, 게이지 값은 `current_score`로 갱신합니다.
 
 ---
 
 ## 3. P1 요약
 
 > 경로·주요 파라미터·응답 필드만 정의합니다. 공통 규칙(인증, 에러, 페이지, 공통 객체)은 0장을 따르며, 요청·응답 예시는 구현하면서 채웁니다.
+> v2 우선순위 조정으로 P0가 된 `GET /recipes/`(REC-04)와 커뮤니티 COM-01·02·04·07·08도 이 장의 표를 기준으로 하며, 요청·응답 예시는 구현하면서 채웁니다.
 
 ### 3.1 회원·프로필 (AUTH-03~05)
 
@@ -1070,20 +1081,19 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 | API | 요청 | 응답 |
 | :--- | --- | --- |
-| `GET /welcome-card/` | — | show(표시 여부), meal_slot, this_week_score (`expiring_cnt`, `expiring_names`, `check_needed_cnt`는 v2 제외, 대신 보여줄 값은 추후 결정) |
-| `POST /recommendations/` (trigger=`welcome`) | — | 추천 응답과 같음, recipes는 1개 |
-| `POST /recommendations/{request_id}/next/` | — | 다음 순위 추천 1개 (impression 생성, LLM 호출 없음) / 남은 후보 없으면 `409` |
-| `POST /recommendations/{request_id}/dismiss/` | — | `204` (dismissed = TRUE) |
+| `GET /welcome-card/` | v2 제외 (REC-02 오늘의 냉장고 카드 제외) | — |
+| `POST /recommendations/` (trigger=`welcome`) | v2 제외 | — |
+| `POST /recommendations/{request_id}/next/` | v2 제외 | — |
+| `POST /recommendations/{request_id}/dismiss/` | v2 제외 | — |
 | `POST /recommendations/` (trigger=`ingredient`) | item_id | 추천 응답과 같음 / 후보 없으면 recipes = [] |
 | `GET /recipes/` | q, dish_type, source=`all`/`public`/`user`, sort=`relevance`/`owned_ratio`, page | recipe_id, recipe_name, image_url, dish_type, source, owned_cnt, total_cnt |
 
-- `GET /recipes/` (v2): 인증 `선택`, 비회원 기본 화면(레시피 목록). 비회원은 `owned_cnt`·`total_cnt`가 `null`이고 `sort=owned_ratio`를 쓸 수 없음 (`400`인지 `relevance`로 바꿀지 추후 결정)
+- `GET /recipes/` (v2, P0): 인증 `선택`, 메인(첫 화면)이자 비회원 기본 화면(레시피 목록). 비회원은 `owned_cnt`·`total_cnt`가 `null`이고 `sort=owned_ratio`를 쓸 수 없음 (`400`인지 `relevance`로 바꿀지 추후 결정)
 
-- 오늘의 냉장고 카드 흐름: 홈 진입 → `GET /welcome-card/` → `show = true`면 재고 상태를 먼저 그리고 → `POST /recommendations/`(welcome)로 추천을 이어서 표시
-- `show` 판단의 "하루"는 05시 기준입니다. (00~05시는 전날로 봄, 시간대는 야식)
-- 버튼 이름 구분: 레시피 화면의 "새로 추천 받기" = `trigger=refresh`(LLM 다시 호출), 오늘의 냉장고 카드의 "다른 추천 보기" = `/next/`(호출 없음)
+- 오늘의 냉장고 카드(REC-02): v2에서 제외, 메인(첫 화면)은 레시피 목록(REC-04) 중심입니다.
+- 레시피 화면의 "새로 추천 받기" = `trigger=refresh`(LLM 다시 호출)
 
-### 3.5 점수·뱃지·랭킹 (SCR-02·03, RPT 제외)
+### 3.5 점수·뱃지·랭킹 (SCR-02·03·04, RPT 제외)
 
 | API | 요청 | 응답 |
 | :--- | --- | --- |
@@ -1096,9 +1106,14 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | `GET /rankings/region/` (v2 신규) | week_start (기본 이번 주), region_code (기본 내 활동 지역) | 순위 항목 [rank, user{id, nickname, profile_image_url}, score], my_rank / 지역 미설정이면 처리 추후 결정 |
 
 - 리포트 금액 규칙: v2 제외
-- 뱃지 (v2): 기한·폐기 기준 뱃지(`weekly_zero_waste`, `weekly_all_expiring_used`)는 선입재고·요리 횟수 기준 뱃지로 교체 (조건 추후 결정), `streak_80_3weeks`, `first_capture`, `first_share` 유지
+- 뱃지 (v2): 기한·폐기 기준 뱃지 2개를 교체, `streak_80_3weeks`, `first_capture`, `first_share` 유지
+  - `weekly_zero_waste` → "이번 주 먼저 쓸 재료 모두 소진"
+  - `weekly_all_expiring_used` → "이번 주 요리한 날 4일" (하루 여러 번 요리해도 1일)
+  - 새 뱃지의 코드명은 구현 시 결정
+  - 뱃지 획득 시 +3~5 고정 보너스 (뱃지별 값, Admin 조정)
+  - 챌린지는 별도 규칙 없이 "이번 주 요리한 날 N/4일" 뱃지 진행 표시로 합침 (`POST /recipe-completions/` 응답의 `challenge`)
 - 지역 랭킹: 회원 활동 지역(시·군·구) 기준 주간 점수 순위, 비공개 계정 제외. 표시 인원·페이지 나누기·동점 처리는 추후 결정
-- 상단 메뉴의 뱃지·랭킹 화면 이름은 추후 결정
+- 상단 메뉴: 레시피 · 내 재료 · 커뮤니티 · 랭킹. 뱃지는 마이페이지와 랭킹 화면에서 보여 줍니다.
 
 ### 3.6 커뮤니티 (COM-01~09)
 
@@ -1141,18 +1156,21 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - `notif_type`: comment, reply, reaction, follow, follow_request, follow_accepted, trade_status, badge_earned (`expiring_summary`·`expiry_check`·`weekly_report`는 v2 제외)
 - 프론트는 `target.type`·`target.id`로 이동 경로를 정하고, `exists = false`면 "삭제된 콘텐츠예요"를 안내합니다. (`follow_request`는 받은 요청 목록으로 이동)
 
-### 3.8 장보기 메모 (v2 신규, 추후 결정)
+### 3.8 장보기 메모 (REC-08, v2 신규)
 
-> 와이어프레임 v2에서 새로 생긴 화면입니다. 데이터 구조가 추후 결정이라 아래 경로·필드는 **후보**이며 확정 전까지 구현하지 않습니다.
+> 와이어프레임 v2에서 새로 생긴 화면입니다. 재료 그룹에 연결(선택)하고, 목록에 없는 재료는 이름을 직접 입력합니다. 경로·필드 이름은 구현 시 결정합니다.
 
-| API (후보) | 요청 | 응답 |
+| API | 요청 | 응답 |
 | :--- | --- | --- |
-| `GET /shopping-memos/` | — | 메모 항목 목록 (항목 필드 추후 결정, 재료 그룹 연결 여부 포함) |
-| `POST /shopping-memos/` | group_id 또는 이름 (추후 결정) | 추가된 항목 |
+| `GET /shopping-memos/` | — | memo_id, group_id(없으면 null), name, is_done, created_at |
+| `POST /shopping-memos/` | group_id 또는 name (둘 중 하나) | 추가된 항목 (같은 재료가 미완료로 이미 있으면 새로 만들지 않고 기존 항목) |
+| `PATCH /shopping-memos/{memo_id}/` | is_done | 바뀐 항목 (완료 표시·해제) |
 | `DELETE /shopping-memos/{memo_id}/` | — | `204` |
 
-- 추가 경로: 요리 완료에서 다 쓴 재료 자동 추가(`POST /recipe-completions/` 처리 안에서), 추천의 "하나만 더 있으면"에서 수동 추가
-- 인증: 필요
+- 자동 추가: 요리 완료에서 다 쓴 재료 (`POST /recipe-completions/` 처리 안에서)
+- 수동 추가: 추천의 "하나만 더 있으면" 버튼(`group_id`), 직접 입력(`name`)
+- 같은 재료가 미완료로 이미 있으면 다시 추가하지 않습니다.
+- 인증: 필요 (내 메모만 조회·수정·삭제, 다른 사용자의 메모는 `404`)
 
 ---
 

@@ -33,7 +33,7 @@
 
 | 문서 | 내용 | 상태 |
 | :--- | --- | :---: |
-| [서비스 기획서](docs/Service_Plan.md) | 문제 정의, MVP 범위, 사용자·시스템 Flow, 기술 스택 | ✅ |
+| [서비스 기획서](docs/v2/Service_Plan.md) ([v1](docs/Service_Plan.md)) | 문제 정의, MVP 범위, 사용자·시스템 Flow, 기술 스택 | ✅ |
 | [데이터 명세서](docs/v2/Data_Specification.md) ([v1](docs/Data_Specification.md)) | 테이블·View 정의, 외부 데이터 수집 기준 | ✅ |
 | [기능 명세서](docs/v2/Feature_Specification.md) ([v1](docs/Feature_Specification.md)) | 기능 ID별 동작, 입력, 처리 규칙, 예외, 우선순위 | ✅ |
 | [화면 설계](docs/v2/Wireframe.md) ([v1](docs/Wireframe.md)) | 화면 목록과 기능 ID 매핑, 와이어프레임, 핵심 흐름, 설계 변경 메모 | ✅ |
