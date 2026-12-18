@@ -1,3 +1,8 @@
+"""
+레시피 관련 수집·정제·저장 로직을 모아 둔 파일입니다.
+import_recipes 명령이 이 함수들을 불러서 사용합니다.
+"""
+
 import json
 import re
 import time
@@ -5,8 +10,6 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 from .models import Recipe
-
-STEP_COUNT = 20
 
 API_URL = "https://openapi.foodsafetykorea.go.kr/api/{key}/COOKRCP01/json/{start}/{end}"
 TIMEOUT_SECONDS = 30
@@ -77,6 +80,11 @@ class RecipeApiError(Exception):
     pass
 
 
+# 응답 코드가 정상이 아닐 때 (인증키 오류처럼 다시 해도 같은 결과라 재시도하지 않음)
+class RecipeApiCodeError(RecipeApiError):
+    pass
+
+
 # 주소를 요청해 JSON으로 읽음
 def request_json(url):
     try:
@@ -90,9 +98,10 @@ def request_json(url):
 # 응답에서 전체 건수와 행 목록을 꺼냄 (요청한 개수만큼 왔는지 확인)
 def read_page(data, start, end):
     body = data.get("COOKRCP01", {})
-    result = body.get("RESULT", {})
+    # 오류 응답은 RESULT가 서비스 이름 아래에 오지만, 맨 위에 올 때도 대비
+    result = body.get("RESULT") or data.get("RESULT", {})
     if result.get("CODE") != "INFO-000":
-        raise RecipeApiError(f"{result.get('CODE')} {result.get('MSG')}")
+        raise RecipeApiCodeError(f"{result.get('CODE')} {result.get('MSG')}")
 
     total_count = int(body["total_count"])
     rows = body.get("row", [])
@@ -111,6 +120,8 @@ def fetch_recipe_page(api_key, start, end):
     for _ in range(RETRY_COUNT):
         try:
             return read_page(request_json(url), start, end)
+        except RecipeApiCodeError:
+            raise
         except RecipeApiError as error:
             last_error = error
             time.sleep(RETRY_WAIT_SECONDS)
