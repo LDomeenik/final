@@ -1,0 +1,13 @@
+ingredient_name,group_name,default_storage,fridge_days,freezer_days,room_days,opened_days,thawed_days,expiry_basis,quantity_mode,default_unit
+우유,우유,fridge,10,,,3,,general,amount,ml
+저지방우유,우유,fridge,10,,,3,,general,amount,ml
+계란,계란,fridge,21,,,,,general,count,개
+대파,대파,fridge,7,30,3,,,general,amount,g
+양파,양파,room,30,,30,,,general,count,개
+감자,감자,room,,,21,,,general,count,개
+돼지고기,돼지고기,fridge,2,30,,,,general,amount,g
+닭고기,닭고기,fridge,1,30,,,,general,amount,g
+두부,두부,fridge,7,,,2,,general,count,개
+김치,김치,fridge,30,,,,,general,amount,g
+간장,간장,room,365,,365,180,,general,presence,
+고추장,고추장,fridge,180,,,,,general,presence,

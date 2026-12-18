@@ -1,9 +1,18 @@
+import tempfile
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import TestCase
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from accounts.models import User
+from accounts.models import Region, User
 
+from .management.commands.seed_reference import GROUP_CSV, INGREDIENT_CSV, read_csv, to_bool
 from .models import Ingredient, IngredientGroup
 
 
@@ -141,3 +150,47 @@ class IngredientGroupListTests(APITestCase):
         response = self.client.get(reverse("ingredient_group_list"), {"q": "파"})
 
         self.assertEqual(get_names(response, "group_name"), ["양파"])
+
+
+# 기준 데이터 시드 (seed_reference)
+class SeedReferenceTests(TestCase):
+    def run_seed(self):
+        # 결과 문구가 테스트 출력에 섞이지 않게 StringIO로 받음
+        call_command("seed_reference", stdout=StringIO())
+
+    def test_seed_twice_without_duplicates(self):
+        self.run_seed()
+        self.run_seed()
+
+        self.assertEqual(IngredientGroup.objects.count(), len(read_csv(GROUP_CSV)))
+        self.assertEqual(Ingredient.objects.count(), len(read_csv(INGREDIENT_CSV)))
+
+        # 빈 칸은 None, 숫자는 정수, TRUE는 True로 들어갔는지
+        egg = Ingredient.objects.get(ingredient_name="계란")
+        self.assertEqual(egg.fridge_days, 21)
+        self.assertIsNone(egg.freezer_days)
+        self.assertTrue(egg.group.is_featured)
+
+    def test_wrong_choice_rolls_back(self):
+        # 보관 위치 오타(fride)가 있는 재료 CSV로 바꿔서 실행
+        with tempfile.TemporaryDirectory() as folder:
+            bad_csv = Path(folder) / "ingredients.csv"
+            bad_csv.write_text(
+                "ingredient_name,group_name,default_storage,fridge_days,freezer_days,"
+                "room_days,opened_days,thawed_days,expiry_basis,quantity_mode,default_unit\n"
+                "우유,우유,fride,10,,,3,,general,amount,ml\n",
+                encoding="utf-8",
+            )
+            with patch("ingredients.management.commands.seed_reference.INGREDIENT_CSV", bad_csv):
+                with self.assertRaises(CommandError):
+                    self.run_seed()
+
+        # 앞에서 넣은 시·군·구와 그룹까지 전부 되돌아감
+        self.assertEqual(IngredientGroup.objects.count(), 0)
+        self.assertEqual(Region.objects.count(), 0)
+
+    def test_to_bool_rejects_other_values(self):
+        self.assertTrue(to_bool("TRUE"))
+        self.assertFalse(to_bool("FALSE"))
+        with self.assertRaises(CommandError):
+            to_bool("true")

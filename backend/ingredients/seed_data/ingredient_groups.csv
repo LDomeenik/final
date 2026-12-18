@@ -1,0 +1,12 @@
+group_name,category,icon,is_featured
+우유,유제품·계란,,TRUE
+계란,유제품·계란,,TRUE
+대파,채소·과일,,TRUE
+양파,채소·과일,,TRUE
+감자,채소·과일,,TRUE
+돼지고기,육류,,TRUE
+닭고기,육류,,FALSE
+두부,가공식품,,TRUE
+김치,가공식품,,TRUE
+간장,음료·소스·양념,,FALSE
+고추장,음료·소스·양념,,FALSE
