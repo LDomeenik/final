@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "captures",
     "inventory",
     "scores",
+    "recipes",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -170,3 +171,6 @@ SIMPLE_JWT = {
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
 }
+
+# 식품안전나라 COOKRCP01 인증키 (import_recipes에서 사용)
+FOODSAFETY_API_KEY = env("FOODSAFETY_API_KEY", default="")
