@@ -1,0 +1,1189 @@
+# API 명세서 (v2)
+
+## v1 대비 변경점
+
+| 변경 | 이유 | 영향 받는 API |
+| :--- | --- | --- |
+| 비로그인은 레시피 목록·상세만 호출, 나머지는 모두 로그인 필요 | 2026-12-19 합의: 비로그인은 레시피 목록·상세만, 로그인하면 모든 기능 | `/ingredient-groups/`(없음 → 필요), `/recipes/`(필요 → 선택), `/recipes/{id}/` |
+| 비회원 재료로 레시피 보기(REC-07)·시작 화면 기본 칩(`featured`)·가입 직후 비회원 재료 옮기기 제외 | "가입 없이 써 보기" 시작 화면 제외, 기본 화면은 레시피 목록 | `/guest/recipes/` 제외 (v2), `/ingredient-groups/?featured`, `/recipes/{id}/?groups`, `/auth/signup/` 안내 |
+| 재료 추가 검색은 그룹 검색 (`/ingredient-groups/?q=`), `/ingredients/` 자동완성은 칩 화면에서 안 씀 | 칩 하나 = 재료 그룹 하나 | `/ingredient-groups/`, `/ingredients/`, `POST /inventory-items/` (`group_id`로 추가) |
+| 재고에서 소비기한·수량·단위·가격·할인·배송비 제외, 넣은 날짜(purchase_date)와 있음/없음만 | 선입재고 방식으로 범위 축소 (모든 재료 presence) | `/captures/*`, `/inventory-items/*`, 공통 객체 `quantity`·`expiry`·`zone` |
+| 개봉·남은 양·소비기한 수정(INV-05 PATCH), 보관 위치 이동·소분(INV-09), 버림, "아직 있나요?"(INV-08) 제외 | 소비기한·수량·냉장고 그림 기능 제외, 버림은 칩 끄기·다 씀으로 없음 처리 | `PATCH /inventory-items/{id}/`, `.../move/`, `.../discard/`, `.../check/` 제외 (v2) |
+| 칩 끄기 신규: 그 재료 그룹의 모든 건 없음 처리 | 같은 재료 재구매는 건별 기록, 칩 끄기 = 모든 건 없음 | `POST /inventory-items/turn-off/` (신규) |
+| 추천 응답을 "먼저 쓸 재료" / "지금 바로 만들 수 있어요" / "하나만 더 있으면"으로 나눔 | 임박 재료 대신 먼저 쓸 재료(오래된 넣은 날짜 상위 30%) 기준 | `POST /recommendations/` |
+| 요리 완료는 다 쓴 재료 그룹 ID 목록만 받고, 그룹마다 가장 오래된 건 하나만 없음 처리 | 선입선출, 새로 산 건 유지, 사용량 입력 제외 | `GET /recipes/{id}/completion-preview/`, `POST /recipe-completions/` |
+| 리포트(RPT-01~03) 제외 | 리포트 제거 → 뱃지로 대체 | `/reports/daily/`·`weekly/`·`monthly/` 제외 (v2) |
+| 점수: 임박 소진 → 선입재고 소진, 감점(폐기·방치) 제거, 지역 랭킹 신규 | 감점 제거 합의, v1 확장 기능 '동네 랭킹'을 지역 기준으로 당겨옴 | 2.5 점수 표, `GET /rankings/region/` (SCR-04, 신규) |
+| 장보기 메모 신규 (경로·데이터 구조 추후 결정) | 와이어프레임 v2 | 3.8 장보기 메모 (후보) |
+| 소비기한 배치(BAT-01 임박 알림, BAT-02 확인 요청·방치 감점) 제외 | 소비기한 기능 전부 제외 | 4장, 알림 `notif_type` |
+| `GET /health/` 목록에 추가 | v1 목록에 빠져 있었으나 코드에 있음 | `GET /health/` |
+
+v1: [../API_Specification.md](../API_Specification.md) (12회차 초기 기획, 2026-12-19 범위 축소 전)
+
+```
+본 문서는 기능 명세서의 기능 ID별로 REST API의 경로, 메서드, 요청·응답 형식, 에러를 정의합니다.
+백엔드(Django + DRF)와 프론트엔드(Vue 3)는 이 문서를 기준으로 동시에 작업합니다.
+
+P0(핵심 흐름)은 요청·응답 예시까지 정의하고,
+P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면서 예시를 채웁니다.
+테이블·컬럼은 데이터 명세서를, 동작 규칙은 기능 명세서를 따릅니다.
+명세를 바꿀 때는 이 문서를 먼저 고치고 상대에게 알립니다.
+
+실제 요청·응답 필드는 drf-spectacular가 코드에서 자동으로 만드는 Swagger 화면에서도 확인할 수 있습니다.
+이 문서는 공통 규칙, 동작 설명, 에러 기준을 정하는 역할을 하며, 두 곳이 다르면 이 문서를 기준으로 코드를 고칩니다.
+```
+
+---
+
+## Table of contents
+
+- [0. 공통 규칙](#0-공통-규칙)
+- [1. 엔드포인트 목록](#1-엔드포인트-목록)
+- [2. P0 상세](#2-p0-상세)
+  - [2.1 회원 (AUTH)](#21-회원-auth)
+  - [2.2 기준 데이터](#22-기준-데이터)
+  - [2.3 재고 (INV)](#23-재고-inv)
+  - [2.4 레시피·추천 (REC)](#24-레시피추천-rec)
+  - [2.5 점수 피드백 (SCR-01)](#25-점수-피드백-scr-01)
+- [3. P1 요약](#3-p1-요약)
+- [4. 관리 명령·배치](#4-관리-명령배치)
+- [5. 확장 시 변경 예정](#5-확장-시-변경-예정)
+
+---
+
+## 0. 공통 규칙
+
+### 0.1 인증
+
+| 항목 | 규칙 |
+| :--- | --- |
+| 방식 | JWT (`djangorestframework-simplejwt`), 회원 API(가입·로그인·로그아웃)는 직접 구현하고 토큰 발급만 simplejwt 사용 |
+| 헤더 | `Authorization: Bearer {access}` |
+| 만료 | access 30분, refresh 14일 |
+| 재발급 | `POST /auth/token/refresh/`에 refresh를 보내면 새 access·refresh 발급 (refresh 회전, 이전 refresh는 블랙리스트) |
+| 로그아웃 | `POST /auth/logout/`에 refresh를 보내 블랙리스트 등록 (access 없이 호출, 헤더의 access는 확인하지 않음) |
+| 비회원 허용 | 표의 인증 칸이 `없음`인 API만 토큰 없이 호출, `선택`은 토큰이 있으면 회원 기준으로 응답 |
+| 비회원 범위 (v2) | `없음`은 회원 API(가입·로그인·중복 확인·시·군·구·토큰)와 `/health/`만, `선택`은 레시피 목록(`GET /recipes/`)·레시피 상세(`GET /recipes/{id}/`)만. 그 외 재고·추천·요리 완료·커뮤니티·점수·뱃지·랭킹은 모두 `필요` |
+| 실패 | 토큰이 없으면 `401 not_authenticated`, 만료·위조면 `401 token_invalid` |
+
+- **프론트 저장 위치**: access는 메모리(Pinia), refresh는 localStorage
+- **프론트 401 처리 규칙** (`api/` 모듈의 Axios 인터셉터 한 곳에서만 처리)
+  1. `invalid_credentials`(로그인 실패): 아무것도 하지 않음, 화면에 메시지만 표시
+  2. 그 외 401: refresh로 **한 번만** 재발급 → 원래 요청을 다시 보냄. 여러 요청이 동시에 실패하면 재발급이 끝날 때까지 기다렸다가 다시 보냄
+  3. 재발급도 실패(`/auth/token/refresh/`가 401): 토큰 삭제 → 로그인 화면으로 이동
+- simplejwt의 기본 에러 응답은 공통 예외 처리기에서 아래 0.2 형식(`token_invalid`)으로 바꿉니다.
+
+### 0.2 에러 응답
+
+모든 에러는 같은 형식으로 응답합니다. (DRF 커스텀 예외 처리기로 통일)
+
+```json
+{
+  "error": {
+    "code": "validation_error",
+    "message": "입력값을 확인해 주세요.",
+    "fields": {
+      "nickname": ["이미 사용 중인 닉네임이에요."]
+    }
+  }
+}
+```
+
+- `fields`는 `validation_error`일 때만 포함하며, 배열 안의 항목은 `items.1.ingredient_id`처럼 위치로 표시합니다.
+- `message`는 화면에 그대로 보여줄 수 있는 문구입니다.
+- 일부 에러는 화면 처리에 필요한 값을 `detail`에 함께 담습니다. (예: `duplicate_capture`의 기존 캡처 ID)
+
+| HTTP | code | 상황 |
+| :---: | --- | --- |
+| 400 | `validation_error` | 입력값 오류 |
+| 400 | `invalid_file` | 파일 형식·용량 위반 |
+| 401 | `not_authenticated` | 토큰이 없음 |
+| 401 | `token_invalid` | 토큰 만료·위조·블랙리스트 (재발급 대상) |
+| 401 | `invalid_credentials` | 로그인 실패 (이메일·비밀번호 구분 없음, 탈퇴 계정 포함) |
+| 403 | `permission_denied` | 작성자가 아님, 비공개 계정의 게시글 등 권한 없음 |
+| 404 | `not_found` | 없는 리소스, 다른 사용자의 재고·캡처·추천 |
+| 409 | `conflict` | 상태가 맞지 않는 요청 (이미 확정된 캡처, 이미 처리된 재고, 완료된 거래 등) |
+| 409 | `duplicate_capture` | 이미 확정한 캡처와 같은 이미지 (계속하려면 `allow_duplicate=true`로 다시 요청) |
+| 409 | `revert_not_allowed` | 취소 불가 (시간 경과, 확정된 주, 이미 취소됨, 이후 다른 처리 있음) |
+| 429 | `too_many_requests` | 호출 횟수 제한 초과 (요청 문장 추천, 비회원 레시피 API 제한 여부는 0.8 참고) |
+| 502 | `external_api_error` | LLM·외부 API 실패로 대체 결과도 없음 |
+
+### 0.3 목록 페이지 나누기
+
+| 방식 | 대상 | 요청 | 응답 |
+| :--- | --- | --- | --- |
+| 커서 (무한 스크롤) | 피드, 나눔 목록, 알림, 점수 내역, 팔로워·팔로잉, 받은 팔로우 요청 | `?cursor={next}` | `{ "results": [...], "next": "cD0yMDI2...", "has_next": true }` |
+| 페이지 번호 | 레시피 검색 (비회원 레시피 결과는 v2 제외) | `?page=1` | `{ "results": [...], "count": 132, "page": 1, "next": 2, "has_next": true }` |
+| 나누지 않음 | 댓글, 시·군·구, 재료 그룹, 냉장고 재고 | — | `{ "results": [...] }` |
+| 추후 결정 | 지역 랭킹 | — | — |
+
+- `next`가 `null`이면 마지막입니다. (커서 방식은 다음 커서 값, 페이지 방식은 다음 페이지 번호)
+- 한 번에 가져오는 개수: 피드·나눔 10개, 알림·점수 내역·팔로워 20개, 레시피 12개
+- DRF 기본 `CursorPagination`, `PageNumberPagination`을 상속해 응답 모양만 맞춥니다.
+
+### 0.4 주소 규칙
+
+- Base URL `/api/v1`, 복수형 명사, 단어는 하이픈, 끝에 `/` (예: `/api/v1/inventory-items/`)
+- 조회 `GET`, 생성 `POST`, 단순 수정 `PATCH`, 삭제 `DELETE`
+- 재고 이벤트·점수·알림이 따라오는 동작은 하위 경로 동사로 `POST` (예: `POST /inventory-items/{id}/use-up/`)
+- 켜고 끄는 관계(좋아요·관심, 팔로우)는 토글 하나가 아니라 `POST`(추가)와 `DELETE`(취소)로 나눕니다. 같은 요청을 여러 번 보내도 결과가 같습니다.
+
+### 0.5 형식
+
+| 항목 | 규칙 |
+| :--- | --- |
+| 필드 이름 | snake_case (데이터 명세서 컬럼명과 맞춤) |
+| 시각 | ISO 8601, 한국 시간 오프셋 포함 (`2026-11-27T11:34:00+09:00`) |
+| 날짜 | `YYYY-MM-DD` |
+| 금액 | v2 제외 (가격·할인·배송비를 받지 않음) |
+| 수량 | v2 제외 (모든 재료 presence, 수량·단위를 받지 않음) |
+| 표시용 값 | 먼저 쓸 재료 여부 등은 서버가 계산해서 함께 응답 (남은 일수·임박 상태·수량 단계·냉장고 칸은 v2 제외) |
+
+- **화면 표시 형식**: 프론트는 시각을 `2026-11-27 11:34`, 날짜를 `2026-11-27`로 표시합니다. (공통 함수 `formatDateTime`, `formatDate`)
+
+### 0.6 이미지 업로드
+
+- 게시글·프로필·레시피 단계 사진은 **먼저 업로드**하고, 작성·수정 API에는 받은 `image_path`만 보냅니다.
+- 캡처는 인식을 바로 해야 하므로 `POST /captures/`에 파일을 직접 보냅니다.
+- 서버는 파일을 `default_storage`로 저장·삭제합니다. 개발·시연은 Django media 폴더이며, 배포(확장) 시 설정만 외부 저장소로 바꿉니다.
+- 캡처 원본은 확정 후 7일이 지나면 삭제되며, 이후 응답의 `image_url`은 `null`입니다.
+- 업로드만 하고 쓰지 않은 이미지는 정리 배치로 삭제합니다. (확장)
+
+### 0.7 공통 객체
+
+**score**: 점수가 바뀔 수 있는 API 응답에 포함 (SCR-01)
+
+```json
+{
+  "score": {
+    "delta": 8,
+    "reason": "먼저 쓸 재료 2개 소진",
+    "current_score": 72,
+    "capped": false
+  }
+}
+```
+
+- 가점 조건을 채우지 못하면 `delta`는 0이고 `reason`에 이유를 담습니다. (예: `"등록 당일 처리는 점수가 없어요"`)
+- 점수 규칙이 적용되지 않는 동작(등록 취소 등)은 `"score": null`
+- `capped`: 하루 가점 상한으로 잘렸으면 `true` (화면에 "오늘 가점 상한 도달" 표시)
+- 여러 규칙이 함께 적용되면 `delta`는 합계, `reason`은 대표 사유 1개
+
+**badges_earned**: 뱃지를 판정하는 API 응답에 포함 (없으면 빈 배열, 뱃지(SCR-03, P1)를 구현하기 전에는 항상 빈 배열)
+
+```json
+{ "badges_earned": [{ "code": "first_capture", "name": "첫 캡처 등록", "icon": "badge_first_capture" }] }
+```
+
+**quantity**: v2 제외 (수량·단위·사용량 입력 제외, 모든 재료 presence)
+
+**expiry**: v2 제외 (소비기한 계산·표시·임박 상태 전부 제외)
+
+**zone**: v2 제외 (냉장고 그림이 없는 분류별 칩 화면, 보관 위치 `storage`는 응답에 남기되 화면에서 안 씀)
+
+**use_first** (v2 신규): 먼저 쓸 재료 여부 (서버 계산)
+
+- 양념(분류 '음료·소스·양념')을 뺀 재료를 그룹 단위로, 그룹마다 가장 오래된 넣은 날짜(`purchase_date`)로 줄 세워 상위 30%(올림, 최소 1개)
+- 경계에 걸친 날짜는 통째로 뺌 → 모두 같은 날이면 먼저 쓸 재료 없음
+- 비율은 점수 규칙 params로 Admin에서 조정 (params 키 이름 추후 결정)
+
+**follow_status**: 사용자와의 팔로우 관계
+
+- `none`(관계 없음) / `requested`(요청됨, 승인 대기) / `accepted`(팔로잉)
+
+### 0.8 호출 횟수 제한
+
+DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니다.
+
+| 대상 | 기준 | 제한 | 클래스 |
+| :--- | --- | --- | --- |
+| ~~비회원 API (`/guest/recipes/`, `/ingredient-groups/`)~~ | — | v2 제외 (두 API 모두 비회원 호출 대상 아님) | — |
+| 비회원 레시피 목록·상세 | IP | 추후 결정 | 추후 결정 |
+| 요청 문장 추천 (`POST /recommendations/`, trigger=`query`) | 사용자 | 하루 30회 | `ScopedRateThrottle` (scope `recommend_query`) |
+
+### 0.9 필터
+
+- 목록 API의 Query 필터(`trade_status`, `share_type`, `region_code`, `dish_type`, `source` 등)는 `django-filter`의 FilterSet으로 정의합니다.
+
+---
+
+## 1. 엔드포인트 목록
+
+| 기능 ID | 메서드 | 경로 | 설명 | 인증 | 우선 |
+| :--- | :---: | --- | --- | :---: | :---: |
+| AUTH-01 | POST | `/auth/signup/` | 회원가입 | 없음 | P0 |
+| AUTH-01 | GET | `/auth/check-email/` | 이메일 중복 확인 | 없음 | P0 |
+| AUTH-01 | GET | `/auth/check-nickname/` | 닉네임 중복 확인 | 없음 | P0 |
+| AUTH-01 | GET | `/regions/` | 시·군·구 목록 | 없음 | P0 |
+| AUTH-02 | POST | `/auth/login/` | 로그인 | 없음 | P0 |
+| AUTH-02 | POST | `/auth/token/refresh/` | 토큰 재발급 | 없음 (refresh) | P0 |
+| AUTH-02 | POST | `/auth/logout/` | 로그아웃 (refresh 블랙리스트) | 없음 (refresh) | P0 |
+| AUTH-02 | GET | `/users/me/` | 내 정보 | 필요 | P0 |
+| 공통 | GET | `/health/` | 서버 상태 확인 (`{"status": "ok"}`) | 없음 | P0 |
+| ADM-01 | GET | `/ingredient-groups/` | 재료 그룹 목록·검색 (칩 추가 검색) | 필요 | P0 |
+| ADM-01 | GET | `/ingredients/` | 표준 재료 자동완성 (칩 화면에서 안 씀) | 필요 | P0 |
+| INV-01 | POST | `/captures/` | 캡처 업로드·인식 (품목·구매일만) | 필요 | P0 |
+| INV-01 | GET | `/captures/{capture_id}/` | 캡처·인식 결과 조회 | 필요 | P0 |
+| INV-01 | POST | `/captures/{capture_id}/retry/` | 인식 재시도 | 필요 | P0 |
+| INV-02 | POST | `/captures/{capture_id}/confirm/` | 인식 결과 확정·재고 저장 | 필요 | P0 |
+| INV-03 | POST | `/inventory-items/` | 재료 직접 추가 (1~20건, 넣은 날짜만) | 필요 | P0 |
+| INV-04 | GET | `/inventory-items/` | 내 재료 (재고 목록) | 필요 | P0 |
+| INV-05 | GET | `/inventory-items/{item_id}/` | 재고 상세·이력 | 필요 | P0 |
+| INV-05 | PATCH | `/inventory-items/{item_id}/` | 개봉·남은 양·소비기한 수정 | 필요 | 제외 (v2) |
+| INV-05·09 | POST | `/inventory-items/{item_id}/move/` | 보관 위치 변경 (P0: 통째로, P1: 일부 소분) | 필요 | 제외 (v2) |
+| INV-06 | POST | `/inventory-items/{item_id}/use-up/` | 다 씀 (구매 건 하나) | 필요 | P0 |
+| INV-06 | POST | `/inventory-items/turn-off/` | 칩 끄기 (그 그룹 모든 건 없음, 신규) | 필요 | P0 |
+| INV-06 | POST | `/inventory-items/{item_id}/discard/` | 버림 | 필요 | 제외 (v2) |
+| REC-01 | POST | `/recommendations/` | RAG 추천 요청 (자동·한 문장 요청, REC-02·06 공용) | 필요 | P0 |
+| REC-01 | POST | `/recommendations/impressions/{impression_id}/click/` | 추천 클릭 기록 | 필요 | P0 |
+| REC-03 | GET | `/recipes/{recipe_id}/` | 레시피 상세 | 선택 | P0 |
+| REC-05 | GET | `/recipes/{recipe_id}/completion-preview/` | 완료 확인 화면 데이터 | 필요 | P0 |
+| REC-05 | POST | `/recipe-completions/` | 요리 완료·다 쓴 재료 없음 처리 | 필요 | P0 |
+| REC-07 | GET | `/guest/recipes/` | 비회원 재료로 레시피 보기 | 없음 | 제외 (v2) |
+| AUTH-03 | PATCH | `/users/me/` | 프로필 수정 (공개 여부 포함) | 필요 | P1 |
+| AUTH-03 | POST | `/users/me/password/` | 비밀번호 변경 | 필요 | P1 |
+| AUTH-04 | POST | `/users/me/withdraw/` | 회원 탈퇴 | 필요 | P1 |
+| AUTH-05 | GET | `/users/{user_id}/` | 사용자 프로필 | 필요 | P1 |
+| AUTH-05 | GET | `/users/{user_id}/posts/` | 사용자 게시글 (피드 / 나눔) | 필요 | P1 |
+| 공통 | POST | `/uploads/images/` | 이미지 업로드 | 필요 | P1 |
+| INV-07 | POST | `/inventory-events/{event_id}/revert/` | 재고 처리 취소 | 필요 | P1 |
+| INV-07 | POST | `/recipe-completions/{completion_id}/revert/` | 요리 완료 취소 | 필요 | P1 |
+| INV-07 | POST | `/inventory-items/{item_id}/cancel/` | 등록 취소 | 필요 | P1 |
+| INV-08 | POST | `/inventory-items/{item_id}/check/` | "아직 있나요?" 응답 | 필요 | 제외 (v2) |
+| REC-02 | GET | `/welcome-card/` | 오늘의 냉장고 카드 표시 여부·재고 상태 | 필요 | P1 |
+| REC-02 | POST | `/recommendations/{request_id}/next/` | 다음 순위 추천 보기 | 필요 | P1 |
+| REC-02 | POST | `/recommendations/{request_id}/dismiss/` | 오늘은 그만 보기 | 필요 | P1 |
+| REC-04 | GET | `/recipes/` | 레시피 목록·검색 (비회원 기본 화면) | 선택 | P1 |
+| RPT-01 | GET | `/reports/daily/` | 오늘의 변화 | 필요 | 제외 (v2) |
+| RPT-02 | GET | `/reports/weekly/` | 주간 리포트 | 필요 | 제외 (v2) |
+| RPT-03 | GET | `/reports/monthly/` | 월간 가계부 | 필요 | 제외 (v2) |
+| SCR-02 | GET | `/scores/weekly/` | 점수 게이지·요일별 추이 | 필요 | P1 |
+| SCR-02 | GET | `/users/me/score-events/` | 점수 내역 | 필요 | P1 |
+| SCR-03 | GET | `/badges/` | 뱃지 목록 (획득 여부 포함) | 필요 | P1 |
+| SCR-04 | GET | `/rankings/region/` | 지역 랭킹 (신규) | 필요 | P1 |
+| REC-08 | — | 추후 결정 | 장보기 메모 (신규, 3.8 후보) | 필요 | P1 |
+| COM-01 | GET | `/posts/feed/` | 피드 목록 | 필요 | P1 |
+| COM-02 | POST | `/posts/feed/brag/` | 자랑 글 작성 | 필요 | P1 |
+| COM-03 | POST | `/posts/feed/recipe/` | 레시피 공유 글 작성 | 필요 | P1 |
+| COM-04 | GET | `/posts/{post_id}/` | 게시글 상세 | 필요 | P1 |
+| COM-02·03·06 | PATCH | `/posts/{post_id}/` | 게시글 수정 | 필요 | P1 |
+| COM-02·03·06 | DELETE | `/posts/{post_id}/` | 게시글 삭제 | 필요 | P1 |
+| COM-05 | GET | `/posts/share/` | 나눔 게시판 목록 | 필요 | P1 |
+| COM-06 | POST | `/posts/share/` | 나눔 글 작성 | 필요 | P1 |
+| COM-06 | POST | `/posts/{post_id}/trade-status/` | 거래 상태 변경 | 필요 | P1 |
+| COM-07 | GET | `/posts/{post_id}/comments/` | 댓글 목록 | 필요 | P1 |
+| COM-07 | POST | `/posts/{post_id}/comments/` | 댓글·답글 작성 | 필요 | P1 |
+| COM-07 | PATCH | `/comments/{comment_id}/` | 댓글 수정 | 필요 | P1 |
+| COM-07 | DELETE | `/comments/{comment_id}/` | 댓글 삭제 | 필요 | P1 |
+| COM-08 | POST | `/posts/{post_id}/reaction/` | 좋아요·관심 추가 | 필요 | P1 |
+| COM-08 | DELETE | `/posts/{post_id}/reaction/` | 좋아요·관심 취소 | 필요 | P1 |
+| COM-09 | POST | `/users/{user_id}/follow/` | 팔로우·팔로우 요청 | 필요 | P1 |
+| COM-09 | DELETE | `/users/{user_id}/follow/` | 언팔로우·요청 취소 | 필요 | P1 |
+| COM-09 | GET | `/users/{user_id}/followers/` | 팔로워 목록 | 필요 | P1 |
+| COM-09 | GET | `/users/{user_id}/followings/` | 팔로잉 목록 | 필요 | P1 |
+| COM-09 | DELETE | `/users/me/followers/{user_id}/` | 팔로워 삭제 | 필요 | P1 |
+| COM-09 | GET | `/users/me/follow-requests/` | 받은 팔로우 요청 목록 | 필요 | P1 |
+| COM-09 | POST | `/users/me/follow-requests/{user_id}/accept/` | 팔로우 요청 승인 | 필요 | P1 |
+| COM-09 | POST | `/users/me/follow-requests/{user_id}/reject/` | 팔로우 요청 거절 | 필요 | P1 |
+| NOTI-02 | GET | `/notifications/unread-count/` | 안 읽은 알림 수 (폴링) | 필요 | P1 |
+| NOTI-02 | GET | `/notifications/` | 알림 목록 | 필요 | P1 |
+| NOTI-02 | POST | `/notifications/{notification_id}/read/` | 알림 읽음 | 필요 | P1 |
+| NOTI-02 | POST | `/notifications/read-all/` | 모두 읽음 | 필요 | P1 |
+
+> 인증 칸 `필요` = 비로그인 호출 불가 (v2: 비로그인은 회원 API·`/health/`·레시피 목록·상세만)
+> NOTI-01, BAT-01~04, ADM-02~04는 API 없이 서버 내부 처리·관리 명령·Django Admin으로 동작합니다. ([4장](#4-관리-명령배치) 참고)
+> 자동 생성 API 문서: `/api/schema/swagger-ui/` (drf-spectacular, 개발 환경)
+
+---
+
+## 2. P0 상세
+
+### 2.1 회원 (AUTH)
+
+#### `POST /auth/signup/`: 회원가입 (AUTH-01)
+
+**Request**
+
+```json
+{
+  "email": "jongyun@example.com",
+  "password": "fridge1234!",
+  "password_confirm": "fridge1234!",
+  "nickname": "냉장고지킴이",
+  "region_code": "30200",
+  "household_size": 1,
+  "preferred_cuisines": ["국&찌개", "반찬"]
+}
+```
+
+| 필드 | 필수 | 규칙 |
+| :--- | :---: | --- |
+| email | O | 이메일 형식, 중복 불가 |
+| password, password_confirm | O | Django 비밀번호 검증, 두 값 일치 |
+| nickname | O | 2~20자, 중복 불가 |
+| region_code | | `/regions/`의 코드 |
+| household_size | | 1~10 |
+| preferred_cuisines | | `밥` / `국&찌개` / `반찬` / `일품` / `후식` 중 다중 (공공 레시피 요리 종류와 같은 값) |
+
+**Response `201`**
+
+```json
+{
+  "user": {
+    "id": 12,
+    "email": "jongyun@example.com",
+    "nickname": "냉장고지킴이",
+    "profile_image_url": null,
+    "region": { "region_code": "30200", "sido_name": "대전광역시", "sigungu_name": "유성구" }
+  },
+  "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+}
+```
+
+- 가입 즉시 로그인 상태가 됩니다.
+- 비회원 선택 재료 옮기기: v2에서 제외 ("가입 없이 써 보기" 시작 화면 제외)
+- **Errors**: `400 validation_error` (이메일·닉네임 중복, 비밀번호 규칙·불일치)
+
+#### `GET /auth/check-email/?email=` · `GET /auth/check-nickname/?nickname=`: 중복 확인 (AUTH-01)
+
+- 입력칸에서 포커스가 빠질 때 호출합니다.
+
+**Response `200`**
+
+```json
+{ "available": false, "message": "이미 사용 중인 닉네임이에요." }
+```
+
+#### `GET /regions/`: 시·군·구 목록 (AUTH-01)
+
+- 전체(약 250개)를 시·도별로 묶어서 한 번에 응답합니다.
+
+**Response `200`**
+
+```json
+{
+  "results": [
+    {
+      "sido_name": "대전광역시",
+      "sigungu": [
+        { "region_code": "30200", "sigungu_name": "유성구" },
+        { "region_code": "30170", "sigungu_name": "서구" }
+      ]
+    }
+  ]
+}
+```
+
+#### `POST /auth/login/`: 로그인 (AUTH-02)
+
+**Request**
+
+```json
+{ "email": "jongyun@example.com", "password": "fridge1234!" }
+```
+
+**Response `200`**: 회원가입 응답과 같은 형식 (`user`, `access`, `refresh`)
+
+- **Errors**: `401 invalid_credentials` ("이메일 또는 비밀번호를 확인해 주세요") → 프론트 인터셉터는 재발급·이동 없이 메시지만 표시
+
+#### `POST /auth/token/refresh/`: 토큰 재발급 (AUTH-02)
+
+- **인증**: 없음 (본문의 refresh로 확인)
+
+**Request**
+
+```json
+{ "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." }
+```
+
+**Response `200`**
+
+```json
+{ "access": "eyJ...새 access", "refresh": "eyJ...새 refresh" }
+```
+
+- 이전 refresh는 블랙리스트에 등록됩니다. 프론트는 새 refresh로 localStorage를 바꿉니다.
+- **Errors**: `401 token_invalid` (만료·블랙리스트·위조) → 프론트는 토큰 삭제 후 로그인 화면으로 이동
+
+#### `POST /auth/logout/`: 로그아웃 (AUTH-02)
+
+- **인증**: 없음 (본문의 refresh로 확인, access가 만료돼도 로그아웃되도록 헤더를 보지 않음)
+
+**Request**
+
+```json
+{ "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." }
+```
+
+- refresh를 블랙리스트에 등록합니다. → **Response `204`**
+- 프론트는 응답과 관계없이 메모리의 access와 localStorage의 refresh를 지웁니다.
+
+#### `GET /users/me/`: 내 정보 (AUTH-02)
+
+**Response `200`**
+
+```json
+{
+  "id": 12,
+  "email": "jongyun@example.com",
+  "nickname": "냉장고지킴이",
+  "profile_image_url": null,
+  "bio": null,
+  "household_size": 1,
+  "preferred_cuisines": ["국&찌개", "반찬"],
+  "region": { "region_code": "30200", "sido_name": "대전광역시", "sigungu_name": "유성구" },
+  "is_public": true,
+  "pending_follow_request_cnt": 0,
+  "date_joined": "2026-11-27T10:12:00+09:00"
+}
+```
+
+- `pending_follow_request_cnt`: 받은 팔로우 요청 수 (비공개 계정, P1)
+
+---
+
+### 2.2 기준 데이터
+
+#### `GET /ingredient-groups/`: 재료 그룹 목록·검색 (INV-03 칩 추가 검색, COM-03)
+
+- **인증**: 필요 (v2, 비회원 시작 화면 제외)
+- **Query**: `q` (그룹명 검색 = 내 재료 화면의 재료 추가 검색, pg_trgm 유사도 순), 없으면 전체 그룹 (분류·그룹명 가나다순)
+  - `featured`: v2 제외 (비회원 시작 화면 기본 칩 제외)
+- 칩 하나 = 재료 그룹 하나, 칩 묶음 제목은 `category` (채소·과일 / 육류 / 수산물 / 유제품·계란 / 가공식품 / 곡류·가루 / 음료·소스·양념)
+
+**Response `200`**
+
+```json
+{
+  "results": [
+    { "group_id": 3, "group_name": "계란", "category": "유제품·계란", "icon": "egg" },
+    { "group_id": 7, "group_name": "대파", "category": "채소·과일", "icon": "green_onion" }
+  ]
+}
+```
+
+- `icon`: 재료 그림 키 (`ingredient_group.icon`), 없으면 `null` → 프론트는 분류 기본 그림 사용
+
+- 검색 규칙: 이름에 검색어가 들어 있거나 유사도 0.3 이상이면 결과에 포함, 유사도 높은 순 → 같으면 가나다순 (`/ingredients/`도 같음)
+- **Errors**: `400 validation_error` (빈 검색어), `401` (로그인 필요)
+
+#### `GET /ingredients/`: 표준 재료 자동완성 (INV-02, INV-03)
+
+- v2: 칩 화면의 재료 추가 검색에서는 쓰지 않습니다. (그룹 검색 `GET /ingredient-groups/?q=` 사용) 캡처 확인 화면 재료 선택 등 다른 화면 사용 여부는 추후 결정
+- **Query**: `q` (재료명 검색, pg_trgm 유사도 순) 또는 `group_id` (그룹의 표준 재료 전체, 가입 직후 재료 넣기에서 사용), 둘 중 하나 필수
+
+**Response `200`**
+
+```json
+{
+  "results": [
+    {
+      "ingredient_id": 21,
+      "ingredient_name": "저지방우유",
+      "group": { "group_id": 5, "group_name": "우유", "icon": "milk" },
+      "default_storage": "fridge",
+      "available_storages": ["fridge"],
+      "quantity_mode": "presence",
+      "default_unit": null
+    }
+  ]
+}
+```
+
+- `available_storages`: 일수가 NULL이 아닌 보관 위치만 (예: 계란은 냉동 제외), v2에서는 보관 위치 선택칸·드래그를 쓰지 않음
+- `quantity_mode`: v2는 모든 재료 `presence`, `default_unit`은 v2 미사용
+
+- `group_id`만 보내면 그룹의 표준 재료를 가나다순으로, `q`와 함께 보내면 두 조건을 모두 적용
+- **Errors**: `400 validation_error` (`q`·`group_id` 둘 다 없음, 빈 검색어), `401` (로그인 필요)
+
+---
+
+### 2.3 재고 (INV)
+
+#### `POST /captures/`: 캡처 업로드·인식 (INV-01)
+
+- **Content-Type**: `multipart/form-data`
+  - `image` (jpg·png·webp, 10MB 이하)
+  - `allow_duplicate` (선택, `true`면 같은 이미지 경고를 넘기고 진행)
+- **처리**
+  1. 이미지 SHA-256 계산 → 같은 사용자의 확정된 캡처와 같고 `allow_duplicate`가 아니면 LLM 호출 없이 `409 duplicate_capture`
+  2. 업로드부터 비전 LLM 결과까지 한 요청에서 처리 (동기, 서버 시간 제한 20초), 화면은 응답이 올 때까지 "인식 중" 표시
+  3. LLM 응답은 Pydantic 스키마로 검증 (이름·주소·연락처 필드 없음)
+  4. v2: 품목(재료)과 구매일만 인식합니다. 수량·가격·할인·배송비·금액 합계 인식과 검증은 제외
+- 업로드 화면에는 "캡처는 인식을 위해 외부 AI로 전송되며, 확정 후 7일 뒤 삭제돼요"를 표시합니다.
+
+**Response `201`** (인식 성공)
+
+```json
+{
+  "capture_id": 88,
+  "status": "recognized",
+  "image_url": "/media/captures/88.jpg",
+  "platform": "coupang",
+  "purchase_date": "2026-11-26",
+  "items": [
+    {
+      "capture_item_id": 501,
+      "raw_product_name": "곰곰 무항생제 대란 30구",
+      "is_food": true,
+      "predicted_ingredient": { "ingredient_id": 3, "ingredient_name": "계란", "default_storage": "fridge", "available_storages": ["fridge", "room"] }
+    },
+    {
+      "capture_item_id": 502,
+      "raw_product_name": "탐사 키친타월 6롤",
+      "is_food": false,
+      "predicted_ingredient": null
+    }
+  ],
+  "warnings": []
+}
+```
+
+- v2 제외 필드: `order_total_amount`, `order_discount_amount`, `delivery_fee`, `items[].raw_quantity_text`, `predicted_price`, `predicted_quantity`, `predicted_unit`
+- `predicted_ingredient`가 `null`이고 `is_food = true`면 확인 화면에서 "재료를 선택해 주세요"
+- `is_food = false`는 확인 화면에서 기본 제외 상태
+- `warnings`
+  - `no_items_found`: 품목을 하나도 찾지 못함 (`items = []`) → 화면에서 직접 추가 버튼
+  - `possible_duplicate_order`: v1은 구매처·구매일·총 결제 금액 기준, v2는 금액을 인식하지 않으므로 판정 기준 추후 결정
+
+**Response `201`** (인식 실패, 이미지는 저장됨)
+
+```json
+{ "capture_id": 89, "status": "failed", "error_message": "인식 시간이 초과됐어요.", "items": [] }
+```
+
+**Response `409`** (같은 이미지)
+
+```json
+{
+  "error": {
+    "code": "duplicate_capture",
+    "message": "이미 등록한 캡처 같아요. 그래도 진행할까요?",
+    "detail": { "capture_id": 71, "confirmed_at": "2026-11-20T19:03:00+09:00" }
+  }
+}
+```
+
+- 사용자가 계속을 고르면 같은 파일과 `allow_duplicate=true`로 다시 요청합니다.
+- **Errors**: `400 invalid_file`, `409 duplicate_capture`
+
+#### `GET /captures/{capture_id}/`: 캡처 조회 (INV-01, INV-02)
+
+- 새로고침해도 확인 화면을 다시 그릴 수 있도록 `POST /captures/`와 같은 형식으로 응답합니다.
+- 확정된 캡처는 `status = "confirmed"`, 품목에 `confirmed_*` 값을 포함합니다.
+- 원본이 삭제된 캡처는 `image_url = null`입니다.
+
+#### `POST /captures/{capture_id}/retry/`: 인식 재시도 (INV-01)
+
+- `status = "failed"`인 캡처만 가능하며, 응답은 `POST /captures/`와 같습니다.
+- **Errors**: `409 conflict` (실패 상태가 아님)
+
+#### `POST /captures/{capture_id}/confirm/`: 인식 결과 확정·재고 저장 (INV-02)
+
+- 확인 화면에서 고친 내용은 프론트가 들고 있다가 "저장"할 때 한 번에 보냅니다. 서버는 한 트랜잭션으로 처리합니다.
+
+**Request**
+
+```json
+{
+  "platform": "coupang",
+  "purchase_date": "2026-11-26",
+  "items": [
+    { "capture_item_id": 501, "is_excluded": false, "ingredient_id": 3 },
+    { "capture_item_id": 502, "is_excluded": true }
+  ]
+}
+```
+
+| 필드 | 필수 | 규칙 |
+| :--- | :---: | --- |
+| purchase_date | O | 오늘 또는 그 이전 날짜 (미래 날짜 불가) |
+| items[] | O | 캡처의 모든 capture_item을 빠짐없이 포함 |
+| items[].is_excluded | O | `true`면 나머지 필드 생략 가능 |
+| items[].ingredient_id | 제외 안 함이면 O | 표준 재료 |
+| items[].storage | | 생략 시 재료의 default_storage (화면에서 안 씀) |
+
+- v2 제외 필드: `order_discount_amount`, `delivery_fee`, `items[].quantity`, `unit`, `price` (와도 무시할지 `400`일지 추후 결정)
+- 할인·배송비의 식재료 몫 계산은 v2 제외
+
+**Response `201`**
+
+```json
+{
+  "capture_id": 88,
+  "status": "confirmed",
+  "created_items": [
+    { "item_id": 1201, "ingredient_name": "계란", "storage": "fridge", "purchase_date": "2026-11-26" }
+  ],
+  "warnings": [],
+  "badges_earned": [{ "code": "first_capture", "name": "첫 캡처 등록", "icon": "badge_first_capture" }]
+}
+```
+
+- v2 제외 필드: `food_discount_amount`, `food_delivery_fee`, `created_items[].expiry`, `most_urgent`
+- `warnings`
+  - `amount_mismatch`: v2 제외 (금액 검증 없음)
+  - `possible_duplicate_order`: 같은 주문으로 보이는 확정 캡처가 있음 (저장은 됨, 판정 기준 추후 결정)
+- **Errors**: `400 validation_error` (재료 미선택 품목, 미래 구매일), `409 conflict` (이미 확정·실패 상태)
+
+#### `POST /inventory-items/`: 재료 직접 추가 (INV-03)
+
+- 내 재료 화면의 "재료 추가"(그룹 검색 → 칩 선택)에서 사용합니다. (가입 직후 고른 재료 넣기는 v2 제외)
+- v2: 재료는 있음/없음과 넣은 날짜(`purchase_date`)만 저장합니다. (모든 재료 presence)
+
+**Request** (1~20건)
+
+```json
+{
+  "items": [
+    { "group_id": 7, "purchase_date": "2026-11-27" },
+    { "ingredient_id": 40 }
+  ]
+}
+```
+
+| 필드 | 필수 | 규칙 |
+| :--- | :---: | --- |
+| group_id (v2 신규) | `ingredient_id`와 둘 중 하나 | 재료 그룹, 서버가 그룹의 대표 표준 재료(그룹과 같은 이름, presence)로 저장 |
+| ingredient_id | `group_id`와 둘 중 하나 | 표준 재료 |
+| purchase_date | | 생략 시 오늘, 미래 날짜 불가 |
+| storage | | 생략 시 기본 보관 위치 (화면에서 안 씀) |
+
+- v2 제외 필드: `quantity`, `unit`, `price` (와도 무시할지 `400`일지 추후 결정)
+- 양념(분류 '음료·소스·양념')은 날짜 없이 "계속 있음"으로 표시합니다. (`purchase_date` 저장 방식은 데이터 명세 v2를 따름)
+- 같은 재료를 다시 사면 구매 건을 따로 기록합니다. (기존 건과 합치지 않음)
+- 한 건이라도 오류면 전체를 저장하지 않습니다. (`fields`에 `items.1.purchase_date` 형식으로 위치 표시)
+
+**Response `201`**: `{ "created_items": [ ...내 재료 목록의 재고 형식... ] }`
+
+#### `GET /inventory-items/`: 내 재료 (INV-04)
+
+- active 재고를 **구매 건(lot) 단위로 평평하게** 응답합니다. 칩(그룹) 단위 묶기·분류별 묶기는 프론트가 합니다.
+- 요약 숫자는 화면마다 같아야 하므로 서버가 `summary`로 함께 줍니다.
+- **Query**: `storage` (`fridge` / `freezer` / `room`, 생략 시 전체, v2 화면에서는 안 씀)
+- 정렬: 넣은 날짜(`purchase_date`) 오래된 순 → `item_id` 순 (프론트의 칩 날짜·×N이 이 순서를 사용)
+
+**Response `200`**
+
+```json
+{
+  "summary": { "total_count": 14 },
+  "results": [
+    {
+      "item_id": 1203,
+      "ingredient": { "ingredient_id": 25, "ingredient_name": "두부", "group_id": 25, "group_name": "두부", "category": "가공식품", "icon": "tofu" },
+      "storage": "fridge",
+      "purchase_date": "2026-11-24",
+      "is_use_first": true,
+      "is_sharing": false,
+      "created_at": "2026-11-24T19:02:00+09:00"
+    }
+  ]
+}
+```
+
+- v2 제외 필드: `summary.expiring_count`, `summary.check_needed_count`, `zone`, `purchase_price`, `is_opened`, `quantity`, `expiry`, `ingredient.quantity_mode`
+- `ingredient.category` (v2 추가): 칩 묶음 제목 (분류 7개)
+- `is_use_first` (v2 신규): 이 건의 그룹이 먼저 쓸 재료인지 ([use_first](#07-공통-객체) 규칙), 양념은 항상 `false`
+- `is_sharing`: 진행 중인 나눔 글에 연결된 재고 (P1)
+- 프론트 묶기 규칙: 같은 `group_id`면 칩 하나로 묶고, 칩에는 남은 건 중 가장 오래된 `purchase_date`와 건수(×N)를 표시 (색 표시 없이 넣은 순서 정렬만)
+
+#### `GET /inventory-items/{item_id}/`: 재고 상세 (INV-05)
+
+- active가 아닌 내 재고(다 씀·나눔·등록 취소)도 조회할 수 있습니다. (이력 확인용, `status`로 구분)
+
+**Response `200`**: 내 재료 목록의 재고 형식에 아래 필드를 더해 응답
+
+```json
+{
+  "status": "active",
+  "share_post_id": null,
+  "cancelable": false,
+  "events": [
+    { "event_id": 9001, "event_type": "created", "effective_date": "2026-11-24", "created_at": "2026-11-24T19:02:00+09:00", "revertible": false }
+  ]
+}
+```
+
+- v2 제외 필드: `remaining_value`, `opened_at`, `available_storages`, `has_opened_days`, `parent_item_id`, `events[].quantity_delta`, `events[].value_delta`
+- `status`: `active` / `used_up` / `shared` / `cancelled` (`discarded`는 v2에서 새로 생기지 않음, active가 아니면 다 씀 버튼을 숨김)
+- `events`: 최신순 전체
+- `share_post_id`: 연결된 진행 중 나눔 글이 있으면 ID ("나눔하기" 대신 "나눔 글 보기", "나눔 중인 재료예요" 표시)
+- `cancelable`: 등록 취소가 가능한지 (created 이후 다른 이벤트가 없을 때, INV-07)
+- `revertible`: 취소 가능한 이벤트인지 (24시간 이내 + 원래 주 확정 전, INV-07)
+
+#### `PATCH /inventory-items/{item_id}/`: 개봉·남은 양·소비기한 수정 (INV-05)
+
+- v2에서 제외: 소비기한·수량 관리를 하지 않으므로 개봉·남은 양·소비기한 수정이 없습니다. (코드는 남김)
+
+#### `POST /inventory-items/{item_id}/move/`: 보관 위치 변경·소분 (INV-05, INV-09)
+
+- v2에서 제외: 냉장고 그림·드래그 이동 등 보관 위치 중심 기능을 쓰지 않습니다. (보관 위치 컬럼과 코드는 남김)
+
+#### `POST /inventory-items/{item_id}/use-up/`: 다 씀 (INV-06)
+
+- 본문 없음, 구매 건 하나를 없음 처리합니다.
+- 재고 행을 잠근 뒤 상태를 확인하므로, 같은 요청을 두 번 보내면 두 번째는 `409`입니다.
+- **처리** (한 트랜잭션, 잠금 순서: 재고 행 → 이번 주 점수 행)
+  - `status`를 `used_up`으로 바꿈
+  - 이벤트(`used_up`) 기록 (`quantity_delta`·`value_delta`는 v2 미사용)
+  - 점수 판정·기록 (2.5 참고), 점수 기록이 실패하면 재고 변경과 이벤트도 함께 취소
+
+**Response `200`**
+
+```json
+{
+  "item_id": 1203,
+  "status": "used_up",
+  "event_id": 9050,
+  "message": "두부 다 씀",
+  "score": { "delta": 2, "reason": "두부 다 씀", "current_score": 62, "capped": false },
+  "revertible_until": "2026-11-28T10:30:00+09:00"
+}
+```
+
+- v2 제외 필드: `value_delta`, `message`의 금액 문구 (`"1,800원어치 다 씀"`)
+- 다 씀은 등록 당일이면 `score.delta = 0`, `reason = "등록 당일 처리는 점수가 없어요"` (점수 이벤트 없음)
+- `revertible_until` = MIN(처리 + 24시간, 처리한 주의 다음 월요일 00:30)
+- 토스트의 취소 버튼은 `revertible_until`까지 `POST /inventory-events/{event_id}/revert/` (P1)를 호출합니다.
+- **Errors**: `404 not_found` (다른 사용자의 재고), `409 conflict` (이미 처리된 재고, "이미 처리된 재료예요.")
+
+#### `POST /inventory-items/turn-off/`: 칩 끄기 (INV-06, v2 신규)
+
+- 내 재료 화면에서 칩을 끄면 그 재료 그룹의 **active 구매 건 전부**를 없음 처리합니다. 버림도 별도 처리 없이 이 API로 처리합니다. ("전부 다 씀" 선택지는 따로 없음)
+
+**Request**
+
+```json
+{ "group_id": 25 }
+```
+
+- **처리** (한 트랜잭션): 그 그룹의 내 active 재고를 `item_id` 순으로 잠근 뒤, 건마다 `use-up`과 같은 상태·이벤트로 처리
+- 점수 적용 여부(다 씀 가점·먼저 쓸 재료 가점을 줄지)는 추후 결정
+
+**Response `200`**
+
+```json
+{
+  "group_id": 25,
+  "turned_off": [{ "item_id": 1203, "event_id": 9051 }],
+  "score": null
+}
+```
+
+- **Errors**: `400 validation_error` (`group_id` 없음), `409 conflict` (그 그룹의 active 재고 없음)
+
+---
+
+### 2.4 레시피·추천 (REC)
+
+#### `POST /recommendations/`: RAG 추천 요청 (REC-01, REC-02, REC-06)
+
+- 요청·후보·LLM 응답·노출을 기록하는 동작이라 `POST`를 씁니다.
+
+**Request**
+
+```json
+{ "trigger": "query", "query": "매콤한 국물 요리" }
+```
+
+| trigger | 용도 | 비고 |
+| :--- | --- | --- |
+| `home` | 레시피 화면·홈 자동 추천 | 같은 날 같은 재고 조합·같은 시간대면 캐시 사용 |
+| `refresh` | 새로 추천 받기 | 캐시 사용 안 함, 이전 노출 레시피 후순위 |
+| `query` | 한 문장 요청 추천 | `query` 필수 (1~100자), 캐시 사용 안 함, 사용자당 하루 30회 |
+| `welcome` | 오늘의 냉장고 카드 (P1) | 1개만 노출, 다음 순위는 `/next/` |
+| `ingredient` | 특정 재료로 추천 (P1) | `item_id` 필수 |
+
+- `meal_slot`은 서버가 요청 시각으로 계산합니다. (`breakfast` 05~10시 / `lunch` 10~14시 / `snack` 14~17시 / `dinner` 17~22시 / `late_night` 22~05시)
+- **검색**
+  - `home`·`refresh`·`welcome`·`ingredient`: 보유(칩)·먼저 쓸 재료 그룹과 레시피 재료 그룹의 겹침 점수
+  - `query`: 재료 겹침 상위 후보 + 요청 문장 임베딩 유사도 상위 후보를 합쳐 가중합 점수
+- **생성**: `query`는 요청 조건을 먼저 따르고, 같은 조건이면 먼저 쓸 재료를 쓰는 레시피를 위로 올립니다. 요청 문장은 프롬프트에서 데이터로만 다룹니다.
+- **나누기 (v2)**: 결과를 세 묶음으로 나눠 응답합니다. 한 레시피는 한 묶음에만 들어가며, 묶음별 개수는 추후 결정
+  - `use_first`: 먼저 쓸 재료를 쓰는 레시피 (맨 위)
+  - `ready_now`: 지금 바로 만들 수 있어요 (양념 제외 재료를 모두 보유)
+  - `one_more`: 하나만 더 있으면 (양념 제외 부족 재료 1개, 장보기 메모에 추가 버튼)
+- **처리 시간**: 동기 처리, 캐시 적중 1초 이내·미적중 수 초 (LLM 시간 제한 15초, 넘으면 검색 상위 결과로 대체), 화면은 카드 자리만 먼저 표시
+
+**Response `200`**
+
+```json
+{
+  "request_id": "6f1c2a4e-9b1d-4c1e-8f0a-2d3b4c5d6e7f",
+  "status": "success",
+  "cache_hit": false,
+  "meal_slot": "dinner",
+  "basis": "query",
+  "query": "매콤한 국물 요리",
+  "use_first_groups": [{ "group_id": 25, "group_name": "두부", "purchase_date": "2026-11-20" }],
+  "recipes": [
+    {
+      "impression_id": 7001,
+      "rank": 1,
+      "section": "use_first",
+      "recipe": {
+        "recipe_id": 345,
+        "recipe_name": "두부 고추장찌개",
+        "image_url": "https://www.foodsafetykorea.go.kr/uploadimg/cook/10_00345_1.png",
+        "dish_type": "국&찌개",
+        "source": "public"
+      },
+      "reason": "매콤한 국물 요리 중 먼저 쓸 두부와 대파를 한 번에 쓸 수 있어요.",
+      "used_groups": [{ "group_id": 25, "group_name": "두부", "is_use_first": true }],
+      "use_first_used_cnt": 2,
+      "owned_cnt": 4,
+      "total_cnt": 5,
+      "missing_groups": [{ "group_id": 31, "group_name": "청양고추" }],
+      "substitutes": [{ "missing": "청양고추", "suggestion": "고춧가루로 대체할 수 있어요." }]
+    }
+  ]
+}
+```
+
+- `section` (v2 신규): `use_first` / `ready_now` / `one_more`, 프론트는 이 값으로 묶어 표시 (`rank`는 묶음 안 순서)
+- `use_first_groups` (v2 신규): 지금 먼저 쓸 재료 그룹 목록 (규칙은 [use_first](#07-공통-객체))
+- `used_groups` (v1 `used_items` 대체): 레시피에 쓰이는 내 재료 그룹, 소비기한 `days_left`는 v2 제외
+- `use_first_used_cnt` (v1 `expiring_used_cnt` 대체): 쓰이는 먼저 쓸 재료 수
+- `missing_groups` (v2 신규): 양념 제외 부족 재료 (`one_more`는 1개, "장보기 메모에 추가" 버튼에서 사용)
+
+- `status`
+  - `success`
+  - `fallback`: LLM 실패·검증 실패 → 검색 상위 결과, `reason`은 기본 문구
+  - `off_topic`: 요리와 관계없는 요청이거나 관련 후보가 없음 → `recipes = []`, 화면에 "요리 요청을 입력해 주세요"
+- `basis`: `use_first` (먼저 쓸 재료 기준, v1 `expiring` 대체) / `owned` (먼저 쓸 재료 없음) / `empty` (재고 없음 → 시간대 공공 레시피, 화면에 등록 안내) / `query` (요청 문장 기준)
+- `owned_cnt`, `total_cnt`: 양념 제외 재료 기준 ("재료 5개 중 4개 보유")
+- **Errors**: `502 external_api_error` (검색까지 실패 → "추천을 불러오지 못했어요" + 검색 버튼), `400 validation_error` (`query`인데 요청 문장 없음·100자 초과, `ingredient`인데 `item_id` 없음), `429 too_many_requests` (요청 문장 추천 하루 횟수 초과)
+
+#### `POST /recommendations/impressions/{impression_id}/click/`: 추천 클릭 기록 (REC-03)
+
+- 추천 카드에서 상세로 이동할 때 프론트가 따로 호출합니다. (`is_clicked = TRUE`, 상세 조회는 데이터를 바꾸지 않음)
+- **Response `204`**
+
+#### `GET /recipes/{recipe_id}/`: 레시피 상세 (REC-03)
+
+- **인증**: 선택 (비회원 열람 가능, v2에서 비회원이 볼 수 있는 화면은 레시피 목록·상세뿐)
+- **Query**
+  - `impression_id` (선택): 추천에서 들어온 경우 → 응답에 추천 이유 포함
+  - `groups`: v2 제외 (비회원 시작 화면 제외)
+
+**Response `200`**
+
+```json
+{
+  "recipe_id": 345,
+  "recipe_name": "두부조림",
+  "source": "public",
+  "author": null,
+  "feed_post_id": null,
+  "dish_type": "반찬",
+  "cooking_method": "조리기",
+  "servings": 1,
+  "image_url": "https://www.foodsafetykorea.go.kr/uploadimg/cook/10_00345_1.png",
+  "tip": "간장은 저염 간장을 사용하면 나트륨을 줄일 수 있어요.",
+  "is_active": true,
+  "ingredients": [
+    {
+      "recipe_ingredient_id": 9120,
+      "section": "주재료",
+      "ingredient_name": "두부",
+      "amount_text": "100g(1/3모)",
+      "group_id": 25,
+      "is_seasoning": false,
+      "is_optional": false,
+      "owned_status": "owned"
+    }
+  ],
+  "steps": [{ "order": 1, "text": "두부는 1cm 두께로 썰어 소금을 뿌려 둔다.", "image_url": "https://..." }],
+  "recommendation": { "impression_id": 7001, "reason": "먼저 쓸 두부와 대파를 한 번에 쓸 수 있어요." },
+  "owned_cnt": 4,
+  "total_cnt": 5,
+  "can_complete": true
+}
+```
+
+- `owned_status`: 회원은 `owned` / `missing` (`expiring`은 v2 제외), 비회원은 `null` (재고 없음), 그룹 매칭이 안 된 재료는 `unknown`
+- `owned_cnt`·`total_cnt`·`recommendation`: 비회원은 `null`
+- `can_complete`: 비회원이면 `false` → "요리 완료"를 누르면 로그인·가입 안내
+- 비활성 레시피는 `is_active = false`로 내용과 함께 응답 (화면에서 "삭제된 레시피예요", 완료 기록에서 들어온 경우 내용 표시)
+- **Errors**: `404 not_found`
+
+#### `GET /recipes/{recipe_id}/completion-preview/`: 완료 확인 화면 데이터 (REC-05)
+
+- "요리 완료"를 누를 때 호출합니다. (누르는 시점의 재고 기준) 프론트는 이때 `request_key`(UUID)를 만들어 둡니다.
+- **Query**: `impression_id` (선택)
+- v2: 레시피 재료 중 **내 재료(칩)만** 보여주고, 사용자는 다 쓴 재료만 체크합니다. (사용량 입력·구매 건 선택 없음)
+
+**Response `200`**
+
+```json
+{
+  "recipe_id": 345,
+  "recipe_name": "두부조림",
+  "impression_id": 7001,
+  "ingredients": [
+    {
+      "recipe_ingredient_id": 9120,
+      "ingredient_name": "두부",
+      "amount_text": "100g(1/3모)",
+      "group_id": 25,
+      "group_name": "두부",
+      "oldest_purchase_date": "2026-11-20",
+      "lot_cnt": 2
+    }
+  ]
+}
+```
+
+- 같은 그룹 active 재고가 있는 재료만 포함합니다.
+- `oldest_purchase_date`: 다 씀 처리될 가장 오래된 건의 넣은 날짜, `lot_cnt`: 그 그룹의 active 건수 (2 이상이면 화면에 "1건 더 있음" 표시)
+- v2 제외 필드: `quantity_mode`, `default_item_id`, `default_selected`, `candidates`
+- "재료 추가"(레시피에 없는 재료) 사용 여부는 추후 결정
+
+#### `POST /recipe-completions/`: 요리 완료·다 쓴 재료 없음 처리 (REC-05)
+
+**Request**
+
+```json
+{
+  "request_key": "0b9f2f7e-3c1a-4b7a-9d55-8f1f0e2a7c11",
+  "recipe_id": 345,
+  "impression_id": 7001,
+  "used_up_group_ids": [25, 7],
+  "confirm_without_inventory": false
+}
+```
+
+| 필드 | 규칙 |
+| :--- | --- |
+| request_key | 필수, 완료 확인 화면을 열 때 프론트가 만든 UUID. 같은 키로 다시 보내면 새로 만들지 않고 처음 결과를 `200`으로 응답 |
+| used_up_group_ids (v2) | 다 쓴 재료 그룹 ID 목록, 중복 불가. 그룹마다 **가장 오래된 active 건 하나만** 없음 처리 (선입선출, 새로 산 건 유지). 체크 안 한 재료는 그대로 |
+| confirm_without_inventory | `used_up_group_ids`가 비었으면 `true`로 보내야 완료 기록만 저장 (아니면 `400`) |
+
+- v2 제외 필드: `servings`, `usages[]` (`usage_level`, `count`, `item_id`)
+- 서버는 그룹마다 가장 오래된 건(`purchase_date` → `item_id` 순)을 `item_id` 순으로 잠근 뒤 상태를 다시 확인하고, 한 트랜잭션으로 처리합니다.
+- 다 쓴 재료는 장보기 메모에 자동 추가합니다. (응답 필드·처리 방식은 장보기 메모 데이터 구조와 함께 추후 결정)
+- 프론트는 요청 중에 저장 버튼을 비활성화합니다.
+
+**Response `201`** (처음 요청) / **`200`** (같은 `request_key`의 재요청, 처음 결과 그대로)
+
+```json
+{
+  "completion_id": 520,
+  "recipe_id": 345,
+  "use_first_used_cnt": 1,
+  "message": "먼저 쓸 재료 1개 소진",
+  "consumed": [
+    { "event_id": 9060, "item_id": 1203, "group_id": 25, "ingredient_name": "두부", "item_status": "used_up", "remaining_lot_cnt": 1 }
+  ],
+  "score": { "delta": 3, "reason": "먼저 쓸 재료 1개 소진", "current_score": 72, "capped": false },
+  "badges_earned": [],
+  "revertible_until": "2026-11-28T12:40:00+09:00"
+}
+```
+
+- v2 제외 필드: `used_value`, `consumed[].usage_level`, `quantity_delta`, `value_delta`
+- `use_first_used_cnt` (v1 `expiring_used_cnt` 대체): 다 쓴 재료 중 먼저 쓸 재료 수
+- `consumed[].remaining_lot_cnt` (v2 신규): 처리 후 그 그룹에 남은 건수 (1 이상이면 "1건 더 있음")
+- `score.delta` 값은 예시 (선입재고 소진 점수는 추후 결정)
+- `badges_earned`: 뱃지 판정 결과 (조건은 추후 결정)
+- 화면: 결과 메시지 + 점수·챌린지 진행 표시(챌린지 응답 필드는 규칙과 함께 추후 결정) + "피드에 자랑하기"(`completion_id`로 COM-02 연결) + 취소 버튼 (`POST /recipe-completions/{completion_id}/revert/`, P1)
+- **Errors**: `400 validation_error` (그룹 ID 중복, 보유 재료 없이 확인 안 함, `request_key` 없음), `404 not_found` (내 active 재고가 없는 그룹), `409 conflict` (다른 탭에서 재고가 바뀜 → "재고가 바뀌었어요. 다시 확인해 주세요")
+
+#### `GET /guest/recipes/`: 비회원 재료로 레시피 보기 (REC-07)
+
+- v2에서 제외: "가입 없이 써 보기" 시작 화면이 빠지고, 비회원은 레시피 목록(`GET /recipes/`)·상세만 봅니다.
+
+---
+
+### 2.5 점수 피드백 (SCR-01)
+
+- 별도 API 없이, 점수가 바뀔 수 있는 API의 응답에 [`score` 객체](#07-공통-객체)를 포함합니다.
+- 점수 규칙 값은 `score_rule`에 데이터 마이그레이션(`scores/0002_seed_score_rules`)으로 넣고, Admin(ADM-04)에서 조정합니다.
+
+| 규칙 | 초기 점수 | 조건 |
+| :--- | --- | --- |
+| expiring_used (v2: 선입재고 소진) | 추후 결정 (v1의 남은 일수별 가점은 소비기한이 없어 쓸 수 없음) | 등록 다음 날부터(`min_days_after_created`) + 처리한 건의 그룹이 먼저 쓸 재료([use_first](#07-공통-객체))일 때. 규칙 틀(`score_rule` code·params)은 그대로, 판정 기준만 변경 |
+| used_up | +2 | 등록 다음 날부터, 선입재고 소진 가점 조건을 채우지 못한 다 씀 |
+| discarded | v2 제외 (`is_active = FALSE`) | 감점 제거 |
+| shared_done | +3 | 연결된 재고가 active일 때 (P1) |
+| neglected | v2 제외 (`is_active = FALSE`) | 감점 제거, BAT-02 제외 |
+| 뱃지 획득 보너스 (v2 신규) | 작은 고정값, 값은 추후 결정 (Admin 조정) | 뱃지(SCR-03)를 받을 때 |
+| 이번 주 챌린지 (v2 신규) | 추후 결정 | 세부 규칙 추후 결정 (예: 장 안 보고 6끼 해 먹기) |
+
+- **하루 가점 상한**: 가점 규칙 전체 합계 +20 (서비스 상수 `DAILY_BONUS_CAP`, v2는 감점 규칙 없음), 넘으면 남은 만큼만 반영하고 `capped = true`, `reason` 뒤에 " (오늘 가점 상한 도달)"
+- 실제 반영 점수가 0이면(조건 미충족, 상한 도달, 꺼진 규칙) 점수 이벤트를 만들지 않습니다.
+- 이번 주 점수 행을 잠근 뒤 계산하므로, 같은 사용자의 처리가 동시에 들어와도 하루 상한이 깨지지 않습니다.
+
+| 점수가 바뀌는 API | 적용 규칙 |
+| :--- | --- |
+| `POST /inventory-items/{id}/use-up/` | expiring_used(선입재고 소진) 또는 used_up (등록 다음 날부터) |
+| `POST /inventory-items/turn-off/` (v2 신규) | 추후 결정 |
+| `POST /inventory-items/{id}/discard/` | v2 제외 |
+| `POST /recipe-completions/` | 다 쓴 그룹마다 판정: 먼저 쓸 재료는 expiring_used(선입재고 소진), 아니면 used_up (조건은 위와 같음) |
+| `POST /inventory-items/{id}/check/` (P1) | v2 제외 |
+| `POST /posts/{id}/trade-status/` (P1) | done 변경 시 shared_done (연결된 재고가 active일 때) |
+| `POST /inventory-events/{id}/revert/`, `POST /recipe-completions/{id}/revert/` (P1) | 원래 점수의 반대 값을 원래 주·날짜에 기록 |
+
+- 등록 취소(`cancel`)에는 점수가 없습니다. (`score: null`)
+- 가점 조건을 채우지 못하면 `score.delta = 0`과 이유를 응답합니다.
+- 프론트는 `score`가 있으면 토스트("+2점 · 두부 다 씀", "0점 · 등록 당일 처리는 점수가 없어요", 선입재고 소진 문구는 점수 값과 함께 추후 결정)와 게이지 애니메이션을 띄우고, 게이지 값은 `current_score`로 갱신합니다.
+
+---
+
+## 3. P1 요약
+
+> 경로·주요 파라미터·응답 필드만 정의합니다. 공통 규칙(인증, 에러, 페이지, 공통 객체)은 0장을 따르며, 요청·응답 예시는 구현하면서 채웁니다.
+
+### 3.1 회원·프로필 (AUTH-03~05)
+
+| API | 요청 | 응답 |
+| :--- | --- | --- |
+| `PATCH /users/me/` | nickname, profile_image_path(업로드 API 결과), bio, household_size, preferred_cuisines, region_code, is_public 중 일부 | 내 정보 (비공개 → 공개 전환 시 대기 중인 팔로우 요청 자동 승인, `auto_accepted_cnt` 포함) |
+| `POST /users/me/password/` | current_password, new_password, new_password_confirm | `204` / `400` (현재 비밀번호 불일치) |
+| `POST /users/me/withdraw/` | password, refresh | `204`, refresh 블랙리스트 |
+| `GET /users/{user_id}/` | — | id, nickname, profile_image_url, bio, region, is_public, is_withdrawn, can_view(비공개·비승인이면 false), this_week_score(can_view = false면 null), badges[{code, name, icon, count}](can_view = false면 빈 배열), follower_cnt, following_cnt, follow_status, is_me |
+| `GET /users/{user_id}/posts/` | board=`feed`/`share`, cursor | 피드 카드 또는 나눔 목록 항목 (can_view = false면 feed는 빈 목록) |
+
+### 3.2 이미지 업로드
+
+| API | 요청 | 응답 |
+| :--- | --- | --- |
+| `POST /uploads/images/` | multipart: image(jpg·png·webp), purpose=`post`/`profile`/`recipe_step` (profile 5MB, 나머지 10MB 이하) | image_path, url |
+
+### 3.3 재고 (INV-07~09)
+
+| API | 요청 | 응답 |
+| :--- | --- | --- |
+| `POST /inventory-events/{event_id}/revert/` | — | reverted_event_id, item(재고 상세), score / `409 revert_not_allowed` (24시간 경과, 확정된 주, 이미 취소, 이후 다른 처리) |
+| `POST /recipe-completions/{completion_id}/revert/` | — | reverted_event_ids, score (완료의 consumed 이벤트 전체 취소 = 다 씀 체크 취소, 조건은 위와 같음) |
+| `POST /inventory-items/{item_id}/cancel/` | — | item_id, status = `cancelled` / `409 revert_not_allowed` (등록 이후 다른 처리 있음) |
+| `POST /inventory-items/{item_id}/check/` | v2 제외 (소비기한 기준 확인 요청 제외) | — |
+| `POST /inventory-items/{item_id}/move/` (소분) | v2 제외 (INV-09 드래그 이동 제외) | — |
+
+- 드래그(INV-09) 확인 창: v2에서 제외 (냉장고 그림 없음)
+- 칩 끄기(`turn-off`)로 처리한 건의 취소 방법은 추후 결정 (건마다 `inventory-events/{id}/revert/` 사용 여부)
+- 처리 취소 시 reverted 이벤트와 반대 점수는 원래 이벤트의 날짜·주로 기록됩니다.
+
+### 3.4 레시피·추천 (REC-02·04·06)
+
+| API | 요청 | 응답 |
+| :--- | --- | --- |
+| `GET /welcome-card/` | — | show(표시 여부), meal_slot, this_week_score (`expiring_cnt`, `expiring_names`, `check_needed_cnt`는 v2 제외, 대신 보여줄 값은 추후 결정) |
+| `POST /recommendations/` (trigger=`welcome`) | — | 추천 응답과 같음, recipes는 1개 |
+| `POST /recommendations/{request_id}/next/` | — | 다음 순위 추천 1개 (impression 생성, LLM 호출 없음) / 남은 후보 없으면 `409` |
+| `POST /recommendations/{request_id}/dismiss/` | — | `204` (dismissed = TRUE) |
+| `POST /recommendations/` (trigger=`ingredient`) | item_id | 추천 응답과 같음 / 후보 없으면 recipes = [] |
+| `GET /recipes/` | q, dish_type, source=`all`/`public`/`user`, sort=`relevance`/`owned_ratio`, page | recipe_id, recipe_name, image_url, dish_type, source, owned_cnt, total_cnt |
+
+- `GET /recipes/` (v2): 인증 `선택`, 비회원 기본 화면(레시피 목록). 비회원은 `owned_cnt`·`total_cnt`가 `null`이고 `sort=owned_ratio`를 쓸 수 없음 (`400`인지 `relevance`로 바꿀지 추후 결정)
+
+- 오늘의 냉장고 카드 흐름: 홈 진입 → `GET /welcome-card/` → `show = true`면 재고 상태를 먼저 그리고 → `POST /recommendations/`(welcome)로 추천을 이어서 표시
+- `show` 판단의 "하루"는 05시 기준입니다. (00~05시는 전날로 봄, 시간대는 야식)
+- 버튼 이름 구분: 레시피 화면의 "새로 추천 받기" = `trigger=refresh`(LLM 다시 호출), 오늘의 냉장고 카드의 "다른 추천 보기" = `/next/`(호출 없음)
+
+### 3.5 점수·뱃지·랭킹 (SCR-02·03, RPT 제외)
+
+| API | 요청 | 응답 |
+| :--- | --- | --- |
+| `GET /reports/daily/` | v2 제외 (리포트 제거 → 뱃지로 대체) | — |
+| `GET /reports/weekly/` | v2 제외 | — |
+| `GET /reports/monthly/` | v2 제외 | — |
+| `GET /scores/weekly/` | week_start (기본 이번 주) | current_score, gauge(0~100), is_full, daily[{date, score}], recent_events(5개) / 그 주 점수 이벤트가 없으면 current_score = 50(기본 점수)으로 응답 |
+| `GET /users/me/score-events/` | week_start(선택), cursor | score_event_id, delta, reason, rule_code, effective_date, created_at |
+| `GET /badges/` | — | code, name, description, icon, badge_type, earned_count, last_earned_at (못 받은 뱃지는 earned_count = 0) |
+| `GET /rankings/region/` (v2 신규) | week_start (기본 이번 주), region_code (기본 내 활동 지역) | 순위 항목 [rank, user{id, nickname, profile_image_url}, score], my_rank / 지역 미설정이면 처리 추후 결정 |
+
+- 리포트 금액 규칙: v2 제외
+- 뱃지 (v2): 기한·폐기 기준 뱃지(`weekly_zero_waste`, `weekly_all_expiring_used`)는 선입재고·요리 횟수 기준 뱃지로 교체 (조건 추후 결정), `streak_80_3weeks`, `first_capture`, `first_share` 유지
+- 지역 랭킹: 회원 활동 지역(시·군·구) 기준 주간 점수 순위, 비공개 계정 제외. 표시 인원·페이지 나누기·동점 처리는 추후 결정
+- 상단 메뉴의 뱃지·랭킹 화면 이름은 추후 결정
+
+### 3.6 커뮤니티 (COM-01~09)
+
+| API | 요청 | 응답 |
+| :--- | --- | --- |
+| `GET /posts/feed/` | scope=`all`/`following`, type=`all`/`brag`/`recipe`, cursor | post_id, author{id, nickname, profile_image_url}, feed_type, thumbnail_url, content_preview, completion_badge{use_first_used_cnt} (v1 `expiring_used_cnt`·`used_value` 대체), recipe{recipe_id, recipe_name}, like_cnt, comment_cnt, is_liked, created_at (볼 권한이 없는 비공개 글은 제외) |
+| `POST /posts/feed/brag/` | content, image_paths(1~5), completion_id(선택, 최근 7일 내 내 완료) | 게시글 상세 |
+| `POST /posts/feed/recipe/` | recipe_name, image_path, servings, dish_type, content, ingredients[{ingredient_name, amount_text, group_id}], steps[{text, image_path}] | 게시글 상세 (recipe_id 포함) |
+| `GET /posts/{post_id}/` | — | 공통(post_id, board, author, content, images, reaction_cnt, is_reacted, comment_cnt, is_mine, created_at) + feed{feed_type, completion_badge, recipe} 또는 share{title, share_type, region, trade_status, item{item_id, ingredient_name, is_active}} / 삭제 글 `404`, 볼 권한이 없는 비공개 글 `403` |
+| `PATCH /posts/{post_id}/` | 작성 필드 중 바꿀 값 (자랑 글의 completion_id는 변경 불가) | 게시글 상세 / `403` |
+| `DELETE /posts/{post_id}/` | — | `204` (소프트 삭제, 레시피 글은 레시피 비활성화) |
+| `GET /posts/share/` | region_code(기본 내 지역), trade_status, share_type, cursor | post_id, title, thumbnail_url, region, trade_status, interest_cnt, comment_cnt, created_at / 지역 미설정이면 region_required = true와 전체 지역 목록 |
+| `POST /posts/share/` | title, content, share_type=`give`/`exchange`, region_code, image_paths(0~5), item_id(선택) | 게시글 상세 / `409` (이미 진행 중인 다른 나눔 글에 연결된 재고, active가 아닌 재고) |
+| `POST /posts/{post_id}/trade-status/` | trade_status=`open`/`reserved`/`done` | trade_status, item_status, score, badges_earned / `409` (done 이후 변경) (done이면 연결 재료 없음 처리 + shared_done) |
+| `GET /posts/{post_id}/comments/` | — (나누지 않고 전부) | comment_id, author, content, is_deleted, is_mine, created_at, replies[...] |
+| `POST /posts/{post_id}/comments/` | content(1~500자), parent_id(선택, 최상위 댓글만) | 댓글 / `409` (삭제된 게시글) |
+| `PATCH /comments/{comment_id}/` | content | 댓글 / `403` |
+| `DELETE /comments/{comment_id}/` | — | `204` (is_deleted = TRUE) |
+| `POST /posts/{post_id}/reaction/` | — | is_reacted = true, reaction_cnt (이미 눌렀으면 그대로) |
+| `DELETE /posts/{post_id}/reaction/` | — | is_reacted = false, reaction_cnt (안 눌렀으면 그대로) |
+| `POST /users/{user_id}/follow/` | — | follow_status(`accepted` 또는 `requested`), follower_cnt / 이미 있으면 현재 상태 / 자기 자신 `400` |
+| `DELETE /users/{user_id}/follow/` | — | follow_status = `none`, follower_cnt (언팔로우·요청 취소) |
+| `GET /users/{user_id}/followers/` · `/followings/` | cursor | id, nickname, profile_image_url, follow_status (accepted만 목록에 포함, 비공개·비승인이면 `403`) |
+| `DELETE /users/me/followers/{user_id}/` | — | `204` (내 팔로워 삭제) |
+| `GET /users/me/follow-requests/` | cursor | id, nickname, profile_image_url, requested_at |
+| `POST /users/me/follow-requests/{user_id}/accept/` | — | `200` follower_cnt / 요청 없음 `404` |
+| `POST /users/me/follow-requests/{user_id}/reject/` | — | `204` / 요청 없음 `404` |
+
+- 추가·취소 API는 응답의 현재 상태(`is_reacted`, `follow_status`)로 화면을 맞추고, 프론트는 요청 중에 버튼을 잠깐 비활성화합니다.
+
+### 3.7 알림 (NOTI-02)
+
+| API | 요청 | 응답 |
+| :--- | --- | --- |
+| `GET /notifications/unread-count/` | — | unread_count (페이지 이동 시 + 30초마다 호출) |
+| `GET /notifications/` | cursor (최근 30일) | notification_id, notif_type, message, actor{id, nickname, profile_image_url}, target{type, id, exists}, is_read, created_at |
+| `POST /notifications/{notification_id}/read/` | — | `204` |
+| `POST /notifications/read-all/` | — | `204` |
+
+- `notif_type`: comment, reply, reaction, follow, follow_request, follow_accepted, trade_status, badge_earned (`expiring_summary`·`expiry_check`·`weekly_report`는 v2 제외)
+- 프론트는 `target.type`·`target.id`로 이동 경로를 정하고, `exists = false`면 "삭제된 콘텐츠예요"를 안내합니다. (`follow_request`는 받은 요청 목록으로 이동)
+
+### 3.8 장보기 메모 (v2 신규, 추후 결정)
+
+> 와이어프레임 v2에서 새로 생긴 화면입니다. 데이터 구조가 추후 결정이라 아래 경로·필드는 **후보**이며 확정 전까지 구현하지 않습니다.
+
+| API (후보) | 요청 | 응답 |
+| :--- | --- | --- |
+| `GET /shopping-memos/` | — | 메모 항목 목록 (항목 필드 추후 결정, 재료 그룹 연결 여부 포함) |
+| `POST /shopping-memos/` | group_id 또는 이름 (추후 결정) | 추가된 항목 |
+| `DELETE /shopping-memos/{memo_id}/` | — | `204` |
+
+- 추가 경로: 요리 완료에서 다 쓴 재료 자동 추가(`POST /recipe-completions/` 처리 안에서), 추천의 "하나만 더 있으면"에서 수동 추가
+- 인증: 필요
+
+---
+
+## 4. 관리 명령·배치
+
+API 없이 서버에서 실행하는 기능입니다. 명령 이름은 개발 환경 구성 때 확정합니다.
+MVP 시연은 명령을 직접 실행하며, 스케줄러(cron 등)는 배포(확장) 시 결정합니다. 웹 프로세스 안에서 도는 스케줄러는 사용하지 않습니다.
+
+| 기능 ID | 실행 방식 | 명령 (예시) | 주기 |
+| :--- | --- | --- | --- |
+| ADM-01 | 관리 명령 + Django Admin (django-import-export) | `python manage.py seed_reference` (시·군·구, 재료 그룹·표준 재료·그림 키, 상품명 매핑, 시작 화면 칩은 v2 제외), 재료 그룹·표준 재료 시드는 `ingredients/seed_data/` CSV로 관리, 이후 CSV 가져오기 | 최초 1회, 기준값 수정은 Admin |
+| ADM-02 | 관리 명령 | `import_recipes` → `split_recipe_ingredients` → `embed_recipes` | 최초 1회, 이후 필요 시 |
+| ADM-03 | Django Admin | 매칭 실패 재료 모아 보기, 일괄 그룹 연결 액션 | 수시 |
+| ADM-04 | 데이터 마이그레이션 + Django Admin | 점수 규칙: `scores/0002_seed_score_rules` (`migrate` 때 적용), 뱃지: SCR-03 구현 때 추가 | 최초 1회, 값 조정은 Admin |
+| NOTI-01 | 서비스 내부 함수 | 댓글·반응·팔로우·팔로우 요청·승인·거래 상태·뱃지 처리 안에서 호출 | 이벤트 발생 시 |
+| BAT-01 | 관리 명령 | `notify_expiring` — v2 제외 (소비기한 제외) | — |
+| BAT-02 | 관리 명령 | `check_expired` (확인 요청·재요청·방치 감점) — v2 제외 (소비기한·감점 제외) | — |
+| BAT-03 | 관리 명령 | `finalize_week` | 매주 월요일 00:30 |
+| BAT-04 | 관리 명령 | `purge_capture_images` (확정 후 7일 지난 원본 삭제) | 매일 00:10 |
+
+- 관리 명령과 배치는 두 번 실행해도 결과가 중복되지 않게 작성합니다. (이미 있으면 갱신, 알림 dedup_key, 확정 여부 확인)
+- 날짜에 따라 동작이 바뀌는 배치는 time-machine으로 시각을 고정해 테스트합니다.
+
+---
+
+## 5. 확장 시 변경 예정
+
+| 항목 | 지금 (MVP) | 확장 시 |
+| :--- | --- | --- |
+| 인증 | JWT, refresh는 localStorage | 소셜 로그인 추가, refresh를 httpOnly 쿠키로 이동 검토 (주소·응답 모양은 유지) |
+| 배포 | 로컬 시연, media 폴더, 배치 명령 직접 실행 | 클라우드 배포, django-storages(S3 호환)로 저장소 교체, 배치 스케줄러 설정 |
+| 캡처 인식 | 동기 처리 (20초 제한) | 느려지면 비동기(작업 큐 + 폴링)로 전환, 인식 로직은 서비스 함수로 분리해 둠 |
+| 추천 | 자동 추천 + 한 문장 요청 추천 | 대화형 챗봇 (`/chat-sessions/` 등 추가, 검색 구조 재사용) |
+| 이미지 정리 | 쓰지 않은 업로드 이미지 남음 | 정리 배치 추가 |
