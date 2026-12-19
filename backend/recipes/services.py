@@ -284,3 +284,33 @@ def save_recipe_ingredients(recipe, rows, group_map):
                 sort_order=saved,
             )
     return saved
+
+
+# 보유 여부를 따지지 않는 재료 (집에 늘 있거나 따로 만드는 국물)
+NOT_COUNTED_NAMES = {
+    "물",
+    "얼음",
+    "육수",
+    "닭육수",
+    "다시마국물",
+    "탄산수",
+}
+
+
+# 추천 후보 여부를 다시 계산해 저장
+# 주재료(양념과 물 등을 뺀 재료) 중 그룹을 못 찾은 것이 절반 이상이거나, 주재료가 없으면 후보에서 뺌
+def update_recommendable(recipe):
+    main_total = 0
+    main_unmatched = 0
+    for item in recipe.ingredients.all():
+        if item.is_seasoning or item.ingredient_name in NOT_COUNTED_NAMES:
+            continue
+        main_total += 1
+        if item.group_id is None:
+            main_unmatched += 1
+
+    recommendable = main_total > 0 and main_unmatched * 2 < main_total
+    if recipe.is_recommendable != recommendable:
+        recipe.is_recommendable = recommendable
+        recipe.save(update_fields=["is_recommendable", "updated_at"])
+    return recommendable
