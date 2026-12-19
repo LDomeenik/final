@@ -9,7 +9,12 @@ import time
 from urllib.error import URLError
 from urllib.request import urlopen
 
-from .models import Recipe
+from django.db import transaction
+from pydantic import BaseModel
+
+from ingredients.models import IngredientGroup
+
+from .models import Recipe, RecipeIngredient
 
 API_URL = "https://openapi.foodsafetykorea.go.kr/api/{key}/COOKRCP01/json/{start}/{end}"
 TIMEOUT_SECONDS = 30
@@ -157,3 +162,125 @@ def save_recipe(row):
         return "unchanged"
     recipe.save()
     return "updated"
+
+
+LLM_MODEL = "claude-haiku-5-5"
+LLM_MAX_TOKENS = 8000
+
+SPLIT_SYSTEM_PROMPT = """식품안전나라 레시피의 재료 원문을 재료 하나씩으로 나눕니다.
+
+규칙
+- 원문에 나온 순서대로, 재료 하나에 항목 하나를 만듭니다. 원문에 없는 재료는 만들지 않습니다.
+- section: 재료가 속한 구분 제목 (예: 재료, 양념, 소스, 고명).
+제목이 없으면 빈 문자열, 20자 이내.
+- raw_text: 그 재료에 해당하는 원문 조각 그대로.
+- ingredient_name: 분량과 괄호 설명을 뺀 재료 이름.
+- amount_text: 분량 표기 그대로 (예: 100g(1/2개)). 없으면 빈 문자열.
+- group_name: 아래 재료 그룹 목록에서 고른 이름 하나를 글자 그대로.
+이름이 같으면 반드시 그 그룹을 고릅니다 (참기름 → 참기름).
+같은 재료의 다른 이름·형태·손질 상태도 그 그룹입니다
+(달걀 → 계란, 매실액 → 매실청, 튀김기름 → 식용유, 다진 양파 → 양파).
+여러 재료를 묶은 그룹도 있습니다
+(호두 → 견과류, 아몬드 → 견과류, 크랜베리 → 건과일, 파 → 대파).
+가루·기름으로 가공된 양념은 원재료 그룹에 넣지 않습니다
+(파프리카 가루, 고추기름).
+물·육수·쌀뜨물 같은 국물 재료는 빈 문자열.
+목록에 해당하는 재료가 전혀 없을 때만 빈 문자열.
+- is_seasoning: 소금·간장·설탕·식용유·후추처럼 맛을 내는
+양념이면 true, 요리의 주재료면 false.
+
+재료 그룹 목록
+"""
+
+
+# LLM이 돌려줄 재료 한 줄
+class SplitIngredient(BaseModel):
+    section: str
+    raw_text: str
+    ingredient_name: str
+    amount_text: str
+    group_name: str
+    is_seasoning: bool
+
+
+# LLM 응답 전체
+class SplitResult(BaseModel):
+    ingredients: list[SplitIngredient]
+
+
+# 재료 분리 호출이 끝까지 가지 못했을 때
+class RecipeSplitError(Exception):
+    pass
+
+
+# 프롬프트에 붙일 그룹 이름 목록 (한 줄에 하나)
+def build_group_text():
+    names = IngredientGroup.objects.order_by("group_name").values_list("group_name", flat=True)
+    return "\n".join(names)
+
+
+# 레시피 한 건의 재료 원문을 LLM으로 재료별로 나눔
+def split_recipe_text(client, group_text, recipe_name, parts_text):
+    response = client.messages.parse(
+        model=LLM_MODEL,
+        max_tokens=LLM_MAX_TOKENS,
+        system=SPLIT_SYSTEM_PROMPT + group_text,
+        messages=[
+            {
+                "role": "user",
+                "content": f"메뉴명: {recipe_name}\n재료 원문:\n{parts_text}",
+            }
+        ],
+        output_format=SplitResult,
+    )
+    # 응답이 중간에 끊기거나 거절되면 일부만 저장하지 않도록 오류로 처리
+    if response.stop_reason != "end_turn" or response.parsed_output is None:
+        raise RecipeSplitError(f"분리 실패: {response.stop_reason}")
+    return response.parsed_output.ingredients
+
+
+# shortcut: 분류 이름이 '소스·양념'으로 바뀌면 이 값도 같이 바꿈 (컬럼 삭제 PR)
+SEASONING_CATEGORY = "음료·소스·양념"
+
+
+# 그룹 이름 → 그룹 (저장할 때 이름으로 찾기 위함)
+def build_group_map():
+    group_map = {}
+    for group in IngredientGroup.objects.all():
+        group_map[group.group_name] = group
+    return group_map
+
+
+# LLM이 나눈 재료를 recipe_ingredient에 저장 (LLM이 만든 기존 행은 지우고 다시 넣음)
+# 반환값: 저장한 행 수
+def save_recipe_ingredients(recipe, rows, group_map):
+    saved = 0
+    with transaction.atomic():
+        recipe.ingredients.filter(match_source=RecipeIngredient.MatchSource.LLM).delete()
+        for row in rows:
+            name = row.ingredient_name.strip()
+            if not name:
+                continue
+
+            # 목록에 없는 그룹명은 버리고, 비웠어도 재료명이 그룹명과 같으면 그 그룹
+            group = group_map.get(row.group_name) or group_map.get(name)
+
+            # 양념 여부는 그룹 분류로 정하고, 그룹이 없을 때만 LLM 판단을 씀
+            if group is None:
+                is_seasoning = row.is_seasoning
+            else:
+                is_seasoning = group.category == SEASONING_CATEGORY
+
+            saved += 1
+            RecipeIngredient.objects.create(
+                recipe=recipe,
+                group=group,
+                section=row.section.strip()[:20] or None,
+                raw_text=row.raw_text.strip()[:100],
+                ingredient_name=name[:50],
+                amount_text=row.amount_text.strip()[:50] or None,
+                is_seasoning=is_seasoning,
+                match_source=RecipeIngredient.MatchSource.LLM,
+                sort_order=saved,
+            )
+    return saved

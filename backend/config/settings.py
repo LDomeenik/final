@@ -174,3 +174,6 @@ SIMPLE_JWT = {
 
 # 식품안전나라 COOKRCP01 인증키 (import_recipes에서 사용)
 FOODSAFETY_API_KEY = env("FOODSAFETY_API_KEY", default="")
+
+# Claude API 키 (split_recipe_ingredients에서 사용)
+LLM_API_KEY = env("LLM_API_KEY", default="")
