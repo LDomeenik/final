@@ -8,6 +8,7 @@ from django.test import TestCase, override_settings
 
 from .models import Recipe
 from .services import (
+    RecipeApiCodeError,
     RecipeApiError,
     build_steps,
     clean_step_text,
@@ -162,6 +163,23 @@ class FetchRecipePageTests(TestCase):
 
         self.assertEqual(len(rows), 2)
         self.assertEqual(mock_request.call_count, 2)
+
+    @patch("recipes.services.time.sleep")
+    @patch("recipes.services.request_json")
+    def test_error_code_is_not_retried(self, mock_request, mock_sleep):
+        mock_request.return_value = {
+            "COOKRCP01": {
+                "RESULT": {
+                    "CODE": "INFO-100",
+                    "MSG": "인증키가 유효하지 않습니다.",
+                },
+            }
+        }
+
+        with self.assertRaises(RecipeApiCodeError):
+            fetch_recipe_page("test-key", 1, 1000)
+
+        self.assertEqual(mock_request.call_count, 1)
 
 
 # import_recipes 명령

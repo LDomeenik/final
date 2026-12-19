@@ -1,9 +1,18 @@
+import tempfile
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import TestCase
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from accounts.models import User
+from accounts.models import Region, User
 
+from .management.commands.seed_reference import FORMAL_DAYS, GROUP_CSV, read_csv, to_bool
 from .models import Ingredient, IngredientGroup
 
 
@@ -141,3 +150,73 @@ class IngredientGroupListTests(APITestCase):
         response = self.client.get(reverse("ingredient_group_list"), {"q": "파"})
 
         self.assertEqual(get_names(response, "group_name"), ["양파"])
+
+
+# 기준 데이터 시드 (seed_reference)
+class SeedReferenceTests(TestCase):
+    def run_seed(self):
+        # 결과 문구가 테스트 출력에 섞이지 않게 StringIO로 받음
+        call_command("seed_reference", stdout=StringIO())
+
+    def test_seed_twice_without_duplicates(self):
+        self.run_seed()
+        self.run_seed()
+
+        # 그룹마다 같은 이름의 대표 표준 재료가 하나씩, 모두 presence
+        group_count = len(read_csv(GROUP_CSV))
+        self.assertEqual(IngredientGroup.objects.count(), group_count)
+        self.assertEqual(Ingredient.objects.count(), group_count)
+        self.assertEqual(Ingredient.objects.filter(quantity_mode="presence").count(), group_count)
+
+        # 보관 일수는 기본 위치에만 형식값, TRUE는 True로 들어갔는지
+        egg = Ingredient.objects.get(ingredient_name="계란")
+        self.assertEqual(egg.group.group_name, "계란")
+        self.assertEqual(egg.default_storage, "fridge")
+        self.assertEqual(egg.fridge_days, FORMAL_DAYS)
+        self.assertIsNone(egg.freezer_days)
+        self.assertIsNone(egg.room_days)
+        self.assertIsNone(egg.default_unit)
+        self.assertTrue(egg.group.is_featured)
+
+    def test_existing_ingredients_are_kept(self):
+        # 시드 전에 있던 재료: 그룹과 이름이 같으면 presence로 바뀌고, 다르면 그대로 남음
+        milk = IngredientGroup.objects.create(group_name="우유", category="유제품·계란")
+        create_ingredient(milk, "우유", fridge_days=10)
+        create_ingredient(milk, "저지방우유", fridge_days=10)
+
+        self.run_seed()
+
+        whole = Ingredient.objects.get(ingredient_name="우유")
+        self.assertEqual(whole.quantity_mode, "presence")
+
+        low_fat = Ingredient.objects.get(ingredient_name="저지방우유")
+        self.assertEqual(low_fat.quantity_mode, "amount")
+        self.assertEqual(low_fat.fridge_days, 10)
+
+        # 같은 이름의 그룹이 새로 생기지 않음
+        self.assertEqual(IngredientGroup.objects.filter(group_name="우유").count(), 1)
+
+    def test_wrong_choice_rolls_back(self):
+        # 둘째 줄에 보관 위치 오타(fride)가 있는 그룹 CSV로 바꿔서 실행
+        with tempfile.TemporaryDirectory() as folder:
+            bad_csv = Path(folder) / "ingredient_groups.csv"
+            bad_csv.write_text(
+                "group_name,category,icon,is_featured,default_storage\n"
+                "우유,유제품·계란,,TRUE,fridge\n"
+                "계란,유제품·계란,,TRUE,fride\n",
+                encoding="utf-8",
+            )
+            with patch("ingredients.management.commands.seed_reference.GROUP_CSV", bad_csv):
+                with self.assertRaises(CommandError):
+                    self.run_seed()
+
+        # 앞에서 넣은 시·군·구, 첫째 줄의 그룹과 재료까지 전부 되돌아감
+        self.assertEqual(IngredientGroup.objects.count(), 0)
+        self.assertEqual(Ingredient.objects.count(), 0)
+        self.assertEqual(Region.objects.count(), 0)
+
+    def test_to_bool_rejects_other_values(self):
+        self.assertTrue(to_bool("TRUE"))
+        self.assertFalse(to_bool("FALSE"))
+        with self.assertRaises(CommandError):
+            to_bool("true")
