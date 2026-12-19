@@ -213,7 +213,7 @@ LLM으로 초안을 만든 뒤 사람이 스프레드시트에서 검수하고,
 django-import-export로 Django Admin에 가져와 관리합니다.
 
 v2: 소비기한 기준값의 LLM 초안·검수(ADM-01 2차)는 제외합니다.
-재료 그룹 100~150개(현재 초안 154개)를 시드 CSV(ingredients/seed_data/ingredient_groups.csv, ingredients.csv)로 관리하고,
+재료 그룹 154개를 시드 CSV(ingredients/seed_data/ingredient_groups.csv)로 관리하고,
 표준 재료는 그룹마다 같은 이름으로 하나씩 자동 생성합니다.
 ```
 
@@ -259,7 +259,7 @@ v2 적재 규칙:
 	- 그룹명 '계란' 유지 (와이어프레임의 '달걀' 칩은 '계란'으로 표시)
 	- 치즈는 종류별 그룹 (치즈·모짜렐라치즈·파마산치즈·크림치즈), 고기는 부위 이름이 있으면 따로 (닭가슴살 등)
 	- 기본 보관 위치(default_storage)를 시드 CSV의 열로 추가 → 표준 재료 자동 생성 시 ingredient.default_storage에 사용
-	  (테이블 컬럼으로 둘지, CSV에만 두고 ingredient에만 반영할지는 구현 시 결정)
+	  (테이블 컬럼으로 두지 않고 CSV에만 두며, 시드 명령이 ingredient.default_storage에 반영)
 	- 분류가 '음료·소스·양념'인 그룹(양념)은 날짜 없이 "계속 있음"으로 표시하고 먼저 쓸 재료 계산에서 제외
 	- 검색: GET /ingredient-groups/ 에 search 조건 추가 (group_name pg_trgm 유사도)
 ```
