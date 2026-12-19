@@ -14,9 +14,12 @@ SEED_DIR = Path(__file__).resolve().parents[2] / "seed_data"
 # 일반구가 있는 시는 구만 남김, 세종은 시·도명을 그대로 사용
 REGION_CSV = SEED_DIR / "regions.csv"
 
-# 재료 그룹·표준 재료 시드 (그룹은 대영, 표준 재료·기준값은 종윤이 관리)
+# 재료 그룹 시드 (표준 재료는 그룹마다 같은 이름으로 자동 생성)
 GROUP_CSV = SEED_DIR / "ingredient_groups.csv"
-INGREDIENT_CSV = SEED_DIR / "ingredients.csv"
+
+# v2는 소비기한을 쓰지 않아서 기본 보관 위치 일수에 넣는 형식값
+# 기존 계산(구매일 + 일수)이 남아 있어 임박·경과로 잡히지 않게 길게 둠
+FORMAL_DAYS = 365
 
 
 def read_csv(path):
@@ -31,13 +34,6 @@ def blank_to_none(value):
     if value == "":
         return None
     return value
-
-
-def to_days(value):
-    """일수 칸: 빈 칸이면 None(그 보관 방식 불가), 아니면 정수."""
-    if value == "":
-        return None
-    return int(value)
 
 
 def to_bool(value):
@@ -81,8 +77,14 @@ class Command(BaseCommand):
         inactive_count = Region.objects.exclude(region_code__in=codes).update(is_active=False)
 
         # 재료 그룹: 그룹명으로 찾아서 있으면 수정, 없으면 생성
-        groups = {}
-        for row in read_csv(GROUP_CSV):
+        # 대표 표준 재료: 그룹과 같은 이름으로 하나씩 (v2에서는 모든 재료가 presence)
+        group_rows = read_csv(GROUP_CSV)
+        created_count = 0
+        for row in group_rows:
+            storage = check_choice(
+                row["default_storage"], Ingredient.Storage.values, "default_storage"
+            )
+
             group, _ = IngredientGroup.objects.update_or_create(
                 group_name=row["group_name"],
                 defaults={
@@ -91,45 +93,31 @@ class Command(BaseCommand):
                     "is_featured": to_bool(row["is_featured"]),
                 },
             )
-            groups[row["group_name"]] = group
 
-        # 표준 재료: 재료명으로 찾아서 있으면 수정, 없으면 생성
-        ingredients = read_csv(INGREDIENT_CSV)
-        created_count = 0
-        for row in ingredients:
-            group_name = row["group_name"]
-            if group_name not in groups:
-                raise CommandError(
-                    f"{row['ingredient_name']}: 재료 그룹 CSV에 없는 그룹입니다 ({group_name})"
-                )
+            defaults = {
+                "group": group,
+                "default_storage": storage,
+                "fridge_days": None,
+                "freezer_days": None,
+                "room_days": None,
+                "opened_days": None,
+                "thawed_days": None,
+                "expiry_basis": Ingredient.ExpiryBasis.GENERAL,
+                "quantity_mode": Ingredient.QuantityMode.PRESENCE,
+                "default_unit": None,
+            }
+            # 일수가 None인 위치는 보관할 수 없는 곳으로 보기 때문에 기본 위치에만 형식값을 넣음
+            defaults[f"{storage}_days"] = FORMAL_DAYS
 
             _, created = Ingredient.objects.update_or_create(
-                ingredient_name=row["ingredient_name"],
-                defaults={
-                    "group": groups[group_name],
-                    "default_storage": check_choice(
-                        row["default_storage"], Ingredient.Storage.values, "default_storage"
-                    ),
-                    "fridge_days": to_days(row["fridge_days"]),
-                    "freezer_days": to_days(row["freezer_days"]),
-                    "room_days": to_days(row["room_days"]),
-                    "opened_days": to_days(row["opened_days"]),
-                    "thawed_days": to_days(row["thawed_days"]),
-                    "expiry_basis": check_choice(
-                        row["expiry_basis"], Ingredient.ExpiryBasis.values, "expiry_basis"
-                    ),
-                    "quantity_mode": check_choice(
-                        row["quantity_mode"], Ingredient.QuantityMode.values, "quantity_mode"
-                    ),
-                    "default_unit": blank_to_none(row["default_unit"]),
-                },
+                ingredient_name=row["group_name"],
+                defaults=defaults,
             )
             created_count += created
 
         self.stdout.write(
             self.style.SUCCESS(
                 f"시·군·구 {len(regions)}개 (비활성화 {inactive_count}개), "
-                f"재료 그룹 {len(groups)}개, 표준 재료 {len(ingredients)}개 적재 "
-                f"(신규 재료 {created_count}개)"
+                f"재료 그룹 {len(group_rows)}개, 대표 표준 재료 신규 {created_count}개"
             )
         )
