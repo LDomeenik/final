@@ -16,11 +16,14 @@
 | 재료 그룹에 기본 보관 위치 정보 추가 (시드 CSV 열), 보관 일수는 기본 위치에만 형식값 | 표준 재료 자동 생성에 기본 보관 위치가 필요 | ingredient_group (시드 CSV ingredient_groups.csv), ingredient.default_storage·*_days |
 | 그룹 분류 7개로 정리 (수산물·곡류·가루 신규) | 칩 묶음 제목 = 그룹 분류 | ingredient_group.category |
 | 재료 추가 검색은 그룹 검색 (pg_trgm 유사도) | 칩 화면에서 표준 재료 자동완성을 쓰지 않음 | ingredient_group (idx_group_name_trgm) |
-| 임박 소진(expiring_used) → 선입재고 소진 점수로 판정 기준 변경, 먼저 쓸 재료 비율(상위 30%)은 params로 관리 | 소비기한 제외에 따른 대체 | score_rule(expiring_used).params, recipe_completion.expiring_used_cnt, recommendation_impression.used_items |
+| 임박 소진(expiring_used) → 선입재고 소진 점수로 판정 기준 변경 (+3 고정, used_up과 겹치면 큰 쪽만), 먼저 쓸 재료 비율(상위 30%)은 params로 관리, 다 씀 점수는 요리 완료의 다 쓴 재료 체크에만 (칩 끄기는 점수 없음) | 소비기한 제외에 따른 대체 | score_rule(expiring_used).params, recipe_completion.expiring_used_cnt, recommendation_impression.used_items |
 | 감점 규칙(discarded·neglected) is_active = FALSE | 감점 제거 합의 | score_rule, score_event (배치 감점 유니크) |
-| 기한·폐기 기준 뱃지 교체 (조건 추후 결정), 뱃지 획득 시 추가 점수 | 리포트를 뱃지로 대체 | badge, user_badge, score_rule |
+| 기한·폐기 기준 뱃지 2개 교체 (이번 주 먼저 쓸 재료 모두 소진, 이번 주 요리한 날 4일), 뱃지 획득 시 추가 점수 (+3~5, 뱃지별 고정값) | 리포트를 뱃지로 대체 | badge, user_badge, score_rule |
 | 지역 랭킹 신규 (시·군·구 기준 주간 점수, 비공개 계정 제외) | v1 확장 기능 '동네 랭킹'을 지역 기준으로 당겨옴 | weekly_score, users.region_code·is_public, region |
-| 장보기 메모 신규 (데이터 구조 추후 결정) | 와이어프레임 v2 | 12장 (후보 컬럼만) |
+| 장보기 메모 신규 (REC-08, 재료 그룹 연결(선택) + 직접 입력) | 와이어프레임 v2 | shopping_memo (12장) |
+| 오늘의 냉장고 카드(REC-02) 제외 | 메인(첫 화면)은 레시피 목록 중심 | recommendation_request.trigger(welcome)·dismissed, idx_request_welcome (v2 미사용) |
+| 챌린지는 별도 규칙·테이블 없이 "이번 주 요리한 날 N/4일" 뱃지 진행 표시로 합침 | 챌린지 규칙을 따로 두지 않기로 합의 | badge, recipe_completion (조회로 계산) |
+| 칩 정렬 규칙 확정 (분류 묶음 안에서 오래된 순 → 가나다순, 양념은 가나다순), 색 강조 제외 | 화면 표시 합의 | 5장 선입재고 규칙 |
 
 v1: ../Data_Specification.md (12회차 초기 기획, 2026-12-19 범위 축소 전)
 
@@ -95,7 +98,7 @@ v2 (2026-12-19 범위 축소):
   - 댓글·이미지·반응은 공통 게시글(post)에 연결하고, 피드와 나눔 전용 정보는 각 상세 테이블에 저장
 - **날짜 기준은 한국 시간**
   - 시각은 TIMESTAMPTZ로 저장하고, 일·주 단위 집계와 주간 점수는 Asia/Seoul 기준으로 계산 (한 주 = 월요일 00:00 ~ 일요일 23:59)
-  - 오늘의 냉장고 카드의 "하루"만 예외적으로 05시 기준 (야식 시간대가 자정을 넘기 때문)
+  - 오늘의 냉장고 카드의 "하루"만 예외적으로 05시 기준 (야식 시간대가 자정을 넘기 때문) **(v2 미사용: 오늘의 냉장고 카드 제외)**
 - **리포트 계산은 View로 정의** **(v2 미사용: 리포트 제거, 뱃지로 대체)**
   - 식비·폐기 금액·활용률 계산식을 View로 고정하여 화면, API, 분석에서 같은 기준을 사용
 - **접근 권한 (v2)**
@@ -676,11 +679,12 @@ v2: 재고는 선입재고(넣은 날짜 = purchase_date)와 있음/없음만 �
 | :--- | --- |
 | 넣은 날짜 | inventory_item.purchase_date (캡처 인식 구매일 또는 직접 추가 시 입력한 날짜) |
 | 같은 재료 재구매 | 구매 건을 별도 행으로 저장 (기존 재고 모델 그대로) |
-| 화면 표시 | 재료 그룹별 칩 하나 + active 건 중 가장 오래된 purchase_date + ×N (N = active 건 수), 넣은 순서 정렬 (색 표시 없음) |
+| 화면 표시 | 재료 그룹별 칩 하나 + active 건 중 가장 오래된 purchase_date("N일째" 표기) + ×N (N = active 건 수), 색 강조 없이 순서로만 구분 |
+| 칩 정렬 | 분류 묶음 안에서 N일째 큰 순 (= 남은 건 중 가장 오래된 purchase_date가 오래된 순), 같으면 가나다순. 양념은 날짜 표시 없이 가나다순 |
 | 요리 완료 "다 씀" | 체크한 재료 그룹의 가장 오래된 active 건 하나만 used_up (선입선출, 새로 산 건 유지), 남은 건이 있으면 "1건 더 있음" 표시 |
-| 칩 끄기 | 그 재료 그룹의 active 건 모두 used_up ("전부 다 씀" 선택지는 없음) |
+| 칩 끄기 | 그 재료 그룹의 active 건 모두 used_up ("전부 다 씀" 선택지는 없음), 점수 없음 (버린 경우도 포함되므로) |
 | 버림 | 별도 처리 없이 칩 끄기·다 씀으로 없음 처리 (discarded 미사용, 감점 없음) |
-| 양념 | 분류가 '음료·소스·양념'인 그룹은 날짜 없이 "계속 있음"으로 표시, 먼저 쓸 재료 계산에서 제외 |
+| 양념 | 분류가 '음료·소스·양념'인 그룹은 날짜 없이 "계속 있음"으로 표시, 먼저 쓸 재료 계산과 추천의 "지금 바로 만들 수 있어요"·"하나만 더 있으면" 계산에서 제외 |
 | 먼저 쓸 재료 | 양념을 뺀 재료를 그룹 단위로 가장 오래된 purchase_date 순으로 줄 세워 상위 30%(올림, 최소 1개), 경계에 걸친 날짜는 통째로 뺌 (모두 같은 날이면 먼저 쓸 재료 없음), 비율은 score_rule(expiring_used).params로 Admin 조정 |
 | 처리 취소 | 유지 (다 씀 체크 취소), 금액·기한 관련 규칙만 삭제 |
 
@@ -896,11 +900,12 @@ Indexes:
 노출 시점의 정보는 이후 재현할 수 없으므로 MVP 단계부터 저장하며,
 이후 개인화 랭킹 모델(CatBoost)의 학습 데이터로도 사용합니다.
 
-접속 시 띄우는 "오늘의 냉장고" 카드의 추천도 같은 테이블에 기록합니다.
+접속 시 띄우는 "오늘의 냉장고" 카드의 추천도 같은 테이블에 기록합니다. (v2: 오늘의 냉장고 카드 제외)
 비회원 레시피 보기(시작 화면)는 키워드 매칭만 사용하며 기록을 남기지 않습니다. (v2: 비회원 레시피 보기 제외, 비로그인은 레시피 목록·상세만)
 
 v2: 추천은 내 재료(칩 = 재료 그룹) 기준입니다. "임박 재료" 대신 "먼저 쓸 재료"(5장 선입재고 규칙)를 쓰는 레시피를 위로 올리고,
 "지금 바로 만들 수 있어요", "하나만 더 있으면"(부족 재료 1개, 장보기 메모에 추가 버튼)으로 나누어 보여 줍니다.
+"지금 바로 만들 수 있어요"·"하나만 더 있으면"은 양념(분류 '음료·소스·양념')을 제외하고 셉니다.
 한 문장 요청(임베딩) 추천은 유지합니다.
 ```
 
@@ -927,7 +932,7 @@ Foreign Key:
 
 Indexes:
 	- idx_request_user_time (user_id, created_at): 사용자별 요청 조회용
-	- idx_request_welcome (user_id, trigger, meal_slot, created_at): 시간대별 환영 카드 노출 여부 확인용
+	- idx_request_welcome (user_id, trigger, meal_slot, created_at): 시간대별 환영 카드 노출 여부 확인용 (v2 미사용)
 	- idx_request_cache (user_id, inventory_hash, created_at): 캐시 조회용
 
 설계 목적:
@@ -936,16 +941,16 @@ Indexes:
 
 적재 규칙:
 	- trigger로 요청 경로를 구분
-		· welcome: 오늘의 냉장고 카드
+		· welcome: 오늘의 냉장고 카드 **(v2 미사용: 오늘의 냉장고 카드 제외)**
 		· home: 레시피 화면·홈 자동 추천
 		· refresh: 새로 추천 받기 (캐시 사용 안 함, 이전 노출 레시피 후순위)
 		· ingredient: 특정 재료로 추천
 		· query: 한 문장 요청 추천 (query_text 필수)
 	- meal_slot은 한국 시간 기준 시간대
 	  (breakfast 05~10시 / lunch 10~14시 / snack 14~17시 / dinner 17~22시 / late_night 22~05시)
-	- welcome 카드의 "하루"는 05시 기준 (00~05시 요청은 전날로 봄), dismissed도 같은 기준
+	- welcome 카드의 "하루"는 05시 기준 (00~05시 요청은 전날로 봄), dismissed도 같은 기준 **(v2 미사용)**
 	- input_snapshot: 임박 재료 [{item_id, ingredient_id, days_left, remaining_value}], 보유 재료 그룹 목록
-	  (v2: 임박 재료 대신 먼저 쓸 재료, days_left·remaining_value 미사용, 항목 구성은 구현 시 확정)
+	  (v2: 임박 재료 대신 먼저 쓸 재료, days_left·remaining_value 미사용, 항목 구성은 구현 시 결정)
 	- query_text: 사용자가 입력한 요청 문장 (100자 이내), 프롬프트에는 지시가 아닌 데이터로 전달
 	- inventory_hash: 임박 재료·보유 재료 그룹 조합 + meal_slot의 해시 (v2: 임박 재료 → 먼저 쓸 재료),
 	  같은 날 같은 해시의 성공 요청이 있으면 결과를 재사용 (cache_hit = TRUE, cached_from 연결)
@@ -954,14 +959,14 @@ Indexes:
 	- LLM 응답은 Pydantic 스키마로 검증하고, 후보 밖 recipe_id가 있으면 validation_errors에 기록하고 해당 항목은 제외
 	- LLM 호출 실패 또는 유효 항목이 없으면 검색 상위 후보로 대체 추천하고 status = fallback
 	- query 요청에서 관련 후보가 없거나 LLM이 요리와 무관한 요청으로 판단하면 status = off_topic (노출 없음)
-	- 환영 카드에서 "오늘은 그만 보기"를 누르면 dismissed = TRUE, 같은 하루에는 환영 카드를 다시 띄우지 않음
+	- 환영 카드에서 "오늘은 그만 보기"를 누르면 dismissed = TRUE, 같은 하루에는 환영 카드를 다시 띄우지 않음 **(v2 미사용)**
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
 | :--- | --- | --- | --- | --- | --- |
 | **request_id** | UUID | N | PK | 추천 요청 식별자 | |
 | **user_id** | BIGINT | N | FK | 사용자 | |
-| **trigger** | VARCHAR(15) | N | | 요청 경로 | welcome / home / refresh / ingredient / query |
+| **trigger** | VARCHAR(15) | N | | 요청 경로 | welcome / home / refresh / ingredient / query (v2: welcome 미사용) |
 | **meal_slot** | VARCHAR(10) | Y | | 시간대 | breakfast / lunch / snack / dinner / late_night |
 | **query_text** | VARCHAR(100) | Y | | 요청 문장 | query만 |
 | **input_snapshot** | JSONB | N | | 입력 재고 스냅샷 | |
@@ -979,7 +984,7 @@ Indexes:
 | **llm_ms** | INT | Y | | LLM 응답 시간 (ms) | |
 | **input_tokens** | INT | Y | | 입력 토큰 수 | |
 | **output_tokens** | INT | Y | | 출력 토큰 수 | |
-| **dismissed** | BOOLEAN | N | | 오늘은 그만 보기 | welcome만 사용, 기본값 FALSE |
+| **dismissed** | BOOLEAN | N | | 오늘은 그만 보기 | welcome만 사용, 기본값 FALSE, v2 미사용 (기본값 유지) |
 | **created_at** | TIMESTAMPTZ | N | | 요청 시각 | |
 
 #### recommendation_impression
@@ -1005,7 +1010,7 @@ Indexes:
 
 적재 규칙:
 	- rank는 LLM이 정한 최종 순서 (fallback이면 검색 순서)
-	- 오늘의 냉장고 카드는 실제로 보여준 레시피만 노출로 기록 (처음 1개, "다른 추천 보기"를 누를 때마다 다음 순위 1개)
+	- 오늘의 냉장고 카드는 실제로 보여준 레시피만 노출로 기록 (처음 1개, "다른 추천 보기"를 누를 때마다 다음 순위 1개) **(v2 미사용)**
 	- features에는 노출 시점의 매칭 재료 수, 임박 재료 수, 최소 남은 일수, 겹침 점수, 검색 유사도 등을 저장
 	  (v2: 임박 재료 수 → 먼저 쓸 재료 수, 최소 남은 일수 미사용)
 	- 사용자가 추천 카드에서 레시피 상세로 이동하면 is_clicked = TRUE (클릭 기록 API)
@@ -1054,8 +1059,9 @@ Unique: request_key
 	- 차감된 이벤트의 value_delta 합계와 임박 재료 수를 요약 컬럼에 저장 (피드 배지·점수 사유 표시용)
 	  (v2: value_delta 합계 미사용, 임박 재료 수 → 소진한 먼저 쓸 재료 수)
 	- 추천을 거치지 않고 검색·피드에서 완료한 경우 impression_id는 NULL
-	- v2: 다 쓴 재료는 장보기 메모에 자동 추가 (12장, 데이터 구조 추후 결정)
-	- v2: 완료 후 점수·챌린지 진행을 표시하고 "피드에 자랑하기"로 feed_detail(brag)에 연결 (챌린지 세부 규칙 추후 결정)
+	- v2: 다 쓴 재료는 장보기 메모(shopping_memo, 12장)에 자동 추가 (같은 재료가 미완료로 이미 있으면 다시 추가하지 않음)
+	- v2: 완료 후 점수와 "이번 주 요리한 날 N/4일" 뱃지 진행을 표시하고 "피드에 자랑하기"로 feed_detail(brag)에 연결
+	  (챌린지는 별도 규칙·테이블 없이 이 뱃지 진행 표시로 합침, 요리한 날은 이번 주 완료 기록의 날짜 수로 세며 하루 여러 번 요리해도 1일)
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -1380,15 +1386,17 @@ Unique: code
 	- 가점 조건을 채우지 못하면 score_event를 만들지 않고, API 응답에 delta 0과 사유만 표시
 
 v2 규칙 (기존 규칙 틀(code·params)을 재사용하고 판정 기준만 변경):
-	- expiring_used → 선입재고 소진: 먼저 쓸 재료(5장 선입재고 규칙)를 다 씀 처리하면 가점
+	- expiring_used → 선입재고 소진: 먼저 쓸 재료(5장 선입재고 규칙)를 다 쓰면 +3 고정 (오래된 정도로 차등 없음, 묵히기 유도 방지)
 		· 조건: 등록 다음 날 이후 처리 (min_days_after_created 유지)
-		· 먼저 쓸 재료 비율(상위 30%)은 params에 두어 Admin에서 조정 (키 이름은 구현 시 확정)
+		· used_up(+2)과 겹치면 큰 쪽만 반영 (+3)
+		· 먼저 쓸 재료 비율(상위 30%)은 params에 두어 Admin에서 조정 (키 이름은 구현 시 결정)
 		· max_days_left 등 남은 일수 조건은 v2 미사용
 	- used_up(다 씀 +2), shared_done(나눔 +3) 유지
+	- 다 씀 점수(expiring_used·used_up)는 요리 완료의 다 쓴 재료 체크에만 적용, 칩 끄기는 점수 없음 (버린 경우도 포함되므로)
 	- discarded, neglected → is_active = FALSE (행은 남김)
 	- 하루 가점 상한 유지
-	- 뱃지 획득 시 추가 점수: 작은 고정값, 값과 저장 위치(규칙 코드 추가 여부 등)는 추후 결정, Admin에서 조정
-	- 이번 주 챌린지(예: 장 안 보고 6끼 해 먹기) 세부 규칙은 추후 결정
+	- 뱃지 획득 시 추가 점수: +3~5 고정 (뱃지별 값, Admin에서 조정), 저장 위치(badge 컬럼 추가 또는 score_rule 규칙 코드 추가)는 구현 시 결정
+	- 챌린지: 별도 규칙 없음, "이번 주 요리한 날 N/4일" 뱃지 진행 표시로 합침 (badge 참고)
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -1435,7 +1443,7 @@ Indexes:
 		· 재고 이벤트: inventory_event_id + item_id
 		· 나눔 완료: post_id + item_id(연결된 재고가 있으면)
 		· 방치 감점 배치: item_id만 **(v2 미사용)**
-		· v2 뱃지 보너스: 연결 방식 추후 결정
+		· v2 뱃지 보너스: 연결 방식은 구현 시 결정 (보너스 값 저장 위치와 함께)
 	- week_start는 이벤트가 반영되는 주의 월요일, effective_date는 반영 날짜 (한국 시간)
 	- delta는 규칙 적용 후 실제 반영된 점수 (하루 상한으로 잘린 경우 잘린 값)
 	- 재고 이벤트가 reverted로 취소되면 반대 부호의 score_event를 생성하고 reverted_score_event_id로 연결,
@@ -1512,10 +1520,13 @@ Unique: code
 
 v2 뱃지 (리포트 대체):
 	- weekly_zero_waste, weekly_all_expiring_used는 기한·폐기 기준이라 선입재고·요리 횟수 기준 뱃지로 교체
-		· 구체 조건·코드는 추후 결정 (후보: 이번 주 먼저 쓸 재료 모두 소진, 장 안 보고 N끼)
-		· 기존 두 행은 삭제하지 않고 교체 방식(is_active = FALSE 후 새 행 추가 또는 같은 행 수정)은 추후 결정
+		· weekly_zero_waste → "이번 주 먼저 쓸 재료 모두 소진"
+		· weekly_all_expiring_used → "이번 주 요리한 날 4일" (하루 여러 번 요리해도 1일)
+		· 새 뱃지의 코드명은 구현 시 결정
+		· 기존 두 행은 삭제하지 않고 교체 방식(is_active = FALSE 후 새 행 추가 또는 같은 행 수정)은 구현 시 결정
 	- streak_80_3weeks, first_capture, first_share 유지
-	- 뱃지 획득 시 추가 점수 (작은 고정값, 값은 추후 결정·Admin 조정, 8장 score_rule 참고)
+	- 뱃지 획득 시 추가 점수: +3~5 고정 (뱃지별 값, Admin 조정, 8장 score_rule 참고)
+	- 챌린지는 별도 규칙 없이 "이번 주 요리한 날 N/4일" 뱃지의 진행 표시로 합침 (진행 값은 저장하지 않고 recipe_completion에서 계산)
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -1548,7 +1559,7 @@ Unique:
 	- 주간·연속 뱃지는 월요일 배치에서 판정, 첫 달성 뱃지는 해당 이벤트 발생 시 즉시 판정
 	- 프로필에는 뱃지별 획득 횟수로 표시 (예: 폐기 0원 주간 ×3), 비공개 계정은 승인된 팔로워와 본인에게만 표시
 	- 획득 시 notification(badge_earned) 생성
-	- v2: 획득 시 뱃지 추가 점수를 함께 반영 (값·기록 방식 추후 결정)
+	- v2: 획득 시 뱃지 추가 점수(+3~5, 뱃지별 값)를 함께 반영 (기록 방식은 구현 시 결정)
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -1571,6 +1582,7 @@ Unique:
 
 내 행동에 대한 즉시 피드백(점수 변화 등)은 알림이 아니라 해당 API 응답으로 전달하며,
 접속 시 표시하는 "오늘의 냉장고" 카드도 알림이 아닌 recommendation_request(trigger = welcome)로 관리합니다.
+(v2: 오늘의 냉장고 카드 제외)
 ```
 
 ### 알림 데이터 테이블 목록
@@ -1830,7 +1842,7 @@ users ─< user_badge >─ badge
 users ─< notification
 
 (v2) region ─< users ── weekly_score  → 지역 랭킹 (조회로 계산)
-(v2) users ─< 장보기 메모 >─ ingredient_group  (데이터 구조 추후 결정)
+(v2) users ─< shopping_memo >─ ingredient_group  (group_id NULL 허용)
 
 (─< : 1 대 N 관계)
 ```
@@ -1852,7 +1864,7 @@ users ─< notification
 - **인식 평가 경로**: capture_item의 predicted_* ↔ confirmed_* 비교
 - **추천 평가 경로**: recommendation_request(candidates, status, query_text) + recommendation_impression(is_clicked) + recipe_completion
 - **금액 집계 경로**: inventory_item.purchase_price(식비) + capture.food_*(할인·배송비) / inventory_event.value_delta(소비·폐기·나눔, effective_date) → 리포트 View **(v2 미사용)**
-- **장보기 메모 경로 (v2)**: recipe_completion(다 쓴 재료) / 추천 "하나만 더 있으면"(부족 재료) → 장보기 메모 (데이터 구조 추후 결정)
+- **장보기 메모 경로 (v2)**: recipe_completion(다 쓴 재료) / 추천 "하나만 더 있으면"(부족 재료) / 직접 입력 → shopping_memo (같은 재료가 미완료로 있으면 추가하지 않음)
 
 ---
 
@@ -1860,7 +1872,7 @@ users ─< notification
 
 ```
 v2에서 새로 생긴 기능(지역 랭킹, 장보기 메모)의 데이터 기준입니다.
-지역 랭킹은 기존 테이블 조회로 계산하고, 장보기 메모는 데이터 구조를 추후 결정합니다.
+지역 랭킹은 기존 테이블 조회로 계산하고, 장보기 메모는 shopping_memo 테이블로 관리합니다.
 ```
 
 ### 지역 랭킹
@@ -1888,28 +1900,41 @@ v2에서 새로 생긴 기능(지역 랭킹, 장보기 메모)의 데이터 기�
 | **score** | 주간 점수 (current_score 또는 final_score) |
 | **rank** | 지역 내 순위 |
 
-### 장보기 메모 (추후 결정)
+### 장보기 메모 (REC-08)
+
+#### shopping_memo
 
 ```
+테이블명: shopping_memo (테이블·컬럼 이름은 구현 시 결정)
+
+Primary Key: memo_id
+
+Foreign Key:
+	- user_id → users.id
+	- group_id → ingredient_group.group_id (NULL 허용)
+
+그레인(1행 정의): 1 row = 사용자 1명의 장보기 메모 항목 1개
+
 설계 목적:
 	- 다 쓴 재료와 "하나만 더 있으면"의 부족 재료를 다음 장보기 목록으로 모음 (와이어프레임 v2)
 
-적재 규칙 (확정된 것만):
-	- 요리 완료에서 다 쓴 재료는 자동 추가
-	- 추천 "하나만 더 있으면"에서 부족 재료 1개를 수동 추가
-
-데이터 구조: 추후 결정 (아래는 후보 컬럼이며 확정 아님)
+적재 규칙:
+	- 재료 그룹에 연결(선택)하고, 목록에 없는 재료는 group_id를 NULL로 두고 name에 직접 입력
+	- 자동 추가: 요리 완료에서 다 쓴 재료
+	- 수동 추가: 추천 "하나만 더 있으면"의 버튼, 직접 입력
+	- 같은 재료(같은 사용자 × 같은 재료 그룹)가 미완료(is_done = FALSE)로 이미 있으면 다시 추가하지 않음
+	  (제약으로 둘지 애플리케이션에서 검증할지, 직접 입력 항목의 중복 판단은 구현 시 결정)
+	- 완료(is_done = TRUE)와 삭제 가능
 ```
 
-| 후보 컬럼 | 설명 | 비고 |
-| :--- | --- | --- |
-| user_id | 사용자 | users.id |
-| group_id | 재료 그룹 (칩 단위) | ingredient_group.group_id |
-| source | 추가 경로 | 자동(요리 완료) / 수동(하나만 더 있으면) |
-| completion_id | 자동 추가된 요리 완료 | recipe_completion, 자동일 때 |
-| recipe_id | 수동 추가한 레시피 | 하나만 더 있으면에서 추가할 때 |
-| is_done | 구매 체크 여부 | |
-| created_at | 추가 시각 | |
+| 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
+| :--- | --- | --- | --- | --- | --- |
+| **memo_id** | BIGSERIAL | N | PK | 메모 항목 식별자 | |
+| **user_id** | BIGINT | N | FK | 사용자 | |
+| **group_id** | BIGINT | Y | FK | 재료 그룹 (칩 단위) | 직접 입력한 재료는 NULL |
+| **name** | VARCHAR(50) | N | | 재료 이름 | 그룹 연결 시 그룹명, 아니면 직접 입력한 이름 |
+| **is_done** | BOOLEAN | N | | 완료(구매) 여부 | 기본값 FALSE |
+| **created_at** | TIMESTAMPTZ | N | | 추가 시각 | |
 
 ---
 
