@@ -1,3 +1,4 @@
+import json
 from io import StringIO
 from unittest.mock import patch
 
@@ -8,15 +9,18 @@ from django.test import TestCase, override_settings
 
 from ingredients.models import IngredientGroup
 
-from .models import Recipe, RecipeIngredient
+from .models import EMBEDDING_DIMENSIONS, Recipe, RecipeIngredient
 from .services import (
+    EmbeddingError,
     RecipeApiCodeError,
     RecipeApiError,
     RecipeSplitError,
     SplitIngredient,
+    build_embedding_text,
     build_group_map,
     build_steps,
     clean_step_text,
+    embed_text,
     fetch_recipe_page,
     read_page,
     save_recipe_ingredients,
@@ -386,3 +390,139 @@ class SplitRecipeIngredientsTests(TestCase):
     def test_missing_key_raises(self, mock_split):
         with self.assertRaises(CommandError):
             self.run_command()
+
+
+# 테스트용 레시피 재료
+def create_recipe_ingredient(recipe, name, sort_order):
+    return RecipeIngredient.objects.create(
+        recipe=recipe,
+        raw_text=f"{name} 10g",
+        ingredient_name=name,
+        match_source=RecipeIngredient.MatchSource.LLM,
+        sort_order=sort_order,
+    )
+
+
+# 임베딩할 글
+class BuildEmbeddingTextTests(TestCase):
+    def test_joins_name_dish_type_and_ingredients(self):
+        recipe = create_recipe(Recipe.Source.PUBLIC, "1")
+        recipe.dish_type = "반찬"
+        create_recipe_ingredient(recipe, "양파", 2)
+        create_recipe_ingredient(recipe, "두부", 1)
+
+        self.assertEqual(build_embedding_text(recipe), "두부조림 / 반찬 / 두부, 양파")
+
+    def test_empty_parts_are_left_out(self):
+        recipe = create_recipe(Recipe.Source.PUBLIC, "1")
+
+        self.assertEqual(build_embedding_text(recipe), "두부조림")
+
+
+# 임베딩 호출 (실제로 부르지 않고 가짜 응답을 씀)
+@override_settings(EMBEDDING_API_KEY="test-key", EMBEDDING_BASE_URL="https://example.com/v1beta")
+@patch("recipes.services.urlopen")
+class EmbedTextTests(TestCase):
+    def set_response(self, mock_urlopen, size):
+        data = {
+            "embedding": {
+                "values": [0.1] * size,
+            }
+        }
+        response = mock_urlopen.return_value.__enter__.return_value
+        response.read.return_value = json.dumps(data).encode("utf-8")
+
+    def test_returns_values(self, mock_urlopen):
+        self.set_response(mock_urlopen, EMBEDDING_DIMENSIONS)
+
+        values = embed_text("두부조림")
+
+        self.assertEqual(len(values), EMBEDDING_DIMENSIONS)
+        request = mock_urlopen.call_args.args[0]
+        self.assertEqual(
+            request.full_url,
+            "https://example.com/v1beta/models/gemini-embedding-2:embedContent",
+        )
+
+    def test_wrong_dimensions_raises(self, mock_urlopen):
+        self.set_response(mock_urlopen, 10)
+
+        with self.assertRaises(EmbeddingError):
+            embed_text("두부조림")
+
+    def test_connection_error_raises(self, mock_urlopen):
+        mock_urlopen.side_effect = TimeoutError()
+
+        with self.assertRaises(EmbeddingError):
+            embed_text("두부조림")
+
+    @override_settings(EMBEDDING_API_KEY="")
+    def test_missing_key_raises_without_call(self, mock_urlopen):
+        with self.assertRaises(EmbeddingError):
+            embed_text("두부조림")
+
+        self.assertEqual(mock_urlopen.call_count, 0)
+
+
+# embed_recipes 명령
+@override_settings(EMBEDDING_API_KEY="test-key", EMBEDDING_BASE_URL="https://example.com/v1beta")
+@patch("recipes.services.time.sleep")
+@patch("recipes.services.embed_text")
+class EmbedRecipesTests(TestCase):
+    def setUp(self):
+        self.vector = [0.1] * EMBEDDING_DIMENSIONS
+        self.first = create_recipe(Recipe.Source.PUBLIC, "1")
+        self.second = create_recipe(Recipe.Source.PUBLIC, "2", name="김치찌개")
+
+    def run_command(self):
+        out = StringIO()
+        call_command("embed_recipes", stdout=out)
+        return out.getvalue()
+
+    def test_second_run_skips_embedded_recipes(self, mock_embed, mock_sleep):
+        mock_embed.return_value = self.vector
+
+        self.run_command()
+        output = self.run_command()
+
+        self.assertEqual(mock_embed.call_count, 2)
+        self.assertIn("임베딩 0건, 건너뜀 2건", output)
+
+    def test_only_changed_recipe_is_embedded_again(self, mock_embed, mock_sleep):
+        mock_embed.return_value = self.vector
+        self.run_command()
+        create_recipe_ingredient(self.first, "두부", 1)
+
+        output = self.run_command()
+
+        mock_embed.assert_called_with("두부조림 / 두부")
+        self.assertIn("임베딩 1건, 건너뜀 1건", output)
+
+    def test_other_model_is_embedded_again(self, mock_embed, mock_sleep):
+        mock_embed.return_value = self.vector
+        self.run_command()
+        Recipe.objects.filter(pk=self.first.pk).update(embedding_model="old-model")
+
+        output = self.run_command()
+
+        self.assertIn("임베딩 1건, 건너뜀 1건", output)
+
+    def test_failure_stops_and_keeps_saved(self, mock_embed, mock_sleep):
+        # 첫 레시피는 성공, 두 번째는 다섯 번 모두 실패
+        mock_embed.side_effect = [self.vector] + [EmbeddingError("실패")] * 5
+
+        with self.assertRaises(CommandError):
+            self.run_command()
+
+        self.assertEqual(mock_embed.call_count, 6)
+        self.first.refresh_from_db()
+        self.second.refresh_from_db()
+        self.assertIsNotNone(self.first.embedding)
+        self.assertIsNone(self.second.embedding)
+
+    @override_settings(EMBEDDING_API_KEY="")
+    def test_missing_key_raises(self, mock_embed, mock_sleep):
+        with self.assertRaises(CommandError):
+            self.run_command()
+
+        self.assertEqual(mock_embed.call_count, 0)
