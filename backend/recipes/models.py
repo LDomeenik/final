@@ -1,15 +1,18 @@
 from django.conf import settings
 from django.contrib.postgres.indexes import GinIndex
 from django.db import models
+from pgvector.django import HnswIndex, VectorField
 
 from ingredients.models import IngredientGroup
+
+# 임베딩 모델(gemini-embedding-2)에 요청하는 차원, 바꾸면 마이그레이션 필요
+EMBEDDING_DIMENSIONS = 1536
 
 
 # 레시피 (공공 / 사용자 공유)
 class Recipe(models.Model):
     """
     추천 후보인 공공 레시피와 사용자가 공유한 레시피를 같은 구조로 저장합니다.
-    임베딩 컬럼(embedding, embedding_model, embedding_text_hash)은 ADM-02 2차 PR에서 추가합니다.
 
     - recipe_id: 레시피 식별자
     - source: 출처 (public: COOKRCP01 / user: 사용자 공유)
@@ -25,6 +28,9 @@ class Recipe(models.Model):
     - raw_payload: 원본 API 응답 (공공 레시피만)
     - is_recommendable: RAG 추천 후보 여부 (공공 기본 TRUE, 사용자는 MVP에서 FALSE)
     - is_active: 사용 여부 (기본값: True)
+    - embedding: 레시피 임베딩 (메뉴명 / 요리 종류 / 재료명 목록)
+    - embedding_model: 임베딩 모델명
+    - embedding_text_hash: 임베딩한 글의 SHA-256 해시 (바뀐 레시피만 다시 임베딩)
     - created_at: 생성 시각
     - updated_at: 수정 시각
     """
@@ -64,6 +70,11 @@ class Recipe(models.Model):
     is_recommendable = models.BooleanField()
     is_active = models.BooleanField(default=True)
 
+    # 임베딩 전이거나 키가 없는 환경에서는 NULL
+    embedding = VectorField(dimensions=EMBEDDING_DIMENSIONS, null=True, blank=True)
+    embedding_model = models.CharField(max_length=50, null=True, blank=True)  # noqa: DJ001
+    embedding_text_hash = models.CharField(max_length=64, null=True, blank=True)  # noqa: DJ001
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -77,6 +88,12 @@ class Recipe(models.Model):
                 fields=["recipe_name"],
                 opclasses=["gin_trgm_ops"],
                 name="idx_recipe_name_trgm",
+            ),
+            # 요청 문장과 뜻이 가까운 레시피 검색용 (코사인 거리)
+            HnswIndex(
+                fields=["embedding"],
+                opclasses=["vector_cosine_ops"],
+                name="idx_recipe_embedding",
             ),
         ]
         constraints = [
