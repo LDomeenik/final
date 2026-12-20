@@ -195,3 +195,8 @@ FOODSAFETY_API_KEY = os.getenv("FOODSAFETY_API_KEY", "")
 
 # Claude API 키 (split_recipe_ingredients에서 사용)
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
+
+# 임베딩 API 키와 주소 (embed_recipes, 요청 문장 추천에서 사용)
+# 주소를 따로 둬서 GMS가 끝나면 .env만 바꿔 다른 곳으로 연결
+EMBEDDING_API_KEY = os.getenv("EMBEDDING_API_KEY", "")
+EMBEDDING_BASE_URL = os.getenv("EMBEDDING_BASE_URL", "")

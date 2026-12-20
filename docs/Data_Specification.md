@@ -308,7 +308,7 @@ Indexes:
 적재 시 LLM으로 재료를 한 줄씩 분리하고 재료 그룹에 매칭한 뒤 Admin에서 검수합니다.
 분량은 숫자로 변환하지 않고 원문 텍스트로 보존합니다.
 
-한 문장 요청 추천의 의미 검색을 위해 메뉴명·요리 종류·조리 방법·재료명을 임베딩하여 pgvector 컬럼에 저장합니다.
+한 문장 요청 추천의 의미 검색을 위해 메뉴명·요리 종류·재료명을 임베딩하여 pgvector 컬럼에 저장합니다.
 자동 추천은 재료 그룹 겹침 점수로 후보를 찾으므로 임베딩을 사용하지 않습니다.
 ```
 
@@ -371,7 +371,7 @@ Indexes:
 	- is_recommendable: RAG 추천 후보 포함 여부 (공공 레시피 기본 TRUE, 사용자 레시피는 MVP에서 FALSE)
 	- is_active: 사용 여부 (재료 매칭이 부실한 공공 레시피, 삭제된 게시글의 사용자 레시피는 FALSE)
 	- 레시피가 비활성화되어도 이미 완료한 기록(recipe_completion)은 그대로 유지
-	- embedding_text = 메뉴명 + 요리 종류 + 조리 방법 + 재료명 목록, 이 텍스트의 SHA-256 해시를 embedding_text_hash에 저장
+	- embedding_text = 메뉴명 + 요리 종류 + 재료명 목록, 이 텍스트의 SHA-256 해시를 embedding_text_hash에 저장
 	- 맛·식감·특징 문구(LLM 생성)를 embedding_text에 더할지는 요청 문장 평가 결과로 결정
 ```
 
@@ -391,7 +391,7 @@ Indexes:
 | **raw_payload** | JSONB | Y | | 원본 API 응답 | 공공 레시피만 |
 | **is_recommendable** | BOOLEAN | N | | RAG 추천 후보 여부 | |
 | **is_active** | BOOLEAN | N | | 사용 여부 | 기본값 TRUE |
-| **embedding** | VECTOR | Y | | 레시피 임베딩 | 차원은 임베딩 모델 선정 후 확정 |
+| **embedding** | VECTOR(1536) | Y | | 레시피 임베딩 | gemini-embedding-2 |
 | **embedding_model** | VARCHAR(50) | Y | | 임베딩 모델명 | |
 | **embedding_text_hash** | CHAR(64) | Y | | 임베딩 원문 해시 | 재임베딩 판단용 |
 | **created_at** | TIMESTAMPTZ | N | | 생성 시각 | |

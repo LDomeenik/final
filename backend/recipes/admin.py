@@ -39,4 +39,6 @@ class RecipeAdmin(admin.ModelAdmin):
     )
     list_filter = ("source", "dish_type", "is_recommendable", "is_active")
     search_fields = ("recipe_name", "source_recipe_id")
+    # 명령이 채우는 값이라 수정 화면에서 숨김
+    exclude = ("embedding", "embedding_model", "embedding_text_hash")
     inlines = [RecipeIngredientInline]
