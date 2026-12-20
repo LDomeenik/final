@@ -30,7 +30,12 @@
           :style="{ '--bs-modal-width': width }"
           @click.self="close"
         >
-          <div :class="['modal-dialog modal-dialog-centered', { 'modal-dialog-scrollable': scrollable }]">
+          <div
+            :class="[
+              'modal-dialog modal-dialog-centered',
+              { 'modal-dialog-scrollable': scrollable },
+            ]"
+          >
             <div class="modal-content shadow-lg">
               <!-- 제목 + 닫기 버튼 (제목이 없으면 그리지 않음) -->
               <div v-if="title" class="modal-header">
