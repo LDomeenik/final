@@ -137,7 +137,8 @@ source .venv/Scripts/activate   # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py seed_reference    # 시·군·구, 재료 그룹·표준 재료 기준 데이터 (여러 번 실행해도 중복 없음)
-python manage.py import_recipes    # 공공 레시피 1,156건 수집 (.env의 FOODSAFETY_API_KEY 필요, 여러 번 실행해도 중복 없음)
+python manage.py loaddata recipes  # 공공 레시피 1,156건과 재료 매칭 결과 (seed_reference 다음에 실행)
+python manage.py embed_recipes     # 레시피 임베딩 (.env의 EMBEDDING_API_KEY 필요, 없으면 건너뛰어도 서버는 실행됨)
 python manage.py createsuperuser   # 이메일, 닉네임, 비밀번호
 python manage.py runserver
 ```

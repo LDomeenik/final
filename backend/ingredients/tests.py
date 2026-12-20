@@ -220,3 +220,13 @@ class SeedReferenceTests(TestCase):
         self.assertFalse(to_bool("FALSE"))
         with self.assertRaises(CommandError):
             to_bool("true")
+
+
+# fixture에서 재료 그룹을 이름으로 연결
+class IngredientGroupNaturalKeyTests(TestCase):
+    def test_group_is_found_by_natural_key(self):
+        group = IngredientGroup.objects.create(group_name="양파", category="채소·과일")
+
+        found = IngredientGroup.objects.get_by_natural_key(*group.natural_key())
+
+        self.assertEqual(found, group)

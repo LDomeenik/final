@@ -1,6 +1,12 @@
 from django.db import models
 
 
+# fixture에서 재료 그룹을 이름으로 찾음 (DB마다 그룹 번호가 달라서)
+class IngredientGroupManager(models.Manager):
+    def get_by_natural_key(self, group_name):
+        return self.get(group_name=group_name)
+
+
 # 재료 그룹 (레시피 매칭 단위)
 class IngredientGroup(models.Model):
     """
@@ -24,6 +30,7 @@ class IngredientGroup(models.Model):
 
     is_featured = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    objects = IngredientGroupManager()
 
     # 데이터베이스 정의
     class Meta:
@@ -32,6 +39,10 @@ class IngredientGroup(models.Model):
 
     def __str__(self):
         return self.group_name
+
+    # fixture에 번호 대신 그룹명으로 저장
+    def natural_key(self):
+        return (self.group_name,)
 
 
 # 표준 재료 (소비기한 관리 단위)
