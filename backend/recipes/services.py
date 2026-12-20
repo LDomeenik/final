@@ -380,3 +380,15 @@ def embed_text(text):
     if len(values) != EMBEDDING_DIMENSIONS:
         raise EmbeddingError(f"{EMBEDDING_DIMENSIONS}차원이 아닙니다: {len(values)}차원")
     return values
+
+
+# 실패하면 정해진 횟수만큼 다시 시도 (레시피를 한꺼번에 임베딩할 때)
+def embed_text_with_retry(text):
+    last_error = None
+    for _ in range(RETRY_COUNT):
+        try:
+            return embed_text(text)
+        except EmbeddingError as error:
+            last_error = error
+            time.sleep(RETRY_WAIT_SECONDS)
+    raise EmbeddingError(f"{RETRY_COUNT}번 시도했지만 실패했습니다: {last_error}")
