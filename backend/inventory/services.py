@@ -699,3 +699,52 @@ def finish_inventory_item(item_id, event_type):
     score = apply_judgement(item.user, judgement, item=item, inventory_event=event, today=today)
 
     return event, score
+
+
+# ---------- v2 공통 함수: 보유·먼저 쓸 재료 (REC-01·03·04에서 사용) ----------
+
+# 양념 분류 이름 (ingredients 컬럼 정리 PR에서 '소스·양념'으로 바뀜)
+SEASONING_CATEGORY = "음료·소스·양념"
+
+
+# 보유 재료 그룹 (내 재료 N/M, 보유 여부 표시)
+def get_owned_group_ids(user):
+    """
+    active 재고가 1건 이상 있는 재료 그룹 ID를 반환합니다. (양념 포함)
+
+    - user: 재고 주인 (User)
+    - 반환: 재료 그룹 ID 집합 (set[int])
+    """
+
+    return set(
+        InventoryItem.objects.filter(user=user, status=InventoryItem.Status.ACTIVE)
+        .values_list("ingredient__group_id", flat=True)
+        .distinct()
+    )
+
+
+# 먼저 쓸 재료 규칙 (DB 없는 순수 함수)
+def select_use_first(group_dates, ratio=0.3):
+    """
+    그룹별 가장 오래된 넣은 날짜로 먼저 쓸 재료 그룹을 고릅니다. (양념은 호출 전에 제외)
+
+    - group_dates: {group_id: 가장 오래된 넣은 날짜} (dict[int, date])
+    - ratio: 상위 비율 (score_rule expiring_used의 use_first_ratio)
+    - 반환: 먼저 쓸 재료 그룹 ID 집합 (set[int])
+    """
+
+    raise NotImplementedError("INV-04 v2에서 구현 (동점 규칙 테스트 먼저)")
+
+
+# 먼저 쓸 재료 그룹 (추천·요리 완료 점수에서 같은 결과를 써야 함)
+def get_use_first_group_ids(user, today=None):
+    """
+    먼저 쓸 재료 그룹 ID를 반환합니다. (양념 제외, 없으면 빈 set)
+
+    - user: 재고 주인 (User)
+    - today: 기준 날짜 (None이면 오늘, 테스트용)
+    - 반환: 재료 그룹 ID 집합 (set[int])
+    """
+
+    # TODO(INV-04 v2): 그룹별 MIN(purchase_date) 집계 → select_use_first 호출
+    return set()
