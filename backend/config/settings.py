@@ -31,6 +31,7 @@ def env_bool(name, default=False):
 def env_list(name):
     return [v.strip() for v in os.getenv(name, "").split(",") if v.strip()]
 
+
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
