@@ -3,7 +3,6 @@
 판정 함수가 "어느 규칙의 몇 점인지" 정하고, record_score()가 잠금·상한·저장을 맡습니다.
 """
 
-import math
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -180,29 +179,3 @@ def judge_use_up(item, days_left, created_days_left, today):
         )
 
     return Judgement(ScoreRule.Code.USED_UP, used_up_rule.points, f"{name} 다 씀")
-
-
-# 버림 판정 (폐기 금액 비례 감점)
-def judge_discard(item, value):
-    """
-    버림 처리의 감점을 계산합니다. 등록일과 관계없이 적용합니다.
-
-    - item: 재고 (ingredient를 함께 불러온 것)
-    - value: 버린 금액 (원, 가격 미입력이면 None)
-    - 반환: Judgement
-    """
-    rule = get_rule(ScoreRule.Code.DISCARDED)
-    params = rule.params
-    name = item.ingredient.ingredient_name
-
-    # 가격 미입력: 기본 감점
-    if value is None:
-        return Judgement(
-            ScoreRule.Code.DISCARDED, params.get("no_price_points", -3), f"{name} 폐기"
-        )
-
-    # 1,000원당 기본 점수(-1), 올림, 최소 1단위·최대 max_penalty 단위
-    units = math.ceil(value / params.get("won_per_point", 1000))
-    units = min(max(units, 1), params.get("max_penalty", 10))
-
-    return Judgement(ScoreRule.Code.DISCARDED, rule.points * units, f"{name} {value:,}원어치 폐기")

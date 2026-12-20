@@ -10,12 +10,14 @@ import BlankLayout from '@/layouts/BlankLayout.vue'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
 
 const routes = [
+  // 첫 화면은 레시피 (v2: 홈과 레시피를 합침)
+  { path: '/', redirect: { name: 'recipes' } },
+
   // 상단 메뉴 없는 화면 (로그인 없이 접근 가능)
   {
     path: '/',
     component: BlankLayout,
     children: [
-      { path: '', name: 'start', component: () => import('@/views/start/StartView.vue') },
       { path: 'login', name: 'login', component: () => import('@/views/auth/LoginView.vue') },
       { path: 'signup', name: 'signup', component: () => import('@/views/auth/SignupView.vue') },
     ],
@@ -27,12 +29,11 @@ const routes = [
     component: DefaultLayout,
     meta: { requiresAuth: true },
     children: [
-      { path: 'home', name: 'home', component: () => import('@/views/home/HomeView.vue') },
-      { path: 'fridge', name: 'fridge', component: () => import('@/views/fridge/FridgeView.vue') },
       {
         path: 'recipes',
         name: 'recipes',
         component: () => import('@/views/recipe/RecipeListView.vue'),
+        meta: { requiresAuth: false }, // 비회원도 레시피 목록 열람 가능 (REC-04)
       },
       {
         path: 'recipes/:id',
@@ -40,12 +41,17 @@ const routes = [
         component: () => import('@/views/recipe/RecipeDetailView.vue'),
         meta: { requiresAuth: false }, // 비회원도 열람 가능 (REC-03)
       },
+      { path: 'fridge', name: 'fridge', component: () => import('@/views/fridge/FridgeView.vue') },
       {
         path: 'community',
         name: 'community',
         component: () => import('@/views/community/CommunityView.vue'),
       },
-      { path: 'report', name: 'report', component: () => import('@/views/report/ReportView.vue') },
+      {
+        path: 'ranking',
+        name: 'ranking',
+        component: () => import('@/views/ranking/RankingView.vue'),
+      },
       {
         path: 'notifications',
         name: 'notifications',

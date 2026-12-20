@@ -67,6 +67,17 @@ $toast-padding-x: 1.125rem;
 $toast-padding-y: 0.875rem;
 $toast-border-radius: $border-radius-lg;
 
+/* 상단 메뉴: 선택 안 된 메뉴는 회색 글자, 선택된 메뉴는 연한 초록 배경 (.nav-pills) */
+$nav-link-padding-y: 0.625rem; // 10px
+$nav-link-padding-x: 0.875rem; // 14px
+$nav-link-font-size: 0.9375rem; // 15px
+$nav-link-font-weight: 500;
+$nav-link-color: #3f4741;
+$nav-link-hover-color: #155c39;
+$nav-pills-border-radius: 10px;
+$nav-pills-link-active-bg: #e6f2ea;
+$nav-pills-link-active-color: #155c39;
+
 @import 'bootstrap/scss/bootstrap';
 
 /* 서비스 전용 버튼 모양 (Bootstrap의 button-variant로 만들어 .btn과 똑같이 동작) */

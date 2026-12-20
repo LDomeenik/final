@@ -1,6 +1,6 @@
 <!--
   로그인 화면입니다. (AUTH-02)
-  로그인에 성공하면 가려던 화면(redirect) 또는 홈으로 이동하고,
+  로그인에 성공하면 가려던 화면(redirect) 또는 레시피 화면으로 이동하고,
   실패하면 화면 이동 없이 서버가 보낸 메시지를 보여줍니다.
 -->
 <template>
@@ -72,8 +72,8 @@ async function submit() {
   loading.value = true
   try {
     await login(email.value, password.value)
-    // 가려던 주소가 있으면 그곳으로, 없으면 홈으로
-    router.push(route.query.redirect || { name: 'home' })
+    // 가려던 주소가 있으면 그곳으로, 없으면 레시피 화면으로
+    router.push(route.query.redirect || { name: 'recipes' })
   } catch (error) {
     errorMessage.value = error.message
   } finally {

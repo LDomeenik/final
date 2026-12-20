@@ -17,11 +17,10 @@
   --color-surface: #ffffff; /* 카드·헤더 */
   --color-surface-muted: #f1f3ef; /* 재료 아이콘 칸, 회색 배지 */
   --color-avatar-bg: #dce5df; /* 프로필 원 배경 */
-  --color-freezer-bg: #eaf2f7; /* 냉장고 그림의 냉동칸 배경 (v1 전용, #48에서 삭제) */
 
   /* 글자 */
   --color-text: var(--bs-body-color); /* 기본 글자 (bootstrap.scss의 $body-color) */
-  --color-text-sub: #3f4741; /* 메뉴 글자 */
+  --color-text-sub: #3f4741; /* 진한 보조 글자 (재료 넣기 표) */
   /* 보조 설명 (bootstrap.scss의 $body-secondary-color) */
   --color-text-muted: var(--bs-secondary-color);
 
@@ -32,13 +31,6 @@
   /* 경고 (오렌지) */
   /* 알림 숫자, 경고 아이콘, 삭제 버튼 (bootstrap.scss의 $danger) */
   --color-warning: var(--bs-danger);
-  --color-warning-text: #9a3412; /* D-1·D-2 배지 글자 (v1 전용) */
-  --color-warning-bg: #ffe7d9; /* D-1·D-2 배지 배경 (v1 전용) */
-  --color-warning-soft: #fff1e8; /* 기한 경과 안내 (v1 전용) */
-
-  /* 주의 (노랑, D-3, v1 전용) */
-  --color-caution-text: #7a5200;
-  --color-caution-bg: #fff4d6;
 
   /* 글꼴 */
   --font-base: var(--bs-body-font-family); /* bootstrap.scss의 $font-family-sans-serif */
