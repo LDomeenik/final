@@ -236,6 +236,7 @@ final/
 | `FOODSAFETY_API_KEY` | 식품안전나라 레시피 DB(COOKRCP01) 인증키 |
 | `LLM_API_KEY` | 비전·텍스트 LLM API 키 |
 | `EMBEDDING_API_KEY` | 임베딩 API 키 |
+| `EMBEDDING_BASE_URL` | 임베딩 API 주소 (GMS) |
 
 **`frontend/.env`**
 

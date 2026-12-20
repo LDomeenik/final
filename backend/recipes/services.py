@@ -3,18 +3,20 @@
 import_recipes 명령이 이 함수들을 불러서 사용합니다.
 """
 
+import hashlib
 import json
 import re
 import time
 from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
+from django.conf import settings
 from django.db import transaction
 from pydantic import BaseModel
 
 from ingredients.models import IngredientGroup
 
-from .models import Recipe, RecipeIngredient
+from .models import EMBEDDING_DIMENSIONS, Recipe, RecipeIngredient
 
 API_URL = "https://openapi.foodsafetykorea.go.kr/api/{key}/COOKRCP01/json/{start}/{end}"
 TIMEOUT_SECONDS = 30
@@ -317,3 +319,64 @@ def update_recommendable(recipe):
         recipe.is_recommendable = recommendable
         recipe.save(update_fields=["is_recommendable", "updated_at"])
     return recommendable
+
+
+EMBEDDING_MODEL = "gemini-embedding-2"
+
+
+# 임베딩을 만들지 못했을 때 (키가 없는 환경 포함)
+class EmbeddingError(Exception):
+    pass
+
+
+# 임베딩할 글: 메뉴명 / 요리 종류 / 재료명 목록
+def build_embedding_text(recipe):
+    parts = [recipe.recipe_name]
+    if recipe.dish_type:
+        parts.append(recipe.dish_type)
+
+    names = []
+    for item in recipe.ingredients.all():
+        names.append(item.ingredient_name)
+    if names:
+        parts.append(", ".join(names))
+    return " / ".join(parts)
+
+
+# 글이 바뀌었는지 비교할 해시
+def get_text_hash(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# 글 하나를 임베딩 (레시피와 요청 문장에 같이 씀)
+def embed_text(text):
+    if not settings.EMBEDDING_API_KEY or not settings.EMBEDDING_BASE_URL:
+        raise EmbeddingError("EMBEDDING_API_KEY 또는 EMBEDDING_BASE_URL이 .env에 없습니다.")
+
+    body = {
+        "content": {
+            "parts": [
+                {
+                    "text": text,
+                }
+            ],
+        },
+        "outputDimensionality": EMBEDDING_DIMENSIONS,
+    }
+    request = Request(
+        f"{settings.EMBEDDING_BASE_URL}/models/{EMBEDDING_MODEL}:embedContent",
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": settings.EMBEDDING_API_KEY,
+        },
+    )
+    try:
+        with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            values = json.loads(response.read().decode("utf-8"))["embedding"]["values"]
+    except (OSError, ValueError, KeyError) as error:
+        raise EmbeddingError(f"임베딩 호출 실패: {error}") from error
+
+    if len(values) != EMBEDDING_DIMENSIONS:
+        raise EmbeddingError(f"{EMBEDDING_DIMENSIONS}차원이 아닙니다: {len(values)}차원")
+    return values
