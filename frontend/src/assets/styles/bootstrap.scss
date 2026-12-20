@@ -39,6 +39,14 @@ $modal-content-border-radius: $border-radius-xl;
 $modal-header-border-width: 0;
 $modal-footer-border-width: 0;
 $modal-backdrop-opacity: 0.45; // 뒤 배경 어둡기
+$modal-content-bg: #fff; // 기본값은 페이지 배경(오프화이트)이라 흰색으로
+
+/* 토스트: 화면 아래 가운데, 둥근 모서리 */
+$toast-max-width: 480px;
+$toast-font-size: 0.875rem; // 14px
+$toast-padding-x: 1.125rem;
+$toast-padding-y: 0.875rem;
+$toast-border-radius: $border-radius-lg;
 
 @import 'bootstrap/scss/bootstrap';
 

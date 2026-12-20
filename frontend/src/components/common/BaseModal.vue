@@ -30,7 +30,7 @@
           :style="{ '--bs-modal-width': width }"
           @click.self="close"
         >
-          <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+          <div :class="['modal-dialog modal-dialog-centered', { 'modal-dialog-scrollable': scrollable }]">
             <div class="modal-content shadow-lg">
               <!-- 제목 + 닫기 버튼 (제목이 없으면 그리지 않음) -->
               <div v-if="title" class="modal-header">
@@ -67,6 +67,8 @@ const props = defineProps({
   width: { type: String, default: '440px' },
   // false면 바깥 클릭·Esc로 닫히지 않음 (저장 중처럼 닫으면 안 될 때)
   closable: { type: Boolean, default: true },
+  // true면 본문만 스크롤 (제목·버튼 고정). 자동완성 목록처럼 본문 밖으로 펼쳐지는 내용이 있으면 false로 둠
+  scrollable: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['close'])
