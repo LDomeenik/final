@@ -189,5 +189,9 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": True,
 }
 
+
 # 식품안전나라 COOKRCP01 인증키 (import_recipes에서 사용)
 FOODSAFETY_API_KEY = os.getenv("FOODSAFETY_API_KEY", "")
+
+# Claude API 키 (split_recipe_ingredients에서 사용)
+LLM_API_KEY = os.getenv("LLM_API_KEY", "")

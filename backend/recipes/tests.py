@@ -6,15 +6,22 @@ from django.core.management.base import CommandError
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 
-from .models import Recipe
+from ingredients.models import IngredientGroup
+
+from .models import Recipe, RecipeIngredient
 from .services import (
     RecipeApiCodeError,
     RecipeApiError,
+    RecipeSplitError,
+    SplitIngredient,
+    build_group_map,
     build_steps,
     clean_step_text,
     fetch_recipe_page,
     read_page,
+    save_recipe_ingredients,
     to_https,
+    update_recommendable,
 )
 
 
@@ -226,3 +233,156 @@ class ImportRecipesTests(TestCase):
             self.run_command()
 
         self.assertEqual(Recipe.objects.count(), 1000)
+
+
+# 테스트용 LLM 분리 결과 한 줄
+def make_split(name, group_name="", is_seasoning=False):
+    return SplitIngredient(
+        section="",
+        raw_text=f"{name} 10g",
+        ingredient_name=name,
+        amount_text="10g",
+        group_name=group_name,
+        is_seasoning=is_seasoning,
+    )
+
+
+# 테스트용 재료 그룹 (채소 1개, 양념 1개)
+def create_groups():
+    IngredientGroup.objects.create(group_name="양파", category="채소·과일")
+    IngredientGroup.objects.create(group_name="참기름", category="음료·소스·양념")
+
+
+# 재료 저장
+class SaveRecipeIngredientsTests(TestCase):
+    def setUp(self):
+        create_groups()
+        self.recipe = create_recipe(Recipe.Source.PUBLIC, "1")
+        self.group_map = build_group_map()
+
+    def save(self, rows):
+        save_recipe_ingredients(self.recipe, rows, self.group_map)
+        return list(self.recipe.ingredients.all())
+
+    def test_unknown_group_name_becomes_null(self):
+        items = self.save([make_split("멍게살", group_name="없는그룹")])
+
+        self.assertIsNone(items[0].group)
+
+    def test_empty_group_is_filled_when_name_matches(self):
+        items = self.save([make_split("참기름")])
+
+        self.assertEqual(items[0].group.group_name, "참기름")
+
+    def test_seasoning_follows_group_category(self):
+        rows = [
+            make_split("간 양파", group_name="양파", is_seasoning=True),
+            make_split("참기름", group_name="참기름", is_seasoning=False),
+            make_split("유자청", is_seasoning=True),
+        ]
+
+        items = self.save(rows)
+
+        # 그룹이 있으면 분류로, 없으면 LLM 판단으로
+        self.assertFalse(items[0].is_seasoning)
+        self.assertTrue(items[1].is_seasoning)
+        self.assertTrue(items[2].is_seasoning)
+
+    def test_second_save_replaces_rows(self):
+        self.save([make_split("양파"), make_split("참기름")])
+        items = self.save([make_split("양파")])
+
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].sort_order, 1)
+
+
+# 추천 후보 판정
+class UpdateRecommendableTests(TestCase):
+    def setUp(self):
+        create_groups()
+        self.recipe = create_recipe(Recipe.Source.PUBLIC, "1")
+        self.group_map = build_group_map()
+
+    def judge(self, rows):
+        save_recipe_ingredients(self.recipe, rows, self.group_map)
+        update_recommendable(self.recipe)
+        self.recipe.refresh_from_db()
+        return self.recipe.is_recommendable
+
+    def test_half_unmatched_is_excluded(self):
+        self.assertFalse(self.judge([make_split("양파"), make_split("멍게살")]))
+
+    def test_water_and_seasoning_are_not_counted(self):
+        rows = [
+            make_split("양파"),
+            make_split("물"),
+            make_split("유자청", is_seasoning=True),
+        ]
+
+        self.assertTrue(self.judge(rows))
+
+    def test_no_main_ingredient_is_excluded(self):
+        self.assertFalse(self.judge([make_split("참기름")]))
+
+
+# split_recipe_ingredients 명령
+@override_settings(LLM_API_KEY="test-key")
+@patch("recipes.management.commands.split_recipe_ingredients.split_recipe_text")
+class SplitRecipeIngredientsTests(TestCase):
+    def setUp(self):
+        create_groups()
+        self.recipe = create_recipe(Recipe.Source.PUBLIC, "1")
+        self.recipe.raw_payload = {
+            "RCP_PARTS_DTLS": "양파 10g",
+        }
+        self.recipe.save()
+
+    def run_command(self, *args):
+        out = StringIO()
+        call_command("split_recipe_ingredients", *args, stdout=out, stderr=StringIO())
+        return out.getvalue()
+
+    def test_second_run_skips_split_recipe(self, mock_split):
+        mock_split.return_value = [make_split("양파")]
+
+        self.run_command()
+        output = self.run_command()
+
+        self.assertEqual(mock_split.call_count, 1)
+        self.assertEqual(RecipeIngredient.objects.count(), 1)
+        self.assertIn("건너뜀 1건", output)
+
+    def test_edited_recipe_is_kept_even_with_force(self, mock_split):
+        mock_split.return_value = [make_split("양파")]
+        self.run_command()
+        RecipeIngredient.objects.update(match_source=RecipeIngredient.MatchSource.MANUAL)
+
+        output = self.run_command("--force")
+
+        self.assertEqual(mock_split.call_count, 1)
+        self.assertIn("관리자 수정 보존 1건", output)
+
+    def test_failure_continues_to_next_recipe(self, mock_split):
+        create_recipe(Recipe.Source.PUBLIC, "2")
+        Recipe.objects.update(raw_payload=self.recipe.raw_payload)
+        mock_split.side_effect = [RecipeSplitError("실패"), [make_split("양파")]]
+
+        output = self.run_command()
+
+        self.assertIn("재료 분리 1건", output)
+        self.assertIn("실패 1건", output)
+        self.assertIn("추천 후보 제외 1건", output)
+
+    def test_recipe_without_text_is_excluded(self, mock_split):
+        Recipe.objects.update(raw_payload={}, is_recommendable=True)
+
+        output = self.run_command()
+
+        self.assertEqual(mock_split.call_count, 0)
+        self.assertIn("원문 없음 1건", output)
+        self.assertIn("추천 후보 제외 1건", output)
+
+    @override_settings(LLM_API_KEY="")
+    def test_missing_key_raises(self, mock_split):
+        with self.assertRaises(CommandError):
+            self.run_command()
