@@ -1,59 +1,59 @@
 <!--
-  화면 가운데에 뜨는 공통 모달(창)입니다.
-  확인 창(버림, 보관 위치 변경), 가입 안내 창 등에 사용합니다.
+  화면 가운데에 뜨는 공통 모달(창)입니다. (Bootstrap .modal 모양, 열고 닫기는 Vue가 관리)
+  확인 창, 재료 넣기 창, 안내 창 등에 사용합니다.
   open이 true면 열리고, 바깥(어두운 배경)을 누르거나 Esc를 누르면 close 이벤트를 보냅니다.
 
   사용 예:
-    <BaseModal :open="isOpen" title="재료를 버릴까요?" @close="isOpen = false">
-      우유 1L · 3,200원어치가 폐기로 기록돼요.
+    <BaseModal :open="isOpen" title="전부 없음 처리할까요?" @close="isOpen = false">
+      두부 2건이 내 재료에서 빠져요.
       <template #footer>
         <BaseButton variant="outline" @click="isOpen = false">취소</BaseButton>
-        <BaseButton variant="danger" @click="discard">버림</BaseButton>
+        <BaseButton @click="turnOff">없음 처리</BaseButton>
       </template>
     </BaseModal>
 -->
 <template>
   <!-- body 맨 끝에 그려서 다른 화면 요소 아래에 깔리지 않게 함 -->
   <Teleport to="body">
-    <Transition name="modal">
-      <!-- 어두운 배경: 누르면 닫기 -->
-      <div v-if="open" class="backdrop" @click.self="close">
-        <!-- 모달 상자 -->
+    <Transition name="base-modal">
+      <div v-if="open">
+        <!-- 어두운 배경 (Bootstrap .modal-backdrop) -->
+        <div class="modal-backdrop show" />
+
+        <!-- 모달 영역: 상자 바깥을 누르면 닫기 -->
         <div
-          class="modal"
-          :style="{ width }"
+          class="modal d-block"
+          tabindex="-1"
           role="dialog"
           aria-modal="true"
           :aria-label="title || undefined"
+          :style="{ '--bs-modal-width': width }"
+          @click.self="close"
         >
-          <!-- 제목 + 닫기 버튼 -->
-          <header v-if="title" class="modal-header">
-            <h2 class="modal-title">{{ title }}</h2>
-            <button type="button" class="modal-close" aria-label="닫기" @click="close">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                aria-hidden="true"
-              >
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </button>
-          </header>
+          <div
+            :class="[
+              'modal-dialog modal-dialog-centered',
+              { 'modal-dialog-scrollable': scrollable },
+            ]"
+          >
+            <div class="modal-content shadow-lg">
+              <!-- 제목 + 닫기 버튼 (제목이 없으면 그리지 않음) -->
+              <div v-if="title" class="modal-header">
+                <h2 class="modal-title fs-5 fw-bolder">{{ title }}</h2>
+                <button type="button" class="btn-close" aria-label="닫기" @click="close" />
+              </div>
 
-          <!-- 본문: 모달을 쓰는 화면에서 채움 -->
-          <div class="modal-body">
-            <slot />
+              <!-- 본문: 모달을 쓰는 화면에서 채움 -->
+              <div class="modal-body">
+                <slot />
+              </div>
+
+              <!-- 아래 버튼 영역: #footer로 넘겼을 때만 표시 (오른쪽 정렬) -->
+              <div v-if="$slots.footer" class="modal-footer gap-2">
+                <slot name="footer" />
+              </div>
+            </div>
           </div>
-
-          <!-- 아래 버튼 영역: #footer로 넘겼을 때만 표시 -->
-          <footer v-if="$slots.footer" class="modal-footer">
-            <slot name="footer" />
-          </footer>
         </div>
       </div>
     </Transition>
@@ -68,10 +68,12 @@ const props = defineProps({
   open: { type: Boolean, default: false },
   // 제목 (없으면 제목줄과 닫기 버튼을 그리지 않음)
   title: { type: String, default: '' },
-  // 모달 너비
+  // 모달 너비 (Bootstrap 변수 --bs-modal-width로 전달)
   width: { type: String, default: '440px' },
   // false면 바깥 클릭·Esc로 닫히지 않음 (저장 중처럼 닫으면 안 될 때)
   closable: { type: Boolean, default: true },
+  // true면 본문만 스크롤 (제목·버튼 고정). 자동완성 목록처럼 본문 밖으로 펼쳐지는 내용이 있으면 false로 둠
+  scrollable: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['close'])
@@ -109,95 +111,24 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-/* 어두운 배경 */
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 900; /* 토스트(1000)보다 아래 */
-  background: rgba(27, 31, 28, 0.45); /* 배경 어둡기 */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-}
-
-/* 모달 상자 */
-.modal {
-  max-width: 100%;
-  max-height: calc(100vh - 48px);
-  overflow-y: auto; /* 내용이 길면 상자 안에서 스크롤 */
-  background: var(--color-surface);
-  border-radius: var(--radius-xl);
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  box-shadow: 0 16px 48px rgba(27, 31, 28, 0.2);
-}
-
-/* 제목줄 */
-.modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.modal-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 800;
-}
-
-/* 닫기(X) 버튼 */
-.modal-close {
-  width: 36px;
-  height: 36px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.modal-close:hover {
-  background: var(--color-surface-muted);
-}
-
-/* 본문 */
-.modal-body {
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--color-text-sub);
-}
-
-/* 아래 버튼 영역: 오른쪽 정렬 */
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-/* 열리고 닫히는 효과 (Transition name="modal") */
-.modal-enter-active,
-.modal-leave-active {
+/* 열리고 닫히는 효과 (Transition name="base-modal") */
+.base-modal-enter-active,
+.base-modal-leave-active {
   transition: opacity 0.2s;
 }
 
-.modal-enter-active .modal,
-.modal-leave-active .modal {
+.base-modal-enter-active .modal-dialog,
+.base-modal-leave-active .modal-dialog {
   transition: transform 0.2s;
 }
 
-.modal-enter-from,
-.modal-leave-to {
+.base-modal-enter-from,
+.base-modal-leave-to {
   opacity: 0;
 }
 
-.modal-enter-from .modal,
-.modal-leave-to .modal {
+.base-modal-enter-from .modal-dialog,
+.base-modal-leave-to .modal-dialog {
   transform: translateY(12px); /* 살짝 아래에서 올라옴 */
 }
 </style>

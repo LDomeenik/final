@@ -2,12 +2,14 @@
 
 > 🚧 개발 진행 중입니다. 이 README는 팀 작업 안내서이며, 서비스 소개는 개발 완료 후 다시 정리합니다.
 
-결제내역 캡처 한 장으로 식재료를 등록하고, 소비기한이 임박한 재료로 만들 수 있는 레시피를 추천하는 1인 가구용 냉장고 관리 웹 서비스입니다.
-"매콤한 국물 요리"처럼 한 문장으로 원하는 요리를 요청할 수도 있습니다.
+> 처치곤란 냉장고 속 재료들의 활용방안 추천 서비스
 
-- **핵심 흐름**: 캡처 업로드 → 비전 LLM 인식 → 재고·예상 소비기한 등록 → RAG 레시피 추천(자동·한 문장 요청) → 완료 체크·재고 차감 → 주간 점수 반영
-- **AI 활용**: 캡처 인식(비전 LLM), 레시피 후보 검색(임베딩)과 추천 선택·이유 생성(텍스트 LLM). 소비기한 산정과 식비·폐기 분석은 기준 테이블과 SQL 집계로 처리합니다.
-- **함께 쓰는 기능**: 요리 피드·레시피 공유, 팔로우(비공개 계정 승인), 남는 재료 나눔 게시판, 식비·폐기 리포트, 뱃지
+결제내역 캡처 한 장으로 식재료를 등록하고, 넣은 지 오래된 재료("먼저 쓸 재료")를 활용할 수 있는 레시피를 추천하는 1인 가구용 냉장고 관리 웹 서비스입니다.
+소비기한·수량·가격은 다루지 않고, 재료를 넣은 순서(선입재고)와 있음/없음만으로 관리합니다. "매콤한 국물 요리"처럼 한 문장으로 원하는 요리를 요청할 수도 있습니다.
+
+- **핵심 흐름**: 캡처 업로드 → 비전 LLM 인식(품목·구매일) → 내 재료 칩 등록 → RAG 레시피 추천(자동·한 문장 요청) → 다 쓴 재료 체크 → 주간 점수 반영
+- **AI 활용**: 캡처 인식(비전 LLM), 레시피 후보 검색(임베딩)과 추천 선택·이유 생성(텍스트 LLM). 먼저 쓸 재료 계산과 점수는 규칙과 SQL로 처리합니다.
+- **함께 쓰는 기능**: 요리 피드·레시피 공유, 팔로우(비공개 계정 승인), 남는 재료 나눔 게시판, 뱃지, 지역 랭킹, 장보기 메모
 - **기술 스택**: Vue 3 · Django + DRF (JWT) · PostgreSQL + pgvector · LLM API (비전·텍스트·임베딩)
 
 자세한 내용은 [문서](#문서)를 참고하세요.
@@ -40,6 +42,8 @@
 | [API 명세](docs/v2/API_Specification.md) ([v1](docs/API_Specification.md)) | 공통 규칙(인증·에러·페이지·형식·이미지·호출 제한), 엔드포인트, 요청·응답 (P0 상세, P1 요약) | ✅ |
 
 > **v2 (2026-12-19 범위 축소)**: 소비기한·수량·가격·리포트·감점을 빼고 선입재고(넣은 날짜)와 있음/없음 중심으로 바꿨습니다. 기준 문서는 v2이고, v1은 12회차 초기 기획으로 남겨 둡니다. 각 v2 문서 맨 위에 v1 대비 변경점과 이유가 있습니다.
+>
+> **v2 확정 추가 (2026-12-20 합의)**: 칩 메뉴·되돌리기·빈 칩, 이벤트 이름(consumed / used_up / turned_off), 먼저 쓸 재료 동점 규칙, 양념 처리, 컬럼·v1 코드 삭제를 v2 문서에 반영했습니다. v1 코드는 git 태그 [`v1-final`](https://github.com/LDomeenik/final/tree/v1-final)로 볼 수 있습니다.
 
 > 기능·API·화면·이슈·커밋은 모두 **기능 ID**(예: `INV-01`)로 연결합니다. 기능 ID 목록은 기능 명세서 1장을 참고하세요.
 > 2026-12-10 설계 정리로 JWT 인증, 한 문장 요청 추천, 비공개 계정·팔로우 승인, 등록 취소, 캡처 보관 정책 등이 문서에 반영되었습니다.
@@ -48,24 +52,24 @@
 
 ## 화면 설계
 
-데스크톱 기준 22개 화면을 기능 명세서의 기능 ID에 맞춰 설계했습니다.
-첫 화면은 로그인 대신 **가입 없이 재료를 골라 레시피를 먼저 보는 시작 화면**이며, 재료를 저장하거나 캡처 등록·요리 완료를 할 때 가입을 안내합니다. 가입하면 시작 화면에서 고른 재료를 확인해서 바로 냉장고에 넣을 수 있습니다.
+데스크톱 기준으로 기능 명세서의 기능 ID에 맞춰 설계했습니다. 첫 화면은 레시피 목록이며, 비로그인 사용자는 레시피 목록·상세만 볼 수 있습니다.
 
-![냉장고 화면](docs/wireframes/03-fridge.png)
+![흐름도](docs/v2/wireframes/00-flow.png)
 
-| 시작 화면 | 가입 직후 고른 재료 넣기 |
+| 레시피 (첫 화면) | 내 재료 |
 | :---: | :---: |
-| ![시작 화면](docs/wireframes/01-start.png) | ![가입 직후 재료 넣기](docs/wireframes/02-fridge-import.png) |
-| **보관 위치 바꾸기 (드래그)** | **요리 완료·재고 차감** |
-| ![보관 위치 바꾸기](docs/wireframes/04-fridge-move.png) | ![요리 완료](docs/wireframes/06-cook-done.png) |
+| ![레시피](docs/v2/wireframes/11-recipe-home.png) | ![내 재료](docs/v2/wireframes/12-my-ingredients.png) |
+| **추천 결과** | **요리 완료** |
+| ![추천](docs/v2/wireframes/13-recommend.png) | ![요리 완료](docs/v2/wireframes/14-cook-done.png) |
 
-- **주요 메뉴**: 홈 · 냉장고 · 레시피 · 커뮤니티 · 리포트 (오른쪽 위: 알림 · 마이페이지)
-- **냉장고 화면**: 냉장고 그림(냉동칸·냉장 선반·채소칸·도어·실온 선반) 안에 재료를 배치하고, 다 쓰거나 버리면 그림에서 빠지고 등록하면 들어갑니다. 같은 재료를 여러 번 샀으면 그림 하나에 "2건"처럼 묶어 보여줍니다.
-- **보관 위치 바꾸기**: 재료를 끌어 냉동칸 등에 놓으면 확인 창에서 옮길 구매 건과 "전부 / 일부(수량)"를 고르고, 바뀌는 예상 소비기한을 확인한 뒤 옮깁니다. 일부만 옮기면 구매 건이 둘로 나뉩니다 (소분).
-- **즉시 피드백**: 요리 완료·다 씀·버림·나눔 완료 직후 점수 변화와 이유를 보여주고 취소할 수 있습니다.
-- **재고 상세**: 그림이나 "먼저 챙길 재료"에서 재료를 누르면 오른쪽 서랍에서 구매 건별 정보·이력을 보고 다 씀·버림을 처리합니다. (시안에 없던 화면이라 구현 기준으로 정함)
+- **주요 메뉴**: 레시피 · 내 재료 · 커뮤니티 · 랭킹 (오른쪽 위: 알림 · 마이)
+- **내 재료**: 재료 그룹 분류 7개 묶음의 칩 목록. 칩 하나 = 재료 그룹 하나이며, 남은 건 중 가장 오래된 넣은 날짜("N일째")와 건수(×N)를 보여 줍니다. 양념은 "계속 있음"
+- **칩 메뉴**: 칩을 누르면 ×1은 "다 썼어요", ×2 이상은 "가장 오래된 1건만 다 씀 / 전부 없음". 처리 직후 토스트에서 되돌릴 수 있고, 최근 14일 안에 다 쓴 재료는 빈 칩으로 다시 넣을 수 있습니다.
+- **먼저 쓸 재료**: 넣은 날짜가 오래된 칩 상위 30% (색 강조 없이 순서로만 구분)
+- **추천**: 먼저 쓸 재료를 쓰는 레시피 · "지금 바로 만들 수 있어요" · "하나만 더 있으면"
+- **요리 완료**: 다 쓴 재료만 체크하면 그 재료의 가장 오래된 건 하나만 없음 처리하고 점수를 바로 보여 줍니다.
 
-위 설명은 v1 기준입니다. v2 화면(레시피 기본 → 내 재료 칩 → 추천 → 요리 완료)은 [화면 설계 v2](docs/v2/Wireframe.md)를 참고하세요. v1 화면 목록과 흐름은 [화면 설계 v1](docs/Wireframe.md)에 있습니다.
+화면 목록·흐름·설계 변경 메모는 [화면 설계 v2](docs/v2/Wireframe.md)에 있습니다. v1 화면(냉장고 그림·드래그 이동)은 [화면 설계 v1](docs/Wireframe.md)에 남아 있습니다.
 
 ---
 
@@ -75,12 +79,12 @@
 
 | 도구 | 버전 | 비고 |
 | :--- | --- | --- |
-| Python | **3.12** | Windows는 3.12.10 설치 파일 사용 (3.12.11 이후는 설치 파일이 없음) |
+| Python | **3.11** | Windows는 3.11.9 설치 파일 사용 (3.11.10 이후는 설치 파일이 없음) |
 | Node.js | 24 | npm 포함 |
 | Docker Desktop | 최신 | 로컬 PostgreSQL + pgvector 실행 |
 | Git | 최신 | Windows는 Git Bash 기준으로 안내 |
 
-> 컴퓨터에 Python이 여러 버전 있으면 `py -0p`(또는 `py list`)로 3.12가 있는지 확인하고, 가상환경을 `py -3.12`로 만듭니다.
+> 컴퓨터에 Python이 여러 버전 있으면 `py -0p`(또는 `py list`)로 3.11이 있는지 확인하고, 가상환경을 `py -3.11`로 만듭니다.
 
 ### 주요 라이브러리
 
@@ -89,7 +93,7 @@
 | 인증 | djangorestframework-simplejwt (access 30분, refresh 14일, 회전·블랙리스트) |
 | 백엔드 | Pydantic(LLM 응답 검증), pgvector-python, django-filter, drf-spectacular(Swagger), django-import-export(기준 데이터 CSV) |
 | 테스트 | time-machine(날짜·주 경계), TransactionTestCase(동시 처리) |
-| 프론트엔드 | Vue Router, Pinia, Axios, VueUse, Chart.js |
+| 프론트엔드 | Bootstrap 5.3 (Sass로 서비스 색 테마 적용, JS는 쓰지 않음), Vue Router, Pinia, Axios, VueUse, Chart.js |
 | DB 확장 | pgvector, pg_trgm (재료 자동완성·상품명 유사도) |
 
 > MVP는 로컬(docker-compose)에서 시연합니다. 클라우드 배포는 확장 범위입니다.
@@ -111,7 +115,6 @@ cp .env.example .env
 ```
 
 `.env`에서 `change-me` 세 곳을 채웁니다.
-- `POSTGRES_PASSWORD`와 `DATABASE_URL` 안의 비밀번호는 **같은 값**으로 맞춥니다.
 - `DJANGO_SECRET_KEY`는 아래 명령으로 만든 값을 넣습니다. 개발용이라 컴퓨터마다 달라도 됩니다.
 
 ```bash
@@ -129,7 +132,7 @@ docker compose ps   # STATUS가 (healthy)면 성공
 
 ```bash
 cd backend
-py -3.12 -m venv .venv          # macOS/Linux: python3.12 -m venv .venv
+py -3.11 -m venv .venv          # macOS/Linux: python3.11 -m venv .venv
 source .venv/Scripts/activate   # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
@@ -192,7 +195,7 @@ final/
 │   ├── accounts/           # 회원 (커스텀 User, 시·군·구 Region, JWT 로그인)
 │   ├── common/             # 공통 에러 형식, health API
 │   ├── ingredients/        # 재료 그룹·표준 재료·상품명 매핑, 기준 데이터 시드 (seed_reference)
-│   ├── inventory/          # 재고·재고 이벤트 (직접 추가, 냉장고 조회, 상세·수정·이동, 다 씀·버림)
+│   ├── inventory/          # 재고·재고 이벤트 (직접 추가, 내 재료 조회, 칩 끄기·1건 다 씀·되돌리기, 먼저 쓸 재료)
 │   ├── recipes/            # 레시피·레시피 재료, 공공 레시피 수집 (import_recipes)
 │   ├── captures/           # 결제내역 캡처·인식 품목
 │   ├── scores/             # 점수 규칙·점수 이벤트·주간 점수
@@ -201,10 +204,10 @@ final/
 ├── frontend/               # Vue 3 (Vite, Router, Pinia)
 │   └── src/
 │       ├── api/            # axios 공통 설정(client), 토큰 저장, 기능별 API 함수
-│       ├── assets/styles/  # 디자인 변수(variables.css), 기본 스타일(main.css)
+│       ├── assets/styles/  # Bootstrap 테마(bootstrap.scss), 디자인 변수(variables.css), 기본 스타일(main.css)
 │       ├── components/
 │       │   ├── common/     # 공통 컴포넌트 (BaseButton, BaseModal, BaseDrawer, AppToast, IngredientIcon, ExpiryBadge)
-│       │   ├── fridge/     # 냉장고 화면 컴포넌트 (FridgeBoard, FridgeZone, ExpiringList, LotList, ItemDetail, ItemActions, MoveItemModal, IngredientSearch, AddItemRow, AddItemsModal)
+│       │   ├── fridge/     # 내 재료 화면 컴포넌트 (v1 냉장고 그림 컴포넌트는 #48에서 삭제, v2 칩 화면으로 교체 중)
 │       │   └── layout/     # 상단 메뉴 (AppHeader)
 │       ├── layouts/        # DefaultLayout(메뉴 있음), BlankLayout(메뉴 없음)
 │       ├── router/         # 페이지 주소, 로그인 가드
@@ -224,11 +227,11 @@ final/
 
 | 환경변수 | 설명 |
 | :--- | --- |
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Docker DB 설정 |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Docker DB 설정 (Django도 같은 값으로 접속) |
+| `POSTGRES_HOST` | DB 주소 (로컬 Docker는 `localhost`) |
 | `DJANGO_SECRET_KEY` | Django 암호화 키 (배포용은 새로 만들어 따로 관리) |
 | `DJANGO_DEBUG` | 개발 중 `True` |
 | `DJANGO_ALLOWED_HOSTS` | 접속 허용 주소 |
-| `DATABASE_URL` | PostgreSQL 접속 주소 (비밀번호는 `POSTGRES_PASSWORD`와 같게) |
 | `CORS_ALLOWED_ORIGINS` | 백엔드를 호출할 수 있는 프론트 주소 |
 | `FOODSAFETY_API_KEY` | 식품안전나라 레시피 DB(COOKRCP01) 인증키 |
 | `LLM_API_KEY` | 비전·텍스트 LLM API 키 |
@@ -248,10 +251,10 @@ final/
 | 증상 | 해결 |
 | :--- | --- |
 | `manage.py`를 못 찾음 | `backend/` 폴더에서 실행 |
-| DB 접속 실패 (password authentication failed) | `.env`의 `POSTGRES_PASSWORD`와 `DATABASE_URL` 비밀번호가 같은지 확인. 이미 DB를 만든 뒤 비밀번호를 바꿨다면 `docker compose down -v`로 DB를 지우고 다시 실행 (데이터 삭제됨) |
-| 5432 포트가 이미 사용 중 | 다른 PostgreSQL을 끄거나 `.env`의 `POSTGRES_PORT`와 `DATABASE_URL` 포트를 바꿈 |
+| DB 접속 실패 (password authentication failed) | 이미 DB를 만든 뒤 `.env`의 `POSTGRES_PASSWORD`를 바꿨다면 `docker compose down -v`로 DB를 지우고 다시 실행 (데이터 삭제됨) |
+| 5432 포트가 이미 사용 중 | 다른 PostgreSQL을 끄거나 `.env`의 `POSTGRES_PORT`를 바꿈 |
 | 프론트에서 API 호출 시 CORS 에러 | `.env`의 `CORS_ALLOWED_ORIGINS`에 `http://localhost:5173`이 있는지 확인 |
-| 가상환경 Python 버전이 3.12가 아님 | `.venv`를 지우고 `py -3.12 -m venv .venv`로 다시 만들기 |
+| 가상환경 Python 버전이 3.11이 아님 | `.venv`를 지우고 `py -3.11 -m venv .venv`로 다시 만들기 |
 
 ---
 
@@ -260,35 +263,46 @@ final/
 둘 다 전체 파이프라인(모델 → API → 화면)을 경험할 수 있도록 **기능 단위**로 나눕니다.
 맡은 기능은 백엔드부터 화면까지 한 사람이 끝까지 만들고, 두 사람 코드가 만나는 곳은 공통 함수로 연결합니다.
 
-### P0
+### P0 (2026-12-20 v2 재분담)
 
-| 담당 | 기능 ID | 내용 |
+| 영역 | 종윤 | 대영 |
 | :--- | --- | --- |
-| 종윤 | FE-00 | 프론트 공통 기반 (레이아웃, 라우터, 공통 컴포넌트) |
-| | INV-01~06 | 캡처 인식, 재고 저장·직접 추가·조회·수정, 다 씀·버림 |
-| | SCR-01 | 점수 반영·즉시 피드백 |
-| 대영 | AUTH-01·02 | 회원가입, 로그인·로그아웃·토큰 재발급 (JWT) |
-| | ADM-01·02 | 기준 데이터 관리, 공공 레시피 수집·적재 |
-| | REC-01·03·05·07 | RAG 추천(자동·한 문장 요청), 레시피 상세, 요리 완료·재고 차감, 비회원 레시피 보기 |
+| 공통 | FE-00 프론트 기반 (v2 메뉴로 수정) | |
+| 회원 | | AUTH-01·02 ✅ |
+| 재고 | INV-01·02 캡처 인식·확인 저장, INV-03·04·06 재작업 (그룹 검색·내 재료 칩·칩 메뉴·되돌리기) | |
+| 레시피·추천 | REC-05 요리 완료·다 쓴 재료 처리 | REC-01 RAG 추천, REC-03 레시피 상세, REC-04 레시피 목록·검색 |
+| 점수 | SCR-01 점수 반영 (판정 교체) | |
+| 커뮤니티 | COM-01·02·04·07·08, 이미지 업로드 API | |
+| 데이터 | | ADM-01 기준 데이터 (그룹 시드 154개 ✅, 컬럼 정리), ADM-02 레시피 재료 분리·매칭·임베딩 |
+| 평가 | 캡처 인식 평가, 추천 평가 | |
+| fixture | 커뮤니티 | 레시피·기준 데이터 |
 
-> P1은 P0 완료 후 진행 상황을 보고 나눕니다.
+> P1은 P0가 끝난 뒤 나눕니다. 나눔(COM-05·06)과 알림(NOTI)은 재고·점수·커뮤니티와 붙어 있어 종윤 쪽이 자연스럽습니다.
 
-### 공통 함수 (두 사람 코드가 만나는 곳)
+### 공통 함수·계약 (두 사람 코드가 만나는 곳)
 
-| 함수 | 위치 | 담당 | 사용처 |
-| :--- | --- | --- | --- |
-| `get_active_items(user, storage=None)` | `inventory/services.py` | 종윤 | REC-01 (보유·임박 재료 조회) |
-| `apply_judgement()`, `record_score()` | `scores/services.py` | 종윤 | REC-05 (점수 판정 결과 반영, 하루 가점 상한·주간 점수 행 잠금 포함) |
-| `consume_inventory_items(user, usages, today=None)` | `inventory/services.py` | 종윤 | REC-05 (요리 완료 재고 차감, item_id 순 잠금, consumed 이벤트·used_up, 점수는 호출하는 쪽에서) |
+| 함수·계약 | 위치 | 만드는 사람 | 쓰는 사람 | 내용 |
+| :--- | --- | --- | --- | --- |
+| `get_use_first_group_ids(user, today=None)` | `inventory/services.py` | 종윤 | 대영 (REC-01) | 먼저 쓸 재료 그룹 ID `set[int]` (양념 제외) |
+| `get_owned_group_ids(user)` | `inventory/services.py` | 종윤 | 대영 (REC-01·03·04) | active 재고가 있는 그룹 ID `set[int]` (양념 포함), "내 재료 N/M"·보유 여부 |
+| `apply_judgement()`, `record_score()` | `scores/services.py` | 종윤 | 종윤 (REC-05) | 점수 판정 결과 반영, 하루 가점 상한·주간 점수 행 잠금 |
+| 요리 완료 화면 진입 | REC-03 상세의 "요리 완료" 버튼 | 대영 | 종윤 (REC-05) | 레시피 ID, impression_id 전달 |
+| `recipe_completion` 모델 | REC-05 | 종윤 | 대영 (추천 성과), 종윤 (COM-02) | REC-05와 함께 생성 |
+| 추천 로그 형식 | recommendation_request·impression | 대영 | 종윤 (추천 평가) | 후보·LLM 응답 저장 형식 |
 
-- 이름·인자를 먼저 합의하고, 빈 함수부터 develop에 올려 서로 기다리지 않게 합니다.
-- 재고와 점수를 함께 바꾸는 처리는 `finish_inventory_item()`과 같은 잠금 순서(재고 행 → 주간 점수 행)를 따릅니다.
+- 이름·인자·반환 형식을 먼저 정해 올리고, 구현은 뒤따라 올려 서로 기다리지 않게 합니다.
+- 재고와 점수를 함께 바꾸는 처리는 잠금 순서(재고 행 → 주간 점수 행)를 따릅니다.
 
-### 먼저 할 일 (다른 작업이 기다리는 것)
+### 작업 순서 (v2)
 
-1. [x] ADM-01 1차: 재료 그룹·표준 재료 모델과 소량 시드 (대영)
-2. [x] SCR-01 1차: 점수 기반 (종윤, 빈 함수 대신 점수 앱을 바로 구현)
-3. [x] FE-00: 프론트 공통 기반 (종윤)
+| 단계 | 종윤 | 대영 |
+| :---: | --- | --- |
+| 0 | v2 문서 반영 (#47) → v1 코드 삭제 (#48) → inventory·captures 컬럼 삭제 (#49) | ingredients 컬럼 삭제 (v1 코드 삭제 PR 머지 후) |
+| 1 | 공통 함수 2개 (형식 먼저), INV-03·04·06 재작업, SCR-01 판정 교체 | REC-04 |
+| 2 | REC-05 요리 완료 | ADM-02 재료 매칭, REC-03 |
+| 3 | 커뮤니티 P0, 이미지 업로드 | REC-01 RAG 추천 |
+| 4 | INV-01·02 캡처 (밀리면 직접 추가만으로 시연) | 추천 다듬기, fixture |
+| 5 | 추천 평가 (추천 로그가 쌓인 뒤), 캡처 평가 | |
 
 ---
 
@@ -411,17 +425,17 @@ type(scope): 요약 (#이슈번호)
   - 파일 맨 위에 무엇을 하는 파일인지, 어떻게 쓰는지 2~3줄 (합니다체)
   - 구역·주요 코드 위에 한 줄로 역할 적기, 값 옆에는 짧은 설명
   - 나중에 연결할 부분은 `TODO(기능ID): 설명`
-- **색·크기**: 색 코드를 직접 쓰지 않고 `assets/styles/variables.css`의 변수(`var(--color-primary)` 등) 사용
+- **스타일은 Bootstrap 클래스 우선**: 레이아웃·간격·글자(`d-flex`, `gap-3`, `mb-0`, `fw-bold`, `text-body-secondary` 등), 폼(`form-control`, `form-select`, `form-label`), 카드(`card`)는 Bootstrap 클래스로 작성하고, Bootstrap에 없는 것만 `<style scoped>`에 씀
+- **색·크기**: 대표 색·배경·글자·선·글꼴·모서리·버튼·입력칸·모달은 `assets/styles/bootstrap.scss`의 Sass 변수에서 바꾸고, 그 외 서비스 전용 값은 `variables.css`의 변수(`var(--color-primary-soft)` 등)를 사용 (색 코드를 직접 쓰지 않음)
 - **공통 컴포넌트**를 먼저 사용하고, 새로 만들 때는 상대와 공유
 
   | 컴포넌트 | 사용 예 |
   | :--- | --- |
-  | `BaseButton` | `<BaseButton variant="dark">` (primary · dark · outline · soft · danger, size: md · sm) |
-  | `BaseModal` | `<BaseModal :open="isOpen" title="..." @close="isOpen = false">` |
-  | `BaseDrawer` | `<BaseDrawer :open="isOpen" title="두부" @close="isOpen = false">` (오른쪽 서랍, 뒤 화면을 가리지 않음, 위에 모달이 뜨면 `:closable="false"`) |
+  | `BaseButton` | `<BaseButton variant="dark">` (primary · dark · outline · soft · danger, size: md · sm, Bootstrap `.btn` 기반) |
+  | `BaseModal` | `<BaseModal :open="isOpen" title="..." @close="isOpen = false">` (Bootstrap `.modal` 모양, 본문만 스크롤하려면 `scrollable`, 자동완성처럼 본문 밖으로 펼쳐지는 내용이 있으면 쓰지 않음) |
   | `IngredientIcon` | `<IngredientIcon name="두부" size="sm" />` (재료 첫 글자 동그라미, 그림이 생기면 이 파일만 교체) |
-  | `ExpiryBadge` | `<ExpiryBadge :expiry="item.expiry" size="sm" />` (소비기한 배지 `D-2`·`8일`·`지남`, size: md · sm) |
-  | 토스트 | `useToastStore().show('+3점 · 재료 다 씀', { type: 'success' })` |
+  | 토스트 | `useToastStore().show('+3점 · 먼저 쓸 재료 1개 소진', { type: 'success', action: { label: '되돌리기', onClick } })` (Bootstrap `.toast` 모양, 모달 위에 뜸) |
+  | `BaseDrawer`, `ExpiryBadge` | v1 전용 (v2에서 쓰지 않으면 #48에서 삭제) |
 
 - **화면 파일**은 `views/{기능 폴더}/`에 두고, 주소는 `router/index.js`에 추가 (로그인 필요 여부는 `meta.requiresAuth`)
 - API 호출은 `api/` 모듈에 모아서 관리하고, 토큰 저장·헤더·401 처리(JWT 재발급 포함)는 `api/client.js` 한 곳에서만 처리
@@ -434,25 +448,19 @@ type(scope): 요약 (#이슈번호)
 
 ## 진행 현황
 
-> 마지막 업데이트: 2026-12-18
+> 마지막 업데이트: 2026-12-20 (v2 기준)
 
 ### ✅ 완료
-- 서비스 기획서 작성 (팀 프로젝트 MVP 범위로 개편)
-- 데이터 명세서 작성 (회원·커뮤니티·점수·알림·RAG 추천 로그 포함)
-- 기능 명세서 작성 (기능 46개, 우선순위 P0 / P1 / P2, 비회원 체험 기능·냉장고 드래그 포함)
-- 화면 설계 확정 (데스크톱 22개 화면, 가입 없이 써 보는 시작 화면)
-- API 명세 작성 (통일된 에러 형식, P0 요청·응답 상세, P1 경로·필드)
-- 외부 데이터 확인: 식품안전나라 COOKRCP01 호출 확인 (약 1,156건), 소비기한 참고값은 API가 없어 직접 구축으로 결정
-- 데이터베이스 결정: PostgreSQL + pgvector
-- 개발 환경 구성: Django 5.2 + DRF, Vue 3 + Vite, Docker PostgreSQL 16 + pgvector, 프론트 → 백엔드 연결 확인
-- 설계 정리 (2026-12-10): 서비스명 변경, JWT 인증, 한 문장 요청 추천, 비공개 계정·팔로우 승인, 점수 가점 조건, 취소의 날짜·주 반영, 방치 감점 추적, 등록 취소·중복 캡처 경고, 중복 요청·동시 처리, 캡처 보관 정책, 사용 라이브러리 결정
+- 기획 문서 v1 (12회차): 서비스 기획서, 데이터·기능·API 명세, 화면 설계 22개 화면
+- 기획 문서 v2 (2026-12-19 범위 축소): 소비기한·수량·가격·리포트·감점 제외, 선입재고·있음/없음 중심, 와이어프레임 v2
+- v2 확정 추가 (2026-12-20): 역할 재분담, 칩 메뉴·되돌리기·빈 칩, 이벤트 이름, 먼저 쓸 재료 동점 규칙, 양념 처리, v1 코드·컬럼 삭제 결정, `v1-final` 태그
+- 외부 데이터 확인: 식품안전나라 COOKRCP01 호출 확인 (약 1,156건)
+- 개발 환경 구성: Django 5.2 + DRF, Vue 3 + Vite, Docker PostgreSQL 16 + pgvector
 - 회원 (AUTH-01·02): 회원가입·로그인·로그아웃·토큰 재발급 API와 화면, JWT 인터셉터
-- 재고 백엔드 (INV-03~06): 재료 직접 추가, 냉장고 조회, 재고 상세·수정·이동, 다 씀·버림 + 점수 기반 (SCR-01)
-- 냉장고 화면 (INV-04~06, 2026-12-16): 냉장고 그림(칸별 배치·같은 재료 묶기), 먼저 챙길 재료, 상세 서랍(구매 건·정보·이력), 다 씀·버림과 점수 토스트
-- 재료 넣기 창 (INV-03, 2026-12-17): 재료 자동완성, 여러 건 한 번에 추가, 줄별 에러 표시
-- 상세 서랍 수정·옮기기 (INV-05, 2026-12-17): 처리 영역(개봉, 사용할 양 입력·빠른 선택, 사용·버림), 소비기한 직접 수정, 보관 위치 옮기기(해동·임박 안내), amount 재료 남은 양 직접 입력 API
-- 레시피 수집 (ADM-02 1차, 2026-12-18): 레시피·레시피 재료 모델, 식품안전나라 COOKRCP01 1,156건 수집·정제 명령(`import_recipes`)
+- 점수 기반 (SCR-01 1차): 점수 규칙·점수 이벤트·주간 점수, 하루 가점 상한, 점수 토스트
+- 레시피 수집 (ADM-02 1차, 2026-12-18): 레시피·레시피 재료 모델, COOKRCP01 1,156건 수집·정제 명령(`import_recipes`)
 - 재료 그룹 시드 (ADM-01 2차, 2026-12-19): 재료 그룹 154개, 그룹마다 대표 표준 재료 자동 생성 (`seed_reference`)
+- v1 재고 기능 (INV-03~06, 냉장고 그림·상세 서랍·수량·소비기한): v2에서 교체, `v1-final` 태그로 보존
 
 ### 0. 문서·개발 환경 세팅
 - [x] 서비스 기획서
@@ -495,34 +503,32 @@ type(scope): 요약 (#이슈번호)
 
 ### 2. P0 백엔드
 - [x] AUTH-01·02 회원가입·로그인·토큰 재발급 (JWT)
-- [ ] INV-01·02 캡처 인식·확인 후 저장
-- [x] INV-03~06 재료 직접 추가, 냉장고 조회, 재고 상세·수정·이동, 다 씀·버림
-- [x] INV-03 재료 자동완성 API (`GET /ingredients/`)
-- [ ] REC-01·03·05·07 RAG 추천(자동·한 문장 요청), 레시피 상세, 완료 체크·재고 차감, 비회원 레시피 보기
-- [x] SCR-01 점수 반영 (점수 규칙·주간 점수, 다 씀·버림 연결, 요리 완료는 REC-05에서 연결)
-- [ ] ADM-01·02 기준 데이터 관리, 레시피 적재 (재료 자동완성·재료 그룹 API, 레시피 모델·수집, 재료 그룹 154개 시드 완료)
+- [ ] v1 전용 코드 삭제 (#48), inventory·captures 컬럼 삭제·점수 규칙 마이그레이션 (#49), ingredients 컬럼 삭제 (대영)
+- [ ] INV-04 공통 함수 (`get_use_first_group_ids`, `get_owned_group_ids`)·내 재료 API v2 (#50)
+- [ ] INV-03 재료 직접 추가 v2 (#51), INV-06 칩 끄기·1건 다 씀·되돌리기 (#52)
+- [ ] INV-01·02 캡처 인식·확인 후 저장 (#11, #12)
+- [ ] SCR-01 판정 교체 (#7), REC-05 요리 완료 (#20)
+- [ ] REC-01·03·04 RAG 추천, 레시피 상세, 레시피 목록·검색 (#19, #18, #53)
+- [ ] ADM-02 레시피 재료 분리·매칭·임베딩 (#10)
+- [ ] 이미지 업로드 (#54), COM-01·02·04·07·08 커뮤니티 (#55~#59)
 
 ### 3. P0 프론트엔드
 - [x] 프론트 공통 기반 (레이아웃, 라우터, 공통 컴포넌트) — FE-00
-- [ ] 시작 화면 (비회원 재료 선택·레시피 결과, 가입 안내, 고른 재료 옮기기)
-- [x] 로그인·회원가입 화면
+- [ ] v2 메뉴 (레시피 · 내 재료 · 커뮤니티 · 랭킹), v1 화면 삭제 (#48)
+- [x] 로그인·회원가입 화면, JWT 인터셉터
+- [ ] 레시피 목록 (첫 화면)·레시피 상세
+- [ ] 내 재료 칩 화면·칩 메뉴·되돌리기 토스트·재료 넣기 (그룹 검색)
 - [ ] 캡처 업로드·인식 확인 화면
-- [x] 냉장고 (재고 그림·먼저 챙길 재료·상세 서랍·다 씀/버림)
-- [x] 냉장고 상세 서랍의 수정·옮기기 (INV-05: 개봉, 남은 양, 소비기한, 보관 위치)
-- [x] 재료 넣기 창 (INV-03, 자동완성 포함)
-- [x] JWT 인터셉터 (access 만료 시 재발급, 401 처리 규칙)
-- [ ] 추천 목록(한 문장 요청 입력 포함)·레시피 상세·요리 완료 화면
-- [x] 점수 변화 표시 (토스트, 게이지는 SCR-02 P1)
+- [ ] 추천 결과(한 문장 요청 입력 포함)·요리 완료 화면
+- [ ] 피드·자랑 글·게시글 상세·댓글·좋아요
+- [x] 점수 변화 토스트 (게이지는 SCR-02 P1)
 
 ### 4. P1 기능
+- [ ] 장보기 메모, 지역 랭킹, 뱃지, 나눔 게시판 (REC-08, SCR-04, SCR-03, COM-05·06)
+- [ ] 레시피 공유 글, 팔로우·요청 승인 (COM-03·09)
 - [ ] 프로필·공개 여부·탈퇴 (AUTH-03~05)
-- [ ] 처리 취소·등록 취소, 기한 경과 확인, 냉장고 드래그 이동 (INV-07~09)
-- [ ] 오늘의 냉장고 카드, 레시피 검색, 특정 재료 추천 (REC-02·04·06)
-- [ ] 오늘의 변화, 주간 리포트, 월간 가계부 (RPT-01~03)
-- [ ] 점수 게이지, 뱃지 (SCR-02·03)
-- [ ] 피드, 레시피 공유, 나눔 게시판, 댓글, 반응, 팔로우·요청 승인 (COM-01~09)
-- [ ] 알림 (NOTI-01·02)
-- [ ] 배치 (BAT-01~04)
+- [ ] 요리 완료 취소·등록 취소 (INV-07), 특정 재료 추천 (REC-06), 점수 게이지 (SCR-02)
+- [ ] 알림 (NOTI-01·02), 배치 (BAT-03·04)
 
 ### 5. 평가·시연
 - [ ] 인식 정확도, 추천 성과(노출 → 클릭 → 완료), 요청 문장 추천의 검색·생성 단계 평가, LLM 검증 오류·대체 비율 측정

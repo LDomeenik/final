@@ -4,131 +4,164 @@
   가입에 성공하면 로그인된 상태로 홈으로 이동합니다.
 -->
 <template>
-  <section class="signup">
-    <form class="card" @submit.prevent="submit">
-      <h1 class="title">회원가입</h1>
+  <!-- 화면 가운데에 카드 하나 -->
+  <section class="min-vh-100 d-flex align-items-center justify-content-center p-4">
+    <form class="card w-100 signup-card" @submit.prevent="submit">
+      <div class="card-body d-flex flex-column gap-2 px-4 py-5">
+        <h1 class="fs-4 fw-bolder text-center mb-3">회원가입</h1>
 
-      <!-- 필수 입력 -->
-      <label class="field">
-        <span class="label">이메일</span>
-        <input
-          v-model="form.email"
-          type="email"
-          autocomplete="email"
-          required
-          class="input"
-          @input="clearMessage('email')"
-          @blur="check('email', checkEmail)"
-        />
-        <span class="hint" :class="{ ok: isAvailable('email') }" role="status">
-          {{ message('email') }}
-        </span>
-      </label>
+        <!-- 필수 입력 -->
+        <div>
+          <label for="signup-email" class="form-label">이메일</label>
+          <input
+            id="signup-email"
+            v-model="form.email"
+            type="email"
+            autocomplete="email"
+            required
+            class="form-control"
+            @input="clearMessage('email')"
+            @blur="check('email', checkEmail)"
+          />
+          <div :class="['form-text hint', hintColor('email')]" role="status">
+            {{ message('email') }}
+          </div>
+        </div>
 
-      <label class="field">
-        <span class="label">닉네임 (2~20자)</span>
-        <input
-          v-model="form.nickname"
-          type="text"
-          autocomplete="nickname"
-          minlength="2"
-          maxlength="20"
-          required
-          class="input"
-          @input="clearMessage('nickname')"
-          @blur="check('nickname', checkNickname)"
-        />
-        <span class="hint" :class="{ ok: isAvailable('nickname') }" role="status">
-          {{ message('nickname') }}
-        </span>
-      </label>
+        <div>
+          <label for="signup-nickname" class="form-label">닉네임 (2~20자)</label>
+          <input
+            id="signup-nickname"
+            v-model="form.nickname"
+            type="text"
+            autocomplete="nickname"
+            minlength="2"
+            maxlength="20"
+            required
+            class="form-control"
+            @input="clearMessage('nickname')"
+            @blur="check('nickname', checkNickname)"
+          />
+          <div :class="['form-text hint', hintColor('nickname')]" role="status">
+            {{ message('nickname') }}
+          </div>
+        </div>
 
-      <label class="field">
-        <span class="label">비밀번호 (8자 이상)</span>
-        <input
-          v-model="form.password"
-          type="password"
-          autocomplete="new-password"
-          required
-          class="input"
-          @input="clearMessage('password')"
-        />
-        <span class="hint" role="status">{{ message('password') }}</span>
-      </label>
+        <div>
+          <label for="signup-password" class="form-label">비밀번호 (8자 이상)</label>
+          <input
+            id="signup-password"
+            v-model="form.password"
+            type="password"
+            autocomplete="new-password"
+            required
+            class="form-control"
+            @input="clearMessage('password')"
+          />
+          <div class="form-text hint text-danger" role="status">{{ message('password') }}</div>
+        </div>
 
-      <label class="field">
-        <span class="label">비밀번호 확인</span>
-        <input
-          v-model="form.password_confirm"
-          type="password"
-          autocomplete="new-password"
-          required
-          class="input"
-          @input="clearMessage('password_confirm')"
-        />
-        <span class="hint" role="status">{{ message('password_confirm') }}</span>
-      </label>
+        <div>
+          <label for="signup-password-confirm" class="form-label">비밀번호 확인</label>
+          <input
+            id="signup-password-confirm"
+            v-model="form.password_confirm"
+            type="password"
+            autocomplete="new-password"
+            required
+            class="form-control"
+            @input="clearMessage('password_confirm')"
+          />
+          <div class="form-text hint text-danger" role="status">
+            {{ message('password_confirm') }}
+          </div>
+        </div>
 
-      <!-- 선택 입력 -->
-      <fieldset class="field">
-        <legend class="label">활동 지역 (선택)</legend>
-        <div class="row">
-          <select v-model="sidoName" class="input" aria-label="시·도" @change="changeSido">
-            <option value="">시·도</option>
-            <option v-for="sido in regions" :key="sido.sido_name" :value="sido.sido_name">
-              {{ sido.sido_name }}
-            </option>
-          </select>
-          <!-- 시·도를 골랐으면 시·군·구도 골라야 함 -->
-          <select
-            v-model="form.region_code"
-            class="input"
-            aria-label="시·군·구"
-            :disabled="!sidoName"
-            :required="sidoName !== ''"
-          >
-            <option value="">시·군·구</option>
-            <option
-              v-for="sigungu in sigunguList"
-              :key="sigungu.region_code"
-              :value="sigungu.region_code"
-            >
-              {{ sigungu.sigungu_name }}
-            </option>
+        <!-- 선택 입력 -->
+        <fieldset>
+          <legend class="form-label">활동 지역 (선택)</legend>
+          <div class="row g-2">
+            <div class="col">
+              <select
+                v-model="sidoName"
+                class="form-select"
+                aria-label="시·도"
+                @change="changeSido"
+              >
+                <option value="">시·도</option>
+                <option v-for="sido in regions" :key="sido.sido_name" :value="sido.sido_name">
+                  {{ sido.sido_name }}
+                </option>
+              </select>
+            </div>
+            <div class="col">
+              <!-- 시·도를 골랐으면 시·군·구도 골라야 함 -->
+              <select
+                v-model="form.region_code"
+                class="form-select"
+                aria-label="시·군·구"
+                :disabled="!sidoName"
+                :required="sidoName !== ''"
+              >
+                <option value="">시·군·구</option>
+                <option
+                  v-for="sigungu in sigunguList"
+                  :key="sigungu.region_code"
+                  :value="sigungu.region_code"
+                >
+                  {{ sigungu.sigungu_name }}
+                </option>
+              </select>
+            </div>
+          </div>
+          <div class="form-text hint text-danger" role="status">{{ message('region_code') }}</div>
+        </fieldset>
+
+        <div>
+          <label for="signup-household" class="form-label">가구 인원 (선택)</label>
+          <select id="signup-household" v-model="form.household_size" class="form-select">
+            <option value="">선택 안 함</option>
+            <option v-for="count in 10" :key="count" :value="count">{{ count }}명</option>
           </select>
         </div>
-        <span class="hint" role="status">{{ message('region_code') }}</span>
-      </fieldset>
 
-      <label class="field">
-        <span class="label">가구 인원 (선택)</span>
-        <select v-model="form.household_size" class="input">
-          <option value="">선택 안 함</option>
-          <option v-for="count in 10" :key="count" :value="count">{{ count }}명</option>
-        </select>
-      </label>
+        <!-- 선호 요리: 체크박스를 누를 수 있는 칩 모양으로 (Bootstrap .btn-check) -->
+        <fieldset class="mt-3">
+          <legend class="form-label">선호 요리 (선택, 여러 개 가능)</legend>
+          <div class="d-flex flex-wrap gap-2">
+            <template v-for="cuisine in CUISINES" :key="cuisine">
+              <input
+                :id="`cuisine-${cuisine}`"
+                v-model="form.preferred_cuisines"
+                type="checkbox"
+                class="btn-check"
+                :value="cuisine"
+                autocomplete="off"
+              />
+              <label
+                :for="`cuisine-${cuisine}`"
+                class="btn btn-sm btn-outline-primary rounded-pill"
+              >
+                {{ cuisine }}
+              </label>
+            </template>
+          </div>
+        </fieldset>
 
-      <fieldset class="field">
-        <legend class="label">선호 요리 (선택, 여러 개 가능)</legend>
-        <div class="row">
-          <label v-for="cuisine in CUISINES" :key="cuisine" class="checkbox">
-            <input v-model="form.preferred_cuisines" type="checkbox" :value="cuisine" />
-            {{ cuisine }}
-          </label>
-        </div>
-      </fieldset>
+        <!-- 가입 실패 메시지 (role="alert": 화면 낭독기가 바로 읽어줌) -->
+        <p v-if="errorMessage" class="alert alert-danger small py-2 mt-3 mb-0" role="alert">
+          {{ errorMessage }}
+        </p>
 
-      <!-- 가입 실패 메시지 (role="alert": 화면 낭독기가 바로 읽어줌) -->
-      <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
+        <BaseButton type="submit" block :disabled="loading" class="mt-3">
+          {{ loading ? '가입 중...' : '가입하기' }}
+        </BaseButton>
 
-      <BaseButton type="submit" block :disabled="loading">
-        {{ loading ? '가입 중...' : '가입하기' }}
-      </BaseButton>
-
-      <p class="login">
-        이미 회원이신가요?
-        <RouterLink :to="{ name: 'login' }">로그인</RouterLink>
-      </p>
+        <p class="small text-body-secondary text-center mt-2 mb-0">
+          이미 회원이신가요?
+          <RouterLink :to="{ name: 'login' }">로그인</RouterLink>
+        </p>
+      </div>
     </form>
   </section>
 </template>
@@ -203,6 +236,11 @@ function isAvailable(name) {
   return !fieldErrors.value[name] && checks.value[name]?.available
 }
 
+// 칸 아래 메시지 색: 사용 가능하면 초록, 아니면 오렌지 (Bootstrap 글자색 클래스)
+function hintColor(name) {
+  return isAvailable(name) ? 'text-primary' : 'text-danger'
+}
+
 // 값을 고치는 중에는 이전 메시지를 지움
 function clearMessage(name) {
   delete fieldErrors.value[name]
@@ -250,107 +288,13 @@ async function submit() {
 </script>
 
 <style scoped>
-/* 화면 가운데에 카드 하나 */
-.signup {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-}
-
-.card {
-  width: 100%;
+/* 카드 너비 (Bootstrap에 480px 유틸리티가 없어서 여기서 정함) */
+.signup-card {
   max-width: 480px;
-  padding: 40px 32px;
-  border-radius: var(--radius-xl);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.title {
-  font-size: 24px;
-  font-weight: 800;
-  text-align: center;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  /* fieldset의 기본 테두리·여백 제거 */
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.label {
-  padding: 0;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--color-text-sub);
-}
-
-.input {
-  width: 100%;
-  height: 46px; /* 버튼과 같은 높이 */
-  padding: 0 14px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  font-size: 15px;
-}
-
-.input:focus {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -1px;
-}
-
-.input:disabled {
-  background: var(--color-surface-muted);
-}
-
-/* 가로로 나란히 (지역 선택, 선호 요리) */
-.row {
-  display: flex;
-  gap: 12px;
-  margin-top: 6px;
-}
-
-.checkbox {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 14px;
 }
 
 /* 칸 아래 메시지: 자리를 미리 잡아 두어 메시지가 떠도 버튼 위치가 밀리지 않음 */
 .hint {
   min-height: 20px;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--color-warning-text);
-}
-
-.hint.ok {
-  color: var(--color-primary);
-}
-
-.error {
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  background: var(--color-warning-soft);
-  color: var(--color-warning-text);
-  font-size: 14px;
-}
-
-.login {
-  font-size: 14px;
-  color: var(--color-text-muted);
-  text-align: center;
 }
 </style>

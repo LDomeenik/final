@@ -10,28 +10,38 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import os
 from datetime import timedelta
 from pathlib import Path
 
-import environ
+from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-env = environ.Env(DJANGO_DEBUG=(bool, False))
-environ.Env.read_env(BASE_DIR.parent / ".env")
+# 저장소 루트의 .env를 읽어 환경변수로 등록 (이미 있는 환경변수는 덮어쓰지 않음)
+load_dotenv(BASE_DIR.parent / ".env")
+
+
+# 환경변수 읽기 도우미 (True/False 변환, 쉼표 목록 변환)
+def env_bool(name, default=False):
+    return os.getenv(name, str(default)).strip().lower() in ("1", "true", "yes", "on")
+
+
+def env_list(name):
+    return [v.strip() for v in os.getenv(name, "").split(",") if v.strip()]
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = env("DJANGO_SECRET_KEY")
+SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = env("DJANGO_DEBUG")
+DEBUG = env_bool("DJANGO_DEBUG")
 
-ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=[])
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS")
 
 
 # Application definition
@@ -92,7 +102,14 @@ WSGI_APPLICATION = "config.wsgi.application"
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
 DATABASES = {
-    "default": env.db("DATABASE_URL"),
+    "default": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.environ["POSTGRES_DB"],
+        "USER": os.environ["POSTGRES_USER"],
+        "PASSWORD": os.environ["POSTGRES_PASSWORD"],
+        "HOST": os.getenv("POSTGRES_HOST", "localhost"),
+        "PORT": os.getenv("POSTGRES_PORT", "5432"),
+    }
 }
 
 
@@ -142,7 +159,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 AUTH_USER_MODEL = "accounts.User"
 
 # CORS (Vue 개발 서버에서 오는 요청 허용)
-CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
+CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS")
 
 # Django REST Framework
 REST_FRAMEWORK = {
@@ -173,7 +190,8 @@ SIMPLE_JWT = {
 }
 
 # 식품안전나라 COOKRCP01 인증키 (import_recipes에서 사용)
-FOODSAFETY_API_KEY = env("FOODSAFETY_API_KEY", default="")
+# 식품안전나라 COOKRCP01 인증키 (import_recipes에서 사용)
+FOODSAFETY_API_KEY = os.getenv("FOODSAFETY_API_KEY", "")
 
 # Claude API 키 (split_recipe_ingredients에서 사용)
-LLM_API_KEY = env("LLM_API_KEY", default="")
+LLM_API_KEY = os.getenv("LLM_API_KEY", "")

@@ -21,7 +21,21 @@
 | 소비기한 배치(BAT-01 임박 알림, BAT-02 확인 요청·방치 감점) 제외 | 소비기한 기능 전부 제외 | 4장, 알림 `notif_type` |
 | `GET /health/` 목록에 추가 | v1 목록에 빠져 있었으나 코드에 있음 | `GET /health/` |
 
-v1: [../API_Specification.md](../API_Specification.md) (12회차 초기 기획, 2026-12-19 범위 축소 전)
+**v2 확정 추가** (2026-12-19 v2 개발 전 결정, 2026-12-20 팀 합의)
+
+| 변경 | 이유 | 영향 받는 API |
+| :--- | --- | --- |
+| 1건 다 씀을 구매 건 지정(`{item_id}/use-up/`)에서 그룹 지정(`use-oldest/`)으로 바꿈, 서버가 가장 오래된 건을 고름 | 칩 메뉴는 그룹 단위이고, 요리 완료와 같은 선입선출 함수를 씀 | `POST /inventory-items/use-oldest/` (신규), `POST /inventory-items/{id}/use-up/` (삭제) |
+| 칩 처리 되돌리기를 P0로: 이벤트 ID 목록을 한 번에 되돌림 | 칩을 누르면 바로 반영되므로 실수 복구가 필요, 칩 끄기는 여러 건이 한 번에 처리됨 | `POST /inventory-events/revert/` (신규, P0), `POST /inventory-events/{id}/revert/` (P1 → 위 API로 통합) |
+| 이벤트 타입: 칩 끄기 `turned_off`(신규), 1건 다 씀 `used_up`, 요리 완료 `consumed` | 칩 끄기에는 버린 경우가 섞여 있어 레시피 소비와 구분 | `turn-off/`, `use-oldest/`, `recipe-completions/` |
+| 내 재료 응답에 빈 칩(`recently_used`, 최근 14일 안에 다 쓴 그룹) 추가 | 다 쓴 재료를 다시 넣기 쉽게 | `GET /inventory-items/` |
+| v2 제외 API·필드는 코드에서도 삭제 (`v1-final` 태그로 보존) | 코드와 문서 일치 | PATCH·`move/`·`discard/`·`use-up/`, 보관 위치·수량·가격 필드 |
+| 요청에 정의되지 않은 필드는 무시 (`400` 아님) | DRF serializer 기본 동작 | `POST /inventory-items/`, `confirm/` 등 |
+| 재고·재료 응답에서 보관 위치(`storage`, `default_storage`, `available_storages`) 제거 | 보관 위치 컬럼 삭제 | `/ingredients/`, `/captures/*`, `/inventory-items/*` |
+| 양념 분류 이름 '음료·소스·양념' → '소스·양념' | 음료를 다른 분류로 옮김 | `category` 값 |
+| 먼저 쓸 재료 동점 처리 확정, 비율 params 키 `use_first_ratio` | 결정 사항 | 공통 객체 `use_first` |
+
+v1: [../API_Specification.md](../API_Specification.md) (12회차 초기 기획, 2026-12-19 범위 축소 전), v1 코드는 `v1-final` 태그
 
 ```
 본 문서는 기능 명세서의 기능 ID별로 REST API의 경로, 메서드, 요청·응답 형식, 에러를 정의합니다.
@@ -128,7 +142,8 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 
 - Base URL `/api/v1`, 복수형 명사, 단어는 하이픈, 끝에 `/` (예: `/api/v1/inventory-items/`)
 - 조회 `GET`, 생성 `POST`, 단순 수정 `PATCH`, 삭제 `DELETE`
-- 재고 이벤트·점수·알림이 따라오는 동작은 하위 경로 동사로 `POST` (예: `POST /inventory-items/{id}/use-up/`)
+- 재고 이벤트·점수·알림이 따라오는 동작은 하위 경로 동사로 `POST` (예: `POST /inventory-items/use-oldest/`)
+- 요청 본문에 정의되지 않은 필드(예: v2에서 뺀 `quantity`·`price`·`storage`)가 와도 무시합니다. (`400` 아님, DRF serializer 기본 동작)
 - 켜고 끄는 관계(좋아요·관심, 팔로우)는 토글 하나가 아니라 `POST`(추가)와 `DELETE`(취소)로 나눕니다. 같은 요청을 여러 번 보내도 결과가 같습니다.
 
 ### 0.5 형식
@@ -182,13 +197,14 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 
 **expiry**: v2 제외 (소비기한 계산·표시·임박 상태 전부 제외)
 
-**zone**: v2 제외 (냉장고 그림이 없는 분류별 칩 화면, 보관 위치 `storage`는 응답에 남기되 화면에서 안 씀)
+**zone**, **storage**: v2 제외 (냉장고 그림·보관 위치를 다루지 않음, 컬럼 삭제)
 
 **use_first** (v2 신규): 먼저 쓸 재료 여부 (서버 계산)
 
-- 양념(분류 '음료·소스·양념')을 뺀 재료를 그룹 단위로, 그룹마다 가장 오래된 넣은 날짜(`purchase_date`)로 줄 세워 상위 30%(올림, 최소 1개)
-- 경계에 걸친 날짜는 통째로 뺌 → 모두 같은 날이면 먼저 쓸 재료 없음
-- 비율은 점수 규칙 params로 Admin에서 조정 (params 키 이름은 구현 시 결정)
+- 양념(분류 '소스·양념')을 뺀 재료를 그룹 단위로, 그룹마다 active 건 중 가장 오래된 넣은 날짜(`purchase_date`, 일 단위)로 줄 세워 상위 30%(올림, 최소 1개)
+- 경계에 걸친 날짜는 통째로 빼고, 그 결과가 0개면 가장 오래된 날짜 묶음은 넣음 / 모두 같은 날이면 먼저 쓸 재료 없음 (사례 표: 기능 명세서 INV-04)
+- 비율은 `score_rule(expiring_used).params.use_first_ratio` (기본 0.3), Admin에서 조정
+- 서버 함수: `get_use_first_group_ids(user)`, 보유 그룹은 `get_owned_group_ids(user)` (inventory/services.py, 추천·점수가 같은 함수 사용)
 
 **follow_status**: 사용자와의 팔로우 관계
 
@@ -231,12 +247,14 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | INV-02 | POST | `/captures/{capture_id}/confirm/` | 인식 결과 확정·재고 저장 | 필요 | P0 |
 | INV-03 | POST | `/inventory-items/` | 재료 직접 추가 (1~20건, 넣은 날짜만) | 필요 | P0 |
 | INV-04 | GET | `/inventory-items/` | 내 재료 (재고 목록) | 필요 | P0 |
-| INV-05 | GET | `/inventory-items/{item_id}/` | 재고 상세·이력 | 필요 | P0 |
-| INV-05 | PATCH | `/inventory-items/{item_id}/` | 개봉·남은 양·소비기한 수정 | 필요 | 제외 (v2) |
-| INV-05·09 | POST | `/inventory-items/{item_id}/move/` | 보관 위치 변경 (P0: 통째로, P1: 일부 소분) | 필요 | 제외 (v2) |
-| INV-06 | POST | `/inventory-items/{item_id}/use-up/` | 다 씀 (구매 건 하나) | 필요 | P0 |
 | INV-06 | POST | `/inventory-items/turn-off/` | 칩 끄기 (그 그룹 모든 건 없음, 신규) | 필요 | P0 |
-| INV-06 | POST | `/inventory-items/{item_id}/discard/` | 버림 | 필요 | 제외 (v2) |
+| INV-06 | POST | `/inventory-items/use-oldest/` | 1건 다 씀 (그 그룹 가장 오래된 건, 신규) | 필요 | P0 |
+| INV-06 | POST | `/inventory-events/revert/` | 칩 처리 되돌리기 (점수 없는 이벤트, 신규) | 필요 | P0 |
+| INV-05 | GET | `/inventory-items/{item_id}/` | 재고 상세·이력 (빼는 쪽으로 기울어 있음) | 필요 | P1 |
+| INV-05 | PATCH | `/inventory-items/{item_id}/` | 개봉·남은 양·소비기한 수정 | 필요 | 제외 (v2, 코드 삭제) |
+| INV-05·09 | POST | `/inventory-items/{item_id}/move/` | 보관 위치 변경 | 필요 | 제외 (v2, 코드 삭제) |
+| INV-06 | POST | `/inventory-items/{item_id}/use-up/` | 다 씀 (구매 건 하나) | 필요 | 삭제 (`use-oldest/`로 대체) |
+| INV-06 | POST | `/inventory-items/{item_id}/discard/` | 버림 | 필요 | 제외 (v2, 코드 삭제) |
 | REC-01 | POST | `/recommendations/` | RAG 추천 요청 (자동·한 문장 요청, REC-06 공용) | 필요 | P0 |
 | REC-01 | POST | `/recommendations/impressions/{impression_id}/click/` | 추천 클릭 기록 | 필요 | P0 |
 | REC-03 | GET | `/recipes/{recipe_id}/` | 레시피 상세 | 선택 | P0 |
@@ -249,7 +267,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | AUTH-05 | GET | `/users/{user_id}/` | 사용자 프로필 | 필요 | P1 |
 | AUTH-05 | GET | `/users/{user_id}/posts/` | 사용자 게시글 (피드 / 나눔) | 필요 | P1 |
 | 공통 | POST | `/uploads/images/` | 이미지 업로드 | 필요 | P0 (자랑 글 사진), P1 (그 외) |
-| INV-07 | POST | `/inventory-events/{event_id}/revert/` | 재고 처리 취소 | 필요 | P1 |
+| INV-07 | POST | `/inventory-events/revert/` | 점수가 걸린 처리 취소 (P0 API를 넓힘) | 필요 | P1 |
 | INV-07 | POST | `/recipe-completions/{completion_id}/revert/` | 요리 완료 취소 | 필요 | P1 |
 | INV-07 | POST | `/inventory-items/{item_id}/cancel/` | 등록 취소 | 필요 | P1 |
 | INV-08 | POST | `/inventory-items/{item_id}/check/` | "아직 있나요?" 응답 | 필요 | 제외 (v2) |
@@ -457,7 +475,8 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - **인증**: 필요 (v2, 비회원 시작 화면 제외)
 - **Query**: `q` (그룹명 검색 = 내 재료 화면의 재료 추가 검색, pg_trgm 유사도 순), 없으면 전체 그룹 (분류·그룹명 가나다순)
   - `featured`: v2 제외 (비회원 시작 화면 기본 칩 제외)
-- 칩 하나 = 재료 그룹 하나, 칩 묶음 제목은 `category` (채소·과일 / 육류 / 수산물 / 유제품·계란 / 가공식품 / 곡류·가루 / 음료·소스·양념)
+- 칩 하나 = 재료 그룹 하나, 칩 묶음 제목은 `category` (채소·과일 / 육류 / 수산물 / 유제품·계란 / 가공식품 / 곡류·가루 / 소스·양념)
+- 검색 정렬(예: "파"에서 파인애플이 대파보다 먼저)과 다른 이름(달걀 → 계란)은 지금 방식 유지, 시간이 남으면 보완
 
 **Response `200`**
 
@@ -488,18 +507,13 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
     {
       "ingredient_id": 21,
       "ingredient_name": "저지방우유",
-      "group": { "group_id": 5, "group_name": "우유", "icon": "milk" },
-      "default_storage": "fridge",
-      "available_storages": ["fridge"],
-      "quantity_mode": "presence",
-      "default_unit": null
+      "group": { "group_id": 5, "group_name": "우유", "icon": "milk" }
     }
   ]
 }
 ```
 
-- `available_storages`: 일수가 NULL이 아닌 보관 위치만 (예: 계란은 냉동 제외), v2에서는 보관 위치 선택칸·드래그를 쓰지 않음
-- `quantity_mode`: v2는 모든 재료 `presence`, `default_unit`은 v2 미사용
+- v2 제외 필드: `default_storage`, `available_storages`, `quantity_mode`, `default_unit` (컬럼 삭제)
 
 - `group_id`만 보내면 그룹의 표준 재료를 가나다순으로, `q`와 함께 보내면 두 조건을 모두 적용
 - **Errors**: `400 validation_error` (`q`·`group_id` 둘 다 없음, 빈 검색어), `401` (로그인 필요)
@@ -534,7 +548,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
       "capture_item_id": 501,
       "raw_product_name": "곰곰 무항생제 대란 30구",
       "is_food": true,
-      "predicted_ingredient": { "ingredient_id": 3, "ingredient_name": "계란", "default_storage": "fridge", "available_storages": ["fridge", "room"] }
+      "predicted_ingredient": { "ingredient_id": 3, "ingredient_name": "계란", "group_id": 3, "group_name": "계란" }
     },
     {
       "capture_item_id": 502,
@@ -608,10 +622,9 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | purchase_date | O | 오늘 또는 그 이전 날짜 (미래 날짜 불가) |
 | items[] | O | 캡처의 모든 capture_item을 빠짐없이 포함 |
 | items[].is_excluded | O | `true`면 나머지 필드 생략 가능 |
-| items[].ingredient_id | 제외 안 함이면 O | 표준 재료 |
-| items[].storage | | 생략 시 재료의 default_storage (화면에서 안 씀) |
+| items[].ingredient_id | 제외 안 함이면 O | 표준 재료 (확인 화면은 그룹 검색으로 고르고 그룹의 대표 표준 재료 ID를 보냄) |
 
-- v2 제외 필드: `order_discount_amount`, `delivery_fee`, `items[].quantity`, `unit`, `price` (와도 무시할지 `400`일지 추후 결정)
+- v2 제외 필드: `order_discount_amount`, `delivery_fee`, `items[].quantity`, `unit`, `price`, `storage` (와도 무시, 0.4 참고)
 - 할인·배송비의 식재료 몫 계산은 v2 제외
 
 **Response `201`**
@@ -621,7 +634,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
   "capture_id": 88,
   "status": "confirmed",
   "created_items": [
-    { "item_id": 1201, "ingredient_name": "계란", "storage": "fridge", "purchase_date": "2026-11-26" }
+    { "item_id": 1201, "event_id": 9001, "ingredient_name": "계란", "purchase_date": "2026-11-26" }
   ],
   "warnings": [],
   "badges_earned": [{ "code": "first_capture", "name": "첫 캡처 등록", "icon": "badge_first_capture" }]
@@ -655,20 +668,22 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | group_id (v2 신규) | `ingredient_id`와 둘 중 하나 | 재료 그룹, 서버가 그룹의 대표 표준 재료(그룹과 같은 이름, presence)로 저장 |
 | ingredient_id | `group_id`와 둘 중 하나 | 표준 재료 |
 | purchase_date | | 생략 시 오늘, 미래 날짜 불가 |
-| storage | | 생략 시 기본 보관 위치 (화면에서 안 씀) |
 
-- v2 제외 필드: `quantity`, `unit`, `price` (와도 무시할지 `400`일지 추후 결정)
-- 양념(분류 '음료·소스·양념')은 날짜 없이 "계속 있음"으로 표시합니다. (`purchase_date` 저장 방식은 데이터 명세 v2를 따름)
-- 같은 재료를 다시 사면 구매 건을 따로 기록합니다. (기존 건과 합치지 않음)
+- v2 제외 필드: `quantity`, `unit`, `price`, `storage` (와도 무시하고 저장하지 않음, 0.4 참고)
+- 양념(분류 '소스·양념')은 화면에서 날짜 입력을 숨기고 오늘 날짜로 저장합니다. 응답에는 `purchase_date`가 있지만 화면은 "계속 있음"으로 표시합니다.
+- 같은 재료(양념 포함)를 다시 사면 구매 건을 따로 기록합니다. (기존 건과 합치지 않음, 칩에 ×N)
+- 빈 칩을 눌러 다시 추가할 때도 이 API를 씁니다. (`group_id`만, 날짜 = 오늘)
 - 한 건이라도 오류면 전체를 저장하지 않습니다. (`fields`에 `items.1.purchase_date` 형식으로 위치 표시)
 
-**Response `201`**: `{ "created_items": [ ...내 재료 목록의 재고 형식... ] }`
+**Response `201`**: `{ "created_items": [ ...내 재료 목록의 재고 형식 + event_id... ], "revertible_until": "2026-11-28T10:30:00+09:00" }`
+
+- `created_items[].event_id`: 등록(created) 이벤트 ID. 빈 칩 추가를 되돌릴 때 `POST /inventory-events/revert/`에 보냅니다.
+- **Errors**: `400 validation_error` (그룹·재료 없음, 미래 날짜, 21건 이상)
 
 #### `GET /inventory-items/`: 내 재료 (INV-04)
 
 - active 재고를 **구매 건(lot) 단위로 평평하게** 응답합니다. 칩(그룹) 단위 묶기·분류별 묶기는 프론트가 합니다.
 - 요약 숫자는 화면마다 같아야 하므로 서버가 `summary`로 함께 줍니다.
-- **Query**: `storage` (`fridge` / `freezer` / `room`, 생략 시 전체, v2 화면에서는 안 씀)
 - 정렬: 넣은 날짜(`purchase_date`) 오래된 순 → 그룹명 가나다순 → `item_id` 순 (프론트의 칩 날짜·×N·칩 정렬이 이 순서를 사용)
 
 **Response `200`**
@@ -680,24 +695,29 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
     {
       "item_id": 1203,
       "ingredient": { "ingredient_id": 25, "ingredient_name": "두부", "group_id": 25, "group_name": "두부", "category": "가공식품", "icon": "tofu" },
-      "storage": "fridge",
       "purchase_date": "2026-11-24",
       "is_use_first": true,
       "is_sharing": false,
       "created_at": "2026-11-24T19:02:00+09:00"
     }
+  ],
+  "recently_used": [
+    { "group_id": 7, "group_name": "대파", "category": "채소·과일", "icon": "green_onion", "last_used_at": "2026-11-25T20:10:00+09:00" }
   ]
 }
 ```
 
-- v2 제외 필드: `summary.expiring_count`, `summary.check_needed_count`, `zone`, `purchase_price`, `is_opened`, `quantity`, `expiry`, `ingredient.quantity_mode`
+- v2 제외 필드: `summary.expiring_count`, `summary.check_needed_count`, `zone`, `storage`, `purchase_price`, `is_opened`, `quantity`, `expiry`, `ingredient.quantity_mode`
+- `recently_used` (v2 신규, 빈 칩): 지금 active 건이 없고, 최근 14일 안에 마지막 건이 없음 처리(consumed·used_up·turned_off)된 그룹. 마지막 처리 시각 최신순. 누르면 `POST /inventory-items/`로 오늘 날짜 추가
 - `ingredient.category` (v2 추가): 칩 묶음 제목 (분류 7개)
 - `is_use_first` (v2 신규): 이 건의 그룹이 먼저 쓸 재료인지 ([use_first](#07-공통-객체) 규칙), 양념은 항상 `false`
 - `is_sharing`: 진행 중인 나눔 글에 연결된 재고 (P1)
 - 프론트 묶기 규칙: 같은 `group_id`면 칩 하나로 묶고, 칩에는 남은 건 중 가장 오래된 `purchase_date`("N일째" 표기)와 건수(×N)를 표시
-- 칩 정렬: 분류 묶음 안에서 N일째 큰 순(= 남은 건 중 가장 오래된 `purchase_date`가 오래된 순), 같으면 가나다순. 양념(분류 '음료·소스·양념')은 날짜 표시 없이 가나다순. 색 강조 없이 순서로만 구분 (먼저 쓸 재료 포함)
+- 칩 정렬: 분류 묶음 안에서 N일째 큰 순(= 남은 건 중 가장 오래된 `purchase_date`가 오래된 순), 같으면 가나다순. 양념(분류 '소스·양념')은 날짜 표시 없이 가나다순. 색 강조 없이 순서로만 구분 (먼저 쓸 재료 포함)
 
-#### `GET /inventory-items/{item_id}/`: 재고 상세 (INV-05)
+#### `GET /inventory-items/{item_id}/`: 재고 상세 (INV-05, P1)
+
+> v2에서 빼는 쪽으로 기울어 있음 (기능 명세서 INV-05). 넣게 되면 아래 형식을 따릅니다.
 
 - active가 아닌 내 재고(다 씀·나눔·등록 취소)도 조회할 수 있습니다. (이력 확인용, `status`로 구분)
 
@@ -714,52 +734,21 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 }
 ```
 
-- v2 제외 필드: `remaining_value`, `opened_at`, `available_storages`, `has_opened_days`, `parent_item_id`, `events[].quantity_delta`, `events[].value_delta`
-- `status`: `active` / `used_up` / `shared` / `cancelled` (`discarded`는 v2에서 새로 생기지 않음, active가 아니면 다 씀 버튼을 숨김)
+- v2 제외 필드: `remaining_value`, `opened_at`, `available_storages`, `has_opened_days`, `parent_item_id`, `storage`, `events[].quantity_delta`, `events[].value_delta`
+- `status`: `active` / `used_up` / `shared` / `cancelled` (`discarded`는 v2에서 새로 생기지 않음), 칩 끄기·1건 다 씀·요리 완료는 모두 `used_up`이고 이벤트 타입(`turned_off` / `used_up` / `consumed`)으로 구분
 - `events`: 최신순 전체
 - `share_post_id`: 연결된 진행 중 나눔 글이 있으면 ID ("나눔하기" 대신 "나눔 글 보기", "나눔 중인 재료예요" 표시)
 - `cancelable`: 등록 취소가 가능한지 (created 이후 다른 이벤트가 없을 때, INV-07)
 - `revertible`: 취소 가능한 이벤트인지 (24시간 이내 + 원래 주 확정 전, INV-07)
 
-#### `PATCH /inventory-items/{item_id}/`: 개봉·남은 양·소비기한 수정 (INV-05)
+#### `PATCH /inventory-items/{item_id}/`, `.../move/`, `.../discard/`, `.../use-up/`: v2 삭제
 
-- v2에서 제외: 소비기한·수량 관리를 하지 않으므로 개봉·남은 양·소비기한 수정이 없습니다. (코드는 남김)
-
-#### `POST /inventory-items/{item_id}/move/`: 보관 위치 변경·소분 (INV-05, INV-09)
-
-- v2에서 제외: 냉장고 그림·드래그 이동 등 보관 위치 중심 기능을 쓰지 않습니다. (보관 위치 컬럼과 코드는 남김)
-
-#### `POST /inventory-items/{item_id}/use-up/`: 다 씀 (INV-06)
-
-- 본문 없음, 구매 건 하나를 없음 처리합니다.
-- 재고 행을 잠근 뒤 상태를 확인하므로, 같은 요청을 두 번 보내면 두 번째는 `409`입니다.
-- **처리** (한 트랜잭션, 재고 행 잠금)
-  - `status`를 `used_up`으로 바꿈
-  - 이벤트(`used_up`) 기록 (`quantity_delta`·`value_delta`는 v2 미사용)
-  - v2: 점수 없음 (다 씀 점수는 요리 완료의 다 쓴 재료 체크에만, 2.5 참고)
-
-**Response `200`**
-
-```json
-{
-  "item_id": 1203,
-  "status": "used_up",
-  "event_id": 9050,
-  "message": "두부 다 씀",
-  "score": null,
-  "revertible_until": "2026-11-28T10:30:00+09:00"
-}
-```
-
-- v2 제외 필드: `value_delta`, `message`의 금액 문구 (`"1,800원어치 다 씀"`)
-- `score`: v2는 항상 `null` (다 씀 점수는 요리 완료의 다 쓴 재료 체크에만 줌, v1의 다 씀 가점은 이 API에서 제외)
-- `revertible_until` = MIN(처리 + 24시간, 처리한 주의 다음 월요일 00:30)
-- 토스트의 취소 버튼은 `revertible_until`까지 `POST /inventory-events/{event_id}/revert/` (P1)를 호출합니다.
-- **Errors**: `404 not_found` (다른 사용자의 재고), `409 conflict` (이미 처리된 재고, "이미 처리된 재료예요.")
+- 소비기한·수량·보관 위치·버림을 다루지 않으므로 코드에서도 삭제합니다. (v1 구현은 `v1-final` 태그로 보존)
+- 구매 건 하나를 지정하던 다 씀(`use-up/`)은 그룹 단위의 `use-oldest/`로 대체합니다.
 
 #### `POST /inventory-items/turn-off/`: 칩 끄기 (INV-06, v2 신규)
 
-- 내 재료 화면에서 칩을 끄면 그 재료 그룹의 **active 구매 건 전부**를 없음 처리합니다. 버림도 별도 처리 없이 이 API로 처리합니다. ("전부 다 씀" 선택지는 따로 없음)
+- 칩 메뉴의 "다 썼어요(없음 처리)"(×1) 또는 "전부 없음"(×2 이상)에서 호출합니다. 그 재료 그룹의 **active 구매 건 전부**를 없음 처리합니다. 버림도 별도 처리 없이 이 API로 처리합니다.
 
 **Request**
 
@@ -767,20 +756,92 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 { "group_id": 25 }
 ```
 
-- **처리** (한 트랜잭션): 그 그룹의 내 active 재고를 `item_id` 순으로 잠근 뒤, 건마다 `use-up`과 같은 상태·이벤트로 처리
-- 점수 없음: 칩 끄기에는 버린 경우도 포함되므로 다 씀 가점·먼저 쓸 재료 가점을 주지 않습니다. (`score`는 항상 `null`)
+- **처리** (한 트랜잭션): 그 그룹의 내 active 재고를 `item_id` 순으로 잠근 뒤 상태를 다시 확인하고, 건마다 `status = used_up` + 이벤트 `turned_off` 기록
+- 점수 없음: 칩 끄기에는 버린 경우도 포함되므로 가점을 주지 않습니다. (`score`는 항상 `null`)
 
 **Response `200`**
 
 ```json
 {
   "group_id": 25,
-  "turned_off": [{ "item_id": 1203, "event_id": 9051 }],
+  "turned_off": [{ "item_id": 1203, "event_id": 9051 }, { "item_id": 1250, "event_id": 9052 }],
+  "message": "두부 없음 처리",
+  "score": null,
+  "revertible_until": "2026-11-28T10:30:00+09:00"
+}
+```
+
+- 토스트의 "되돌리기"는 `turned_off[].event_id` 전부를 `POST /inventory-events/revert/`로 보냅니다.
+- `revertible_until` = 처리 + 24시간
+- **Errors**: `400 validation_error` (`group_id` 없음), `409 conflict` (그 그룹의 active 재고 없음, "이미 처리된 재료예요.")
+
+#### `POST /inventory-items/use-oldest/`: 1건 다 씀 (INV-06, v2 신규)
+
+- 칩이 ×2 이상일 때 메뉴의 "가장 오래된 1건만 다 씀"에서 호출합니다. 서버가 그 그룹에서 가장 오래된 건을 고릅니다.
+
+**Request**
+
+```json
+{ "group_id": 25 }
+```
+
+- **처리** (한 트랜잭션): 그 그룹의 내 active 재고 중 `purchase_date` → `item_id` 순으로 첫 건을 잠그고 상태를 다시 확인한 뒤 `status = used_up` + 이벤트 `used_up` 기록
+- 요리 완료(`POST /recipe-completions/`)의 그룹별 처리와 같은 서버 함수를 씁니다. (이벤트 타입만 `consumed`로 다름)
+- 점수 없음: 다 씀 점수는 요리 완료의 다 쓴 재료 체크에만 줍니다. (`score`는 항상 `null`)
+- ×1 칩에서 호출해도 동작하지만, 화면은 ×1이면 `turn-off/`를 씁니다.
+
+**Response `200`**
+
+```json
+{
+  "group_id": 25,
+  "item_id": 1203,
+  "event_id": 9050,
+  "status": "used_up",
+  "remaining_lot_cnt": 1,
+  "message": "두부 1건 다 씀",
+  "score": null,
+  "revertible_until": "2026-11-28T10:30:00+09:00"
+}
+```
+
+- `remaining_lot_cnt`: 처리 후 그 그룹에 남은 active 건수 (0이면 칩이 빈 칩으로 바뀜)
+- **Errors**: `400 validation_error` (`group_id` 없음), `409 conflict` (그 그룹의 active 재고 없음, 동시에 처리됨)
+
+#### `POST /inventory-events/revert/`: 칩 처리 되돌리기 (INV-06, v2 신규, P0)
+
+- 칩 끄기·1건 다 씀·빈 칩 추가 직후 토스트의 "되돌리기"에서 호출합니다.
+
+**Request**
+
+```json
+{ "event_ids": [9051, 9052] }
+```
+
+- **조건** (하나라도 어기면 전체 실패)
+  - 본인 재고의 이벤트
+  - 처리 후 24시간 이내
+  - P0는 점수 없는 이벤트만: `turned_off`, `used_up`, 빈 칩·직접 추가로 생긴 `created` (요리 완료의 `consumed` 취소는 P1, INV-07)
+  - 아직 되돌리지 않은 이벤트이고, 그 재고에 이후 다른 처리가 없음
+- **처리** (한 트랜잭션, 재고 행을 `item_id` 순으로 잠금)
+  - `turned_off`·`used_up` → 같은 행을 `status = active`로 되돌림 (넣은 날짜 그대로)
+  - `created` → 그 행을 `status = cancelled` (빈 칩 추가 되돌리기)
+  - 이벤트마다 `reverted` 이벤트 기록 (`reverted_event_id` = 원래 이벤트)
+
+**Response `200`**
+
+```json
+{
+  "reverted": [
+    { "event_id": 9051, "reverted_event_id": 9070, "item_id": 1203, "item_status": "active" },
+    { "event_id": 9052, "reverted_event_id": 9071, "item_id": 1250, "item_status": "active" }
+  ],
   "score": null
 }
 ```
 
-- **Errors**: `400 validation_error` (`group_id` 없음), `409 conflict` (그 그룹의 active 재고 없음)
+- 다시 추가와 다름: 되돌리기는 같은 행이 원래 날짜로 돌아오고, 다시 추가(`POST /inventory-items/`)는 오늘 날짜로 새 행이 생겨 선입 순서가 바뀝니다.
+- **Errors**: `400 validation_error` (`event_ids` 비었음·중복), `404 not_found` (다른 사용자의 이벤트), `409 revert_not_allowed` (24시간 경과, 점수가 걸린 이벤트, 이미 되돌림, 이후 다른 처리 있음)
 
 ---
 
@@ -811,7 +872,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - **생성**: `query`는 요청 조건을 먼저 따르고, 같은 조건이면 먼저 쓸 재료를 쓰는 레시피를 위로 올립니다. 요청 문장은 프롬프트에서 데이터로만 다룹니다.
 - **나누기 (v2)**: 결과를 세 묶음으로 나눠 응답합니다. 한 레시피는 한 묶음에만 들어가며, 묶음별 개수는 추후 결정
   - `use_first`: 먼저 쓸 재료를 쓰는 레시피 (맨 위)
-  - `ready_now`: 지금 바로 만들 수 있어요 (양념(분류 '음료·소스·양념')을 제외하고 세어 재료를 모두 보유)
+  - `ready_now`: 지금 바로 만들 수 있어요 (양념(분류 '소스·양념')을 제외하고 세어 재료를 모두 보유)
   - `one_more`: 하나만 더 있으면 (양념을 제외하고 세어 부족 재료 1개, 장보기 메모에 추가 버튼 → `POST /shopping-memos/`)
 - **처리 시간**: 동기 처리, 캐시 적중 1초 이내·미적중 수 초 (LLM 시간 제한 15초, 넘으면 검색 상위 결과로 대체), 화면은 카드 자리만 먼저 표시
 
@@ -938,13 +999,15 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
       "group_id": 25,
       "group_name": "두부",
       "oldest_purchase_date": "2026-11-20",
-      "lot_cnt": 2
+      "lot_cnt": 2,
+      "is_seasoning": false
     }
   ]
 }
 ```
 
 - 같은 그룹 active 재고가 있는 재료만 포함합니다.
+- `is_seasoning`: 양념이면 `true` → 화면은 "양념 · 계속 있음"으로 표시만 하고 체크할 수 없음
 - `oldest_purchase_date`: 다 씀 처리될 가장 오래된 건의 넣은 날짜, `lot_cnt`: 그 그룹의 active 건수 (2 이상이면 화면에 "1건 더 있음" 표시)
 - v2 제외 필드: `quantity_mode`, `default_item_id`, `default_selected`, `candidates`
 - "재료 추가"(레시피에 없는 재료) 사용 여부는 추후 결정
@@ -970,7 +1033,9 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | confirm_without_inventory | `used_up_group_ids`가 비었으면 `true`로 보내야 완료 기록만 저장 (아니면 `400`) |
 
 - v2 제외 필드: `servings`, `usages[]` (`usage_level`, `count`, `item_id`)
-- 서버는 그룹마다 가장 오래된 건(`purchase_date` → `item_id` 순)을 `item_id` 순으로 잠근 뒤 상태를 다시 확인하고, 한 트랜잭션으로 처리합니다.
+- 서버는 그룹마다 가장 오래된 건(`purchase_date` → `item_id` 순)을 `item_id` 순으로 잠근 뒤 상태를 다시 확인하고, 한 트랜잭션으로 처리합니다. (`use-oldest/`와 같은 함수, 이벤트 타입 `consumed`)
+- 먼저 쓸 재료는 잠금 직후 처리 전에 **한 번만** 계산합니다. (요리 완료 시점의 재고 기준, 체크 순서와 무관)
+- 양념 그룹은 `used_up_group_ids`에 넣을 수 없습니다. (`400`, 완료 확인 화면에서는 "양념 · 계속 있음"으로 표시만)
 - 다 쓴 재료는 장보기 메모에 자동 추가합니다. (같은 재료가 미완료로 이미 있으면 다시 추가하지 않음, 3.8 참고. 추가 결과를 응답에 담을지는 구현 시 결정)
 - 프론트는 요청 중에 저장 버튼을 비활성화합니다.
 
@@ -1028,13 +1093,13 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 | 점수가 바뀌는 API | 적용 규칙 |
 | :--- | --- |
-| `POST /inventory-items/{id}/use-up/` | v2: 점수 없음 (다 씀 점수는 요리 완료의 다 쓴 재료 체크에만) |
 | `POST /inventory-items/turn-off/` (v2 신규) | 점수 없음 (버린 경우도 포함되므로) |
-| `POST /inventory-items/{id}/discard/` | v2 제외 |
+| `POST /inventory-items/use-oldest/` (v2 신규) | 점수 없음 (다 씀 점수는 요리 완료의 다 쓴 재료 체크에만) |
+| `POST /inventory-events/revert/` (v2 신규, P0) | 점수 없음 (점수 없는 이벤트만 되돌림) |
 | `POST /recipe-completions/` | 다 쓴 그룹마다 판정: 먼저 쓸 재료는 expiring_used(선입재고 소진 +3), 아니면 used_up(+2), 겹치면 큰 쪽만 (등록 다음 날부터) |
 | `POST /inventory-items/{id}/check/` (P1) | v2 제외 |
 | `POST /posts/{id}/trade-status/` (P1) | done 변경 시 shared_done (연결된 재고가 active일 때) |
-| `POST /inventory-events/{id}/revert/`, `POST /recipe-completions/{id}/revert/` (P1) | 원래 점수의 반대 값을 원래 주·날짜에 기록 |
+| `POST /inventory-events/revert/` 확장, `POST /recipe-completions/{id}/revert/` (P1) | 원래 점수의 반대 값을 원래 주·날짜에 기록 |
 
 - 등록 취소(`cancel`)에는 점수가 없습니다. (`score: null`)
 - 가점 조건을 채우지 못하면 `score.delta = 0`과 이유를 응답합니다.
@@ -1067,14 +1132,14 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 | API | 요청 | 응답 |
 | :--- | --- | --- |
-| `POST /inventory-events/{event_id}/revert/` | — | reverted_event_id, item(재고 상세), score / `409 revert_not_allowed` (24시간 경과, 확정된 주, 이미 취소, 이후 다른 처리) |
+| `POST /inventory-events/revert/` (P0 API 확장) | event_ids | P0 형식 + score / 점수가 걸린 이벤트도 허용, 조건에 "원래 주 확정 전" 추가 (MIN(처리 + 24시간, 다음 월요일 00:30)) |
 | `POST /recipe-completions/{completion_id}/revert/` | — | reverted_event_ids, score (완료의 consumed 이벤트 전체 취소 = 다 씀 체크 취소, 조건은 위와 같음) |
 | `POST /inventory-items/{item_id}/cancel/` | — | item_id, status = `cancelled` / `409 revert_not_allowed` (등록 이후 다른 처리 있음) |
 | `POST /inventory-items/{item_id}/check/` | v2 제외 (소비기한 기준 확인 요청 제외) | — |
 | `POST /inventory-items/{item_id}/move/` (소분) | v2 제외 (INV-09 드래그 이동 제외) | — |
 
 - 드래그(INV-09) 확인 창: v2에서 제외 (냉장고 그림 없음)
-- 칩 끄기(`turn-off`)로 처리한 건의 취소 방법은 추후 결정 (건마다 `inventory-events/{id}/revert/` 사용 여부)
+- 칩 끄기·1건 다 씀·빈 칩 추가의 되돌리기는 P0 (`POST /inventory-events/revert/`, 2.3 참고)
 - 처리 취소 시 reverted 이벤트와 반대 점수는 원래 이벤트의 날짜·주로 기록됩니다.
 
 ### 3.4 레시피·추천 (REC-02·04·06)
