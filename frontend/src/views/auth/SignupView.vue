@@ -1,7 +1,7 @@
 <!--
   회원가입 화면입니다. (AUTH-01)
   이메일·닉네임은 입력칸을 벗어날 때 중복을 확인하고,
-  가입에 성공하면 로그인된 상태로 홈으로 이동합니다.
+  가입에 성공하면 로그인된 상태로 레시피 화면으로 이동합니다.
 -->
 <template>
   <!-- 화면 가운데에 카드 하나 -->
@@ -264,7 +264,6 @@ async function check(name, request) {
 }
 
 // ----- 가입 -----
-// TODO(REC-07): 시작 화면에서 고른 재료가 있으면 가입 직후 냉장고에 넣을지 안내
 async function submit() {
   errorMessage.value = ''
   fieldErrors.value = {}
@@ -276,7 +275,7 @@ async function submit() {
       region_code: form.value.region_code || null,
       household_size: form.value.household_size || null,
     })
-    router.push({ name: 'home' })
+    router.push({ name: 'recipes' })
   } catch (error) {
     fieldErrors.value = error.fields ?? {}
     // 특정 칸의 오류가 아니면 그 문구를, 아니면 공통 문구를 보여줌

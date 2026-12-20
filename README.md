@@ -206,14 +206,14 @@ final/
 │       ├── api/            # axios 공통 설정(client), 토큰 저장, 기능별 API 함수
 │       ├── assets/styles/  # Bootstrap 테마(bootstrap.scss), 디자인 변수(variables.css), 기본 스타일(main.css)
 │       ├── components/
-│       │   ├── common/     # 공통 컴포넌트 (BaseButton, BaseModal, BaseDrawer, AppToast, IngredientIcon, ExpiryBadge)
-│       │   ├── fridge/     # 내 재료 화면 컴포넌트 (v1 냉장고 그림 컴포넌트는 #48에서 삭제, v2 칩 화면으로 교체 중)
+│       │   ├── common/     # 공통 컴포넌트 (BaseButton, BaseModal, AppToast, IngredientIcon)
+│       │   ├── fridge/     # 내 재료 화면 컴포넌트 (재료 넣기 창, v2 칩 화면으로 교체 중)
 │       │   └── layout/     # 상단 메뉴 (AppHeader)
 │       ├── layouts/        # DefaultLayout(메뉴 있음), BlankLayout(메뉴 없음)
 │       ├── router/         # 페이지 주소, 로그인 가드
 │       ├── stores/         # Pinia 스토어 (toast, auth)
-│       ├── utils/          # 공통 함수 (format: 날짜·금액·조사·오늘 날짜, expiry: 소비기한 배지, fridge: 칸·보관 위치 이름)
-│       └── views/          # 화면 (기능별 폴더: fridge/, recipe/ ...)
+│       ├── utils/          # 공통 함수 (format: 날짜·금액·조사·오늘 날짜, fridge: 칸·보관 위치 이름)
+│       └── views/          # 화면 (기능별 폴더: recipe/, fridge/, ranking/ ...)
 ├── docker-compose.yml      # PostgreSQL 16 + pgvector
 └── .env.example            # 환경변수 예시 (실제 값은 .env, 커밋 금지)
 ```
@@ -435,13 +435,12 @@ type(scope): 요약 (#이슈번호)
   | `BaseModal` | `<BaseModal :open="isOpen" title="..." @close="isOpen = false">` (Bootstrap `.modal` 모양, 본문만 스크롤하려면 `scrollable`, 자동완성처럼 본문 밖으로 펼쳐지는 내용이 있으면 쓰지 않음) |
   | `IngredientIcon` | `<IngredientIcon name="두부" size="sm" />` (재료 첫 글자 동그라미, 그림이 생기면 이 파일만 교체) |
   | 토스트 | `useToastStore().show('+3점 · 먼저 쓸 재료 1개 소진', { type: 'success', action: { label: '되돌리기', onClick } })` (Bootstrap `.toast` 모양, 모달 위에 뜸) |
-  | `BaseDrawer`, `ExpiryBadge` | v1 전용 (v2에서 쓰지 않으면 #48에서 삭제) |
 
 - **화면 파일**은 `views/{기능 폴더}/`에 두고, 주소는 `router/index.js`에 추가 (로그인 필요 여부는 `meta.requiresAuth`)
 - API 호출은 `api/` 모듈에 모아서 관리하고, 토큰 저장·헤더·401 처리(JWT 재발급 포함)는 `api/client.js` 한 곳에서만 처리
 - access 토큰은 메모리(Pinia), refresh 토큰은 localStorage (401 처리 규칙은 API 명세 0.1)
 - 시각은 `2026-11-27 11:34`, 날짜는 `2026-11-27` 형식으로 표시 (공통 함수 사용)
-- **공통 함수**: 날짜·시각·금액·조사는 `utils/format.js` (`formatDate`, `formatDateTime`, `formatPrice`, `withJosa`, `todayString`: 오늘 날짜 `YYYY-MM-DD`, 로컬 시간 기준), 소비기한 배지 규칙은 `utils/expiry.js` (`getExpiryBadge`), 냉장고 칸·보관 위치 이름은 `utils/fridge.js` (`ZONES`, `getZoneLabel`, `getStorageLabel`)
+- **공통 함수**: 날짜·시각·금액·조사는 `utils/format.js` (`formatDate`, `formatDateTime`, `formatPrice`, `withJosa`, `todayString`: 오늘 날짜 `YYYY-MM-DD`, 로컬 시간 기준), 냉장고 칸·보관 위치 이름은 `utils/fridge.js` (`ZONES`, `getZoneLabel`, `getStorageLabel`)
 - 데스크톱 화면 우선으로 작성하고, 모바일 대응은 이후 확장 (화면 설계 문서 기준)
 
 ---

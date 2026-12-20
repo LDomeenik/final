@@ -24,8 +24,8 @@ async function onLogout() {
   try {
     await logout()
   } finally {
-    // 서버 요청이 실패해도 토큰은 이미 지워졌으므로 시작 화면으로
-    router.push({ name: 'start' })
+    // 서버 요청이 실패해도 토큰은 이미 지워졌으므로 레시피 화면으로 (비회원도 볼 수 있는 화면)
+    router.push({ name: 'recipes' })
   }
 }
 </script>

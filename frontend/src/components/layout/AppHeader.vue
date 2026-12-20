@@ -6,8 +6,8 @@
 <template>
   <header class="header">
     <div class="header-inner">
-      <!-- 로고: 누르면 홈으로 -->
-      <RouterLink to="/home" class="logo">
+      <!-- 로고: 누르면 레시피 화면으로 -->
+      <RouterLink to="/recipes" class="logo">
         <span class="logo-icon">
           <svg
             width="17"
@@ -69,11 +69,10 @@ import { useAuthStore } from '@/stores/auth'
 const auth = useAuthStore()
 // 상단 메뉴 (주소는 router/index.js와 맞춰야 함)
 const menus = [
-  { label: '홈', to: '/home' },
-  { label: '냉장고', to: '/fridge' },
   { label: '레시피', to: '/recipes' },
+  { label: '내 재료', to: '/fridge' },
   { label: '커뮤니티', to: '/community' },
-  { label: '리포트', to: '/report' },
+  { label: '랭킹', to: '/ranking' },
 ]
 
 // TODO(NOTI-02): 안 읽은 알림 수를 API 값으로 연결
