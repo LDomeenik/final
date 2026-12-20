@@ -93,7 +93,7 @@
 | 인증 | djangorestframework-simplejwt (access 30분, refresh 14일, 회전·블랙리스트) |
 | 백엔드 | Pydantic(LLM 응답 검증), pgvector-python, django-filter, drf-spectacular(Swagger), django-import-export(기준 데이터 CSV) |
 | 테스트 | time-machine(날짜·주 경계), TransactionTestCase(동시 처리) |
-| 프론트엔드 | Vue Router, Pinia, Axios, VueUse, Chart.js |
+| 프론트엔드 | Bootstrap 5.3 (Sass로 서비스 색 테마 적용, JS는 쓰지 않음), Vue Router, Pinia, Axios, VueUse, Chart.js |
 | DB 확장 | pgvector, pg_trgm (재료 자동완성·상품명 유사도) |
 
 > MVP는 로컬(docker-compose)에서 시연합니다. 클라우드 배포는 확장 범위입니다.
@@ -204,7 +204,7 @@ final/
 ├── frontend/               # Vue 3 (Vite, Router, Pinia)
 │   └── src/
 │       ├── api/            # axios 공통 설정(client), 토큰 저장, 기능별 API 함수
-│       ├── assets/styles/  # 디자인 변수(variables.css), 기본 스타일(main.css)
+│       ├── assets/styles/  # Bootstrap 테마(bootstrap.scss), 디자인 변수(variables.css), 기본 스타일(main.css)
 │       ├── components/
 │       │   ├── common/     # 공통 컴포넌트 (BaseButton, BaseModal, BaseDrawer, AppToast, IngredientIcon, ExpiryBadge)
 │       │   ├── fridge/     # 내 재료 화면 컴포넌트 (v1 냉장고 그림 컴포넌트는 #48에서 삭제, v2 칩 화면으로 교체 중)
@@ -425,17 +425,17 @@ type(scope): 요약 (#이슈번호)
   - 파일 맨 위에 무엇을 하는 파일인지, 어떻게 쓰는지 2~3줄 (합니다체)
   - 구역·주요 코드 위에 한 줄로 역할 적기, 값 옆에는 짧은 설명
   - 나중에 연결할 부분은 `TODO(기능ID): 설명`
-- **색·크기**: 색 코드를 직접 쓰지 않고 `assets/styles/variables.css`의 변수(`var(--color-primary)` 등) 사용
+- **스타일은 Bootstrap 클래스 우선**: 레이아웃·간격·글자(`d-flex`, `gap-3`, `mb-0`, `fw-bold`, `text-body-secondary` 등), 폼(`form-control`, `form-select`, `form-label`), 카드(`card`)는 Bootstrap 클래스로 작성하고, Bootstrap에 없는 것만 `<style scoped>`에 씀
+- **색·크기**: 대표 색·배경·글자·선·글꼴·모서리·버튼·입력칸·모달은 `assets/styles/bootstrap.scss`의 Sass 변수에서 바꾸고, 그 외 서비스 전용 값은 `variables.css`의 변수(`var(--color-primary-soft)` 등)를 사용 (색 코드를 직접 쓰지 않음)
 - **공통 컴포넌트**를 먼저 사용하고, 새로 만들 때는 상대와 공유
 
   | 컴포넌트 | 사용 예 |
   | :--- | --- |
-  | `BaseButton` | `<BaseButton variant="dark">` (primary · dark · outline · soft · danger, size: md · sm) |
-  | `BaseModal` | `<BaseModal :open="isOpen" title="..." @close="isOpen = false">` |
-  | `BaseDrawer` | `<BaseDrawer :open="isOpen" title="두부" @close="isOpen = false">` (오른쪽 서랍, 뒤 화면을 가리지 않음, 위에 모달이 뜨면 `:closable="false"`) |
+  | `BaseButton` | `<BaseButton variant="dark">` (primary · dark · outline · soft · danger, size: md · sm, Bootstrap `.btn` 기반) |
+  | `BaseModal` | `<BaseModal :open="isOpen" title="..." @close="isOpen = false">` (Bootstrap `.modal` 모양, 본문만 스크롤하려면 `scrollable`, 자동완성처럼 본문 밖으로 펼쳐지는 내용이 있으면 쓰지 않음) |
   | `IngredientIcon` | `<IngredientIcon name="두부" size="sm" />` (재료 첫 글자 동그라미, 그림이 생기면 이 파일만 교체) |
-  | `ExpiryBadge` | `<ExpiryBadge :expiry="item.expiry" size="sm" />` (소비기한 배지 `D-2`·`8일`·`지남`, size: md · sm) |
-  | 토스트 | `useToastStore().show('+3점 · 재료 다 씀', { type: 'success' })` |
+  | 토스트 | `useToastStore().show('+3점 · 먼저 쓸 재료 1개 소진', { type: 'success', action: { label: '되돌리기', onClick } })` (Bootstrap `.toast` 모양, 모달 위에 뜸) |
+  | `BaseDrawer`, `ExpiryBadge` | v1 전용 (v2에서 쓰지 않으면 #48에서 삭제) |
 
 - **화면 파일**은 `views/{기능 폴더}/`에 두고, 주소는 `router/index.js`에 추가 (로그인 필요 여부는 `meta.requiresAuth`)
 - API 호출은 `api/` 모듈에 모아서 관리하고, 토큰 저장·헤더·401 처리(JWT 재발급 포함)는 `api/client.js` 한 곳에서만 처리
