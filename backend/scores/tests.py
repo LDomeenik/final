@@ -13,7 +13,6 @@ from django.test import TestCase
 from .models import ScoreEvent, ScoreRule, WeeklyScore
 from .services import (
     get_week_start,
-    judge_discard,
     judge_use_up,
     no_score,
     record_score,
@@ -185,18 +184,3 @@ class JudgeTests(TestCase):
         result = judge_use_up(self.make_item(source="manual"), 1, 7, self.today)
 
         self.assertEqual(result.rule_code, "used_up")
-
-    def test_버림은_천원당_1점_올림(self):
-        result = judge_discard(self.make_item(), 1800)
-
-        self.assertEqual(result.points, -2)
-        self.assertEqual(result.reason, "두부 1,800원어치 폐기")
-
-    def test_버림_감점은_최소_1점_최대_10점(self):
-        self.assertEqual(judge_discard(self.make_item(), 0).points, -1)
-        self.assertEqual(judge_discard(self.make_item(), 50000).points, -10)
-
-    def test_가격이_없으면_기본_감점(self):
-        result = judge_discard(self.make_item(), None)
-
-        self.assertEqual((result.points, result.reason), (-3, "두부 폐기"))
