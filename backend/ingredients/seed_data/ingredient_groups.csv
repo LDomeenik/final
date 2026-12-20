@@ -71,6 +71,9 @@ group_name,category,icon,is_featured,default_storage
 케일,채소·과일,,FALSE,fridge
 달래,채소·과일,,FALSE,fridge
 포도,채소·과일,,FALSE,fridge
+바질,채소·과일,,FALSE,fridge
+아욱,채소·과일,,FALSE,fridge
+도라지,채소·과일,,FALSE,fridge
 소고기,육류,,FALSE,fridge
 소고기등심,육류,,FALSE,fridge
 돼지고기,육류,,TRUE,fridge
@@ -98,6 +101,8 @@ group_name,category,icon,is_featured,default_storage
 고등어,수산물,,FALSE,fridge
 낙지,수산물,,FALSE,fridge
 문어,수산물,,FALSE,fridge
+동태,수산물,,FALSE,freezer
+가자미,수산물,,FALSE,fridge
 계란,유제품·계란,,TRUE,fridge
 메추리알,유제품·계란,,FALSE,fridge
 우유,유제품·계란,,TRUE,fridge
@@ -134,6 +139,9 @@ group_name,category,icon,is_featured,default_storage
 찹쌀가루,곡류·가루,,FALSE,room
 빵가루,곡류·가루,,FALSE,room
 전분,곡류·가루,,FALSE,room
+튀김가루,곡류·가루,,FALSE,room
+부침가루,곡류·가루,,FALSE,room
+콩가루,곡류·가루,,FALSE,room
 소금,음료·소스·양념,,FALSE,room
 설탕,음료·소스·양념,,FALSE,room
 후춧가루,음료·소스·양념,,FALSE,room
@@ -144,6 +152,7 @@ group_name,category,icon,is_featured,default_storage
 식용유,음료·소스·양념,,FALSE,room
 고춧가루,음료·소스·양념,,FALSE,fridge
 깨,음료·소스·양념,,FALSE,room
+들깨가루,음료·소스·양념,,FALSE,room
 꿀,음료·소스·양념,,FALSE,room
 올리고당,음료·소스·양념,,FALSE,room
 고추장,음료·소스·양념,,FALSE,fridge
