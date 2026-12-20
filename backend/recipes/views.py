@@ -8,6 +8,7 @@ from rest_framework.permissions import AllowAny
 from .models import Recipe
 from .pagination import RecipePagination
 from .serializers import RecipeListSerializer, RecipeQuerySerializer
+from .services import search_recipes
 
 
 # 레시피 목록 (첫 화면, 비회원도 볼 수 있음)
@@ -15,6 +16,7 @@ from .serializers import RecipeListSerializer, RecipeQuerySerializer
 @permission_classes([AllowAny])
 def recipe_list(request):
     """
+    - q: 메뉴명이나 재료가 맞는 레시피만, 메뉴명에 맞은 레시피 먼저
     - dish_type: 요리 종류가 같은 레시피만
     - source: public이면 공공, user면 사용자 레시피만
     - page: 페이지 번호 (12개씩)
@@ -23,6 +25,7 @@ def recipe_list(request):
     # query string 검증
     query = RecipeQuerySerializer(data=request.query_params)
     query.is_valid(raise_exception=True)
+    q = query.validated_data.get("q")
     dish_type = query.validated_data.get("dish_type")
     source = query.validated_data["source"]
 
@@ -38,6 +41,8 @@ def recipe_list(request):
 
     if source != "all":
         recipes = recipes.filter(source=source)
+    if q:
+        recipes = search_recipes(recipes, q)
 
     # 페이지 나누기 (없는 페이지면 404)
     paginator = RecipePagination()

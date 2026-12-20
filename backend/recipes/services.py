@@ -11,7 +11,9 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from django.conf import settings
+from django.contrib.postgres.search import TrigramSimilarity
 from django.db import transaction
+from django.db.models import Case, Q, Value, When
 from pydantic import BaseModel
 
 from ingredients.models import IngredientGroup
@@ -392,3 +394,37 @@ def embed_text_with_retry(text):
             last_error = error
             time.sleep(RETRY_WAIT_SECONDS)
     raise EmbeddingError(f"{RETRY_COUNT}번 시도했지만 실패했습니다: {last_error}")
+
+
+# 레시피 검색 (메뉴명 + 재료명 + 재료 그룹명)
+def search_recipes(recipes, q):
+    """
+    띄어 쓴 단어마다 찾아 모두 맞는 레시피만 남깁니다.
+
+    - recipes: 검색할 레시피 (QuerySet)
+    - q: 검색어 (예: "돼지고기 김치")
+    - 반환: 메뉴명에 맞은 레시피 먼저, 그 안에서는 메뉴명이 비슷한 순 (QuerySet)
+    """
+    name_match = Q()
+    all_match = Q()
+    for word in q.split():
+        # trigram_similar는 pg_trgm 기본 기준값(유사도 0.3 이상)을 씀
+        in_name = Q(recipe_name__icontains=word) | Q(recipe_name__trigram_similar=word)
+
+        # 재료는 포함 검색이면 "파"에 파프리카까지 걸려서 이름이 같은 것만
+        matched_ingredients = RecipeIngredient.objects.filter(
+            Q(ingredient_name=word) | Q(group__group_name=word)
+        )
+        in_ingredients = Q(recipe_id__in=matched_ingredients.values("recipe_id"))
+
+        name_match &= in_name
+        all_match &= in_name | in_ingredients
+
+    return (
+        recipes.filter(all_match)
+        .annotate(
+            name_rank=Case(When(name_match, then=Value(0)), default=Value(1)),
+            similarity=TrigramSimilarity("recipe_name", q),
+        )
+        .order_by("name_rank", "-similarity", "recipe_id")
+    )

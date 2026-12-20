@@ -16,11 +16,13 @@ SOURCES = ["all", "public", "user"]
 # 레시피 목록 query string 검증
 class RecipeQuerySerializer(serializers.Serializer):
     """
+    - q: 검색어 (앞뒤 공백 제거, 50자 이하, 비어 있으면 전체 목록)
     - dish_type: 요리 종류 (없으면 전체)
     - source: 출처 (all / public / user, 기본값: all)
     page는 RecipePagination이 확인합니다.
     """
 
+    q = serializers.CharField(required=False, allow_blank=True, max_length=50)
     dish_type = serializers.ChoiceField(choices=DISH_TYPES, required=False)
     source = serializers.ChoiceField(choices=SOURCES, default="all")
 
