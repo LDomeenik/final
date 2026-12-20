@@ -79,12 +79,12 @@
 
 | 도구 | 버전 | 비고 |
 | :--- | --- | --- |
-| Python | **3.12** | Windows는 3.12.10 설치 파일 사용 (3.12.11 이후는 설치 파일이 없음) |
+| Python | **3.11** | Windows는 3.11.9 설치 파일 사용 (3.11.10 이후는 설치 파일이 없음) |
 | Node.js | 24 | npm 포함 |
 | Docker Desktop | 최신 | 로컬 PostgreSQL + pgvector 실행 |
 | Git | 최신 | Windows는 Git Bash 기준으로 안내 |
 
-> 컴퓨터에 Python이 여러 버전 있으면 `py -0p`(또는 `py list`)로 3.12가 있는지 확인하고, 가상환경을 `py -3.12`로 만듭니다.
+> 컴퓨터에 Python이 여러 버전 있으면 `py -0p`(또는 `py list`)로 3.11이 있는지 확인하고, 가상환경을 `py -3.11`로 만듭니다.
 
 ### 주요 라이브러리
 
@@ -93,7 +93,7 @@
 | 인증 | djangorestframework-simplejwt (access 30분, refresh 14일, 회전·블랙리스트) |
 | 백엔드 | Pydantic(LLM 응답 검증), pgvector-python, django-filter, drf-spectacular(Swagger), django-import-export(기준 데이터 CSV) |
 | 테스트 | time-machine(날짜·주 경계), TransactionTestCase(동시 처리) |
-| 프론트엔드 | Vue Router, Pinia, Axios, VueUse, Chart.js |
+| 프론트엔드 | Bootstrap 5.3 (Sass로 서비스 색 테마 적용, JS는 쓰지 않음), Vue Router, Pinia, Axios, VueUse, Chart.js |
 | DB 확장 | pgvector, pg_trgm (재료 자동완성·상품명 유사도) |
 
 > MVP는 로컬(docker-compose)에서 시연합니다. 클라우드 배포는 확장 범위입니다.
@@ -115,7 +115,6 @@ cp .env.example .env
 ```
 
 `.env`에서 `change-me` 세 곳을 채웁니다.
-- `POSTGRES_PASSWORD`와 `DATABASE_URL` 안의 비밀번호는 **같은 값**으로 맞춥니다.
 - `DJANGO_SECRET_KEY`는 아래 명령으로 만든 값을 넣습니다. 개발용이라 컴퓨터마다 달라도 됩니다.
 
 ```bash
@@ -133,7 +132,7 @@ docker compose ps   # STATUS가 (healthy)면 성공
 
 ```bash
 cd backend
-py -3.12 -m venv .venv          # macOS/Linux: python3.12 -m venv .venv
+py -3.11 -m venv .venv          # macOS/Linux: python3.11 -m venv .venv
 source .venv/Scripts/activate   # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
@@ -205,7 +204,7 @@ final/
 ├── frontend/               # Vue 3 (Vite, Router, Pinia)
 │   └── src/
 │       ├── api/            # axios 공통 설정(client), 토큰 저장, 기능별 API 함수
-│       ├── assets/styles/  # 디자인 변수(variables.css), 기본 스타일(main.css)
+│       ├── assets/styles/  # Bootstrap 테마(bootstrap.scss), 디자인 변수(variables.css), 기본 스타일(main.css)
 │       ├── components/
 │       │   ├── common/     # 공통 컴포넌트 (BaseButton, BaseModal, BaseDrawer, AppToast, IngredientIcon, ExpiryBadge)
 │       │   ├── fridge/     # 내 재료 화면 컴포넌트 (v1 냉장고 그림 컴포넌트는 #48에서 삭제, v2 칩 화면으로 교체 중)
@@ -228,11 +227,11 @@ final/
 
 | 환경변수 | 설명 |
 | :--- | --- |
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Docker DB 설정 |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Docker DB 설정 (Django도 같은 값으로 접속) |
+| `POSTGRES_HOST` | DB 주소 (로컬 Docker는 `localhost`) |
 | `DJANGO_SECRET_KEY` | Django 암호화 키 (배포용은 새로 만들어 따로 관리) |
 | `DJANGO_DEBUG` | 개발 중 `True` |
 | `DJANGO_ALLOWED_HOSTS` | 접속 허용 주소 |
-| `DATABASE_URL` | PostgreSQL 접속 주소 (비밀번호는 `POSTGRES_PASSWORD`와 같게) |
 | `CORS_ALLOWED_ORIGINS` | 백엔드를 호출할 수 있는 프론트 주소 |
 | `FOODSAFETY_API_KEY` | 식품안전나라 레시피 DB(COOKRCP01) 인증키 |
 | `LLM_API_KEY` | 비전·텍스트 LLM API 키 |
@@ -252,10 +251,10 @@ final/
 | 증상 | 해결 |
 | :--- | --- |
 | `manage.py`를 못 찾음 | `backend/` 폴더에서 실행 |
-| DB 접속 실패 (password authentication failed) | `.env`의 `POSTGRES_PASSWORD`와 `DATABASE_URL` 비밀번호가 같은지 확인. 이미 DB를 만든 뒤 비밀번호를 바꿨다면 `docker compose down -v`로 DB를 지우고 다시 실행 (데이터 삭제됨) |
-| 5432 포트가 이미 사용 중 | 다른 PostgreSQL을 끄거나 `.env`의 `POSTGRES_PORT`와 `DATABASE_URL` 포트를 바꿈 |
+| DB 접속 실패 (password authentication failed) | 이미 DB를 만든 뒤 `.env`의 `POSTGRES_PASSWORD`를 바꿨다면 `docker compose down -v`로 DB를 지우고 다시 실행 (데이터 삭제됨) |
+| 5432 포트가 이미 사용 중 | 다른 PostgreSQL을 끄거나 `.env`의 `POSTGRES_PORT`를 바꿈 |
 | 프론트에서 API 호출 시 CORS 에러 | `.env`의 `CORS_ALLOWED_ORIGINS`에 `http://localhost:5173`이 있는지 확인 |
-| 가상환경 Python 버전이 3.12가 아님 | `.venv`를 지우고 `py -3.12 -m venv .venv`로 다시 만들기 |
+| 가상환경 Python 버전이 3.11이 아님 | `.venv`를 지우고 `py -3.11 -m venv .venv`로 다시 만들기 |
 
 ---
 
@@ -426,17 +425,17 @@ type(scope): 요약 (#이슈번호)
   - 파일 맨 위에 무엇을 하는 파일인지, 어떻게 쓰는지 2~3줄 (합니다체)
   - 구역·주요 코드 위에 한 줄로 역할 적기, 값 옆에는 짧은 설명
   - 나중에 연결할 부분은 `TODO(기능ID): 설명`
-- **색·크기**: 색 코드를 직접 쓰지 않고 `assets/styles/variables.css`의 변수(`var(--color-primary)` 등) 사용
+- **스타일은 Bootstrap 클래스 우선**: 레이아웃·간격·글자(`d-flex`, `gap-3`, `mb-0`, `fw-bold`, `text-body-secondary` 등), 폼(`form-control`, `form-select`, `form-label`), 카드(`card`)는 Bootstrap 클래스로 작성하고, Bootstrap에 없는 것만 `<style scoped>`에 씀
+- **색·크기**: 대표 색·배경·글자·선·글꼴·모서리·버튼·입력칸·모달은 `assets/styles/bootstrap.scss`의 Sass 변수에서 바꾸고, 그 외 서비스 전용 값은 `variables.css`의 변수(`var(--color-primary-soft)` 등)를 사용 (색 코드를 직접 쓰지 않음)
 - **공통 컴포넌트**를 먼저 사용하고, 새로 만들 때는 상대와 공유
 
   | 컴포넌트 | 사용 예 |
   | :--- | --- |
-  | `BaseButton` | `<BaseButton variant="dark">` (primary · dark · outline · soft · danger, size: md · sm) |
-  | `BaseModal` | `<BaseModal :open="isOpen" title="..." @close="isOpen = false">` |
-  | `BaseDrawer` | `<BaseDrawer :open="isOpen" title="두부" @close="isOpen = false">` (오른쪽 서랍, 뒤 화면을 가리지 않음, 위에 모달이 뜨면 `:closable="false"`) |
+  | `BaseButton` | `<BaseButton variant="dark">` (primary · dark · outline · soft · danger, size: md · sm, Bootstrap `.btn` 기반) |
+  | `BaseModal` | `<BaseModal :open="isOpen" title="..." @close="isOpen = false">` (Bootstrap `.modal` 모양, 본문만 스크롤하려면 `scrollable`, 자동완성처럼 본문 밖으로 펼쳐지는 내용이 있으면 쓰지 않음) |
   | `IngredientIcon` | `<IngredientIcon name="두부" size="sm" />` (재료 첫 글자 동그라미, 그림이 생기면 이 파일만 교체) |
-  | `ExpiryBadge` | `<ExpiryBadge :expiry="item.expiry" size="sm" />` (소비기한 배지 `D-2`·`8일`·`지남`, size: md · sm) |
-  | 토스트 | `useToastStore().show('+3점 · 재료 다 씀', { type: 'success' })` |
+  | 토스트 | `useToastStore().show('+3점 · 먼저 쓸 재료 1개 소진', { type: 'success', action: { label: '되돌리기', onClick } })` (Bootstrap `.toast` 모양, 모달 위에 뜸) |
+  | `BaseDrawer`, `ExpiryBadge` | v1 전용 (v2에서 쓰지 않으면 #48에서 삭제) |
 
 - **화면 파일**은 `views/{기능 폴더}/`에 두고, 주소는 `router/index.js`에 추가 (로그인 필요 여부는 `meta.requiresAuth`)
 - API 호출은 `api/` 모듈에 모아서 관리하고, 토큰 저장·헤더·401 처리(JWT 재발급 포함)는 `api/client.js` 한 곳에서만 처리

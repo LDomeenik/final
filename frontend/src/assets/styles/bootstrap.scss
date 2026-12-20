@@ -1,0 +1,108 @@
+/*
+  * Bootstrap 5.3을 서비스 디자인 색·글꼴·모서리로 바꿔서 불러오는 파일입니다.
+  * 대표 색·배경·글자·모서리를 바꾸고 싶으면 이 파일의 값을 바꿉니다. (variables.css가 이 값을 따라감)
+*/
+
+/* 색: 와이어프레임 기준 */
+$primary: #1f7a4d; // 서비스 대표 색 (딥그린)
+$danger: #c2410c; // 경고·삭제 (오렌지)
+$body-bg: #f5f6f2; // 페이지 배경
+$body-color: #1b1f1c; // 기본 글자
+$body-secondary-color: #5b635d; // 보조 설명 글자 (.text-body-secondary)
+$border-color: #e6ebe6; // 기본 선
+
+/* 흰색 면: Bootstrap 기본값은 페이지 배경(오프화이트)을 쓰므로 카드·입력칸·목록은 흰색으로 */
+$card-bg: #fff;
+$input-bg: #fff;
+$dropdown-bg: #fff;
+$list-group-bg: #fff;
+
+/* 글꼴 */
+$font-family-sans-serif: 'Noto Sans KR', sans-serif;
+
+/* 모서리 */
+$border-radius-sm: 8px; // 배지
+$border-radius: 12px; // 버튼, 입력칸
+$border-radius-lg: 16px; // 작은 카드
+$border-radius-xl: 20px; // 큰 카드
+
+/* 버튼: 기본 높이 약 46px, 작은 버튼 약 36px */
+$btn-font-weight: 700;
+$btn-font-size: 0.875rem; // 14px
+$btn-padding-y: 0.75rem;
+$btn-padding-x: 1.125rem;
+$btn-font-size-sm: 0.8125rem; // 13px
+$btn-padding-y-sm: 0.5rem;
+$btn-padding-x-sm: 0.75rem;
+$btn-border-radius-sm: $border-radius; // 작은 버튼도 같은 둥글기
+$btn-disabled-opacity: 0.45;
+
+/* 입력칸: 높이 약 46px (버튼과 같음) */
+$input-font-size: 0.9375rem; // 15px
+$input-padding-y: 0.6875rem;
+$input-padding-x: 0.875rem;
+$input-border-color: #d9ded9;
+$form-label-font-size: 0.875rem; // 14px
+$form-label-font-weight: 700;
+$form-label-color: #3f4741;
+
+/* 카드: 큰 카드 둥글기, 연한 테두리 */
+$card-border-radius: $border-radius-xl;
+$card-border-color: $border-color;
+
+/* 모달: 둥근 큰 카드, 구분선 없음 */
+$modal-inner-padding: 1.5rem; // 24px
+$modal-header-padding: 1.5rem 1.5rem 0; // 제목 아래는 본문 여백만
+$modal-content-border-width: 0;
+$modal-content-border-radius: $border-radius-xl;
+$modal-header-border-width: 0;
+$modal-footer-border-width: 0;
+$modal-backdrop-opacity: 0.45; // 뒤 배경 어둡기
+$modal-content-bg: #fff; // 기본값은 페이지 배경(오프화이트)이라 흰색으로
+
+/* 토스트: 화면 아래 가운데, 둥근 모서리 */
+$toast-max-width: 480px;
+$toast-font-size: 0.875rem; // 14px
+$toast-padding-x: 1.125rem;
+$toast-padding-y: 0.875rem;
+$toast-border-radius: $border-radius-lg;
+
+@import 'bootstrap/scss/bootstrap';
+
+/* 서비스 전용 버튼 모양 (Bootstrap의 button-variant로 만들어 .btn과 똑같이 동작) */
+
+// 진한 초록: 화면에서 가장 중요한 버튼 (예: 캡처 불러오기)
+.btn-deep {
+  @include button-variant(
+    $background: #173d2a,
+    $border: #173d2a,
+    $color: #fff,
+    $hover-background: #155c39,
+    $hover-border: #155c39,
+    $hover-color: #fff
+  );
+}
+
+// 흰색 + 테두리: 보조 버튼 (예: 재료 넣기 옆의 직접 추가)
+.btn-white {
+  @include button-variant(
+    $background: #fff,
+    $border: #d9ded9,
+    $color: $body-color,
+    $hover-background: #f1f3ef,
+    $hover-border: #d9ded9,
+    $hover-color: $body-color
+  );
+}
+
+// 연한 초록: 가벼운 강조 (예: 다른 추천 보기)
+.btn-soft {
+  @include button-variant(
+    $background: #e6f2ea,
+    $border: #e6f2ea,
+    $color: #155c39,
+    $hover-background: #d6eadd,
+    $hover-border: #d6eadd,
+    $hover-color: #155c39
+  );
+}

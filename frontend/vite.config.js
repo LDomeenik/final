@@ -10,6 +10,15 @@ export default defineConfig({
     vue(),
     vueDevTools(),
   ],
+  // Bootstrap SCSS 빌드 경고 숨김 (Bootstrap 5.3 내부의 오래된 Sass 문법 경고)
+  css: {
+    preprocessorOptions: {
+      scss: {
+        quietDeps: true,
+        silenceDeprecations: ['import', 'if-function', 'global-builtin', 'color-functions'],
+      },
+    },
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
