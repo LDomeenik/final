@@ -1,7 +1,6 @@
 asgiref==3.13.0
 Django==5.2.19
 django-cors-headers==4.9.0
-django-environ==0.14.0
 djangorestframework==3.18.3
 djangorestframework_simplejwt==5.5.1
 pgvector==0.5.1
@@ -13,3 +12,4 @@ sqlparse==0.6.1
 typing_extensions==4.16.0
 tzdata==2026.6
 time-machine==3.6.0
+python-dotenv==1.2.4

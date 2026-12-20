@@ -79,12 +79,12 @@
 
 | 도구 | 버전 | 비고 |
 | :--- | --- | --- |
-| Python | **3.12** | Windows는 3.12.10 설치 파일 사용 (3.12.11 이후는 설치 파일이 없음) |
+| Python | **3.11** | Windows는 3.11.9 설치 파일 사용 (3.11.10 이후는 설치 파일이 없음) |
 | Node.js | 24 | npm 포함 |
 | Docker Desktop | 최신 | 로컬 PostgreSQL + pgvector 실행 |
 | Git | 최신 | Windows는 Git Bash 기준으로 안내 |
 
-> 컴퓨터에 Python이 여러 버전 있으면 `py -0p`(또는 `py list`)로 3.12가 있는지 확인하고, 가상환경을 `py -3.12`로 만듭니다.
+> 컴퓨터에 Python이 여러 버전 있으면 `py -0p`(또는 `py list`)로 3.11이 있는지 확인하고, 가상환경을 `py -3.11`로 만듭니다.
 
 ### 주요 라이브러리
 
@@ -115,7 +115,6 @@ cp .env.example .env
 ```
 
 `.env`에서 `change-me` 세 곳을 채웁니다.
-- `POSTGRES_PASSWORD`와 `DATABASE_URL` 안의 비밀번호는 **같은 값**으로 맞춥니다.
 - `DJANGO_SECRET_KEY`는 아래 명령으로 만든 값을 넣습니다. 개발용이라 컴퓨터마다 달라도 됩니다.
 
 ```bash
@@ -133,7 +132,7 @@ docker compose ps   # STATUS가 (healthy)면 성공
 
 ```bash
 cd backend
-py -3.12 -m venv .venv          # macOS/Linux: python3.12 -m venv .venv
+py -3.11 -m venv .venv          # macOS/Linux: python3.11 -m venv .venv
 source .venv/Scripts/activate   # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
@@ -228,11 +227,11 @@ final/
 
 | 환경변수 | 설명 |
 | :--- | --- |
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Docker DB 설정 |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Docker DB 설정 (Django도 같은 값으로 접속) |
+| `POSTGRES_HOST` | DB 주소 (로컬 Docker는 `localhost`) |
 | `DJANGO_SECRET_KEY` | Django 암호화 키 (배포용은 새로 만들어 따로 관리) |
 | `DJANGO_DEBUG` | 개발 중 `True` |
 | `DJANGO_ALLOWED_HOSTS` | 접속 허용 주소 |
-| `DATABASE_URL` | PostgreSQL 접속 주소 (비밀번호는 `POSTGRES_PASSWORD`와 같게) |
 | `CORS_ALLOWED_ORIGINS` | 백엔드를 호출할 수 있는 프론트 주소 |
 | `FOODSAFETY_API_KEY` | 식품안전나라 레시피 DB(COOKRCP01) 인증키 |
 | `LLM_API_KEY` | 비전·텍스트 LLM API 키 |
@@ -252,10 +251,10 @@ final/
 | 증상 | 해결 |
 | :--- | --- |
 | `manage.py`를 못 찾음 | `backend/` 폴더에서 실행 |
-| DB 접속 실패 (password authentication failed) | `.env`의 `POSTGRES_PASSWORD`와 `DATABASE_URL` 비밀번호가 같은지 확인. 이미 DB를 만든 뒤 비밀번호를 바꿨다면 `docker compose down -v`로 DB를 지우고 다시 실행 (데이터 삭제됨) |
-| 5432 포트가 이미 사용 중 | 다른 PostgreSQL을 끄거나 `.env`의 `POSTGRES_PORT`와 `DATABASE_URL` 포트를 바꿈 |
+| DB 접속 실패 (password authentication failed) | 이미 DB를 만든 뒤 `.env`의 `POSTGRES_PASSWORD`를 바꿨다면 `docker compose down -v`로 DB를 지우고 다시 실행 (데이터 삭제됨) |
+| 5432 포트가 이미 사용 중 | 다른 PostgreSQL을 끄거나 `.env`의 `POSTGRES_PORT`를 바꿈 |
 | 프론트에서 API 호출 시 CORS 에러 | `.env`의 `CORS_ALLOWED_ORIGINS`에 `http://localhost:5173`이 있는지 확인 |
-| 가상환경 Python 버전이 3.12가 아님 | `.venv`를 지우고 `py -3.12 -m venv .venv`로 다시 만들기 |
+| 가상환경 Python 버전이 3.11이 아님 | `.venv`를 지우고 `py -3.11 -m venv .venv`로 다시 만들기 |
 
 ---
 
