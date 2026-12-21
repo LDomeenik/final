@@ -267,7 +267,9 @@ def turn_off_group(user, group, today=None):
 
 # 가장 오래된 1건 다 씀 (칩 메뉴 1건 다 씀, REC-05 요리 완료도 이 함수를 씀)
 @transaction.atomic
-def use_oldest_item(user, group, event_type=InventoryEvent.EventType.USED_UP, today=None):
+def use_oldest_item(
+    user, group, event_type=InventoryEvent.EventType.USED_UP, today=None, completion=None
+):
     """
     재료 그룹의 보관 중인 건 중 넣은 날짜 → item_id 순으로 첫 건을 다 씀 처리합니다.
 
@@ -275,6 +277,7 @@ def use_oldest_item(user, group, event_type=InventoryEvent.EventType.USED_UP, to
     - group: 재료 그룹 (IngredientGroup)
     - event_type: used_up (칩 메뉴) / consumed (요리 완료)
     - today: 처리 날짜 (None이면 오늘, 테스트용)
+    - completion: 요리 완료 (consumed일 때 이벤트에 연결)
     - 반환: (재고, 이벤트, 남은 active 건수)
     """
 
@@ -292,7 +295,9 @@ def use_oldest_item(user, group, event_type=InventoryEvent.EventType.USED_UP, to
 
     item.status = InventoryItem.Status.USED_UP
     item.save(update_fields=["status", "updated_at"])
-    event = InventoryEvent.objects.create(item=item, event_type=event_type, effective_date=today)
+    event = InventoryEvent.objects.create(
+        item=item, event_type=event_type, effective_date=today, completion=completion
+    )
 
     remaining = InventoryItem.objects.filter(
         user=user, status=InventoryItem.Status.ACTIVE, ingredient__group=group

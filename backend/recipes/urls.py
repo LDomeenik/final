@@ -4,9 +4,20 @@
 
 from django.urls import path
 
-from . import views
+from . import completion_views, views
 
 urlpatterns = [
     path("recipes/", views.recipe_list, name="recipe_list"),
     path("recipes/<int:recipe_id>/", views.recipe_detail, name="recipe_detail"),
+    # 요리 완료 (REC-05)
+    path(
+        "recipes/<int:recipe_id>/completion-preview/",
+        completion_views.completion_preview,
+        name="completion_preview",
+    ),
+    path(
+        "recipe-completions/",
+        completion_views.recipe_completion_create,
+        name="recipe_completion_create",
+    ),
 ]
