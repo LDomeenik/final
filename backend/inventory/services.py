@@ -3,17 +3,19 @@
 뷰와 시리얼라이저는 이 함수들을 불러서 사용합니다.
 """
 
+import math
 from datetime import datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import Count, F, Prefetch, Q
+from django.db.models import Count, F, Min, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
 from common.exceptions import ConflictError
 from ingredients.models import Ingredient
+from scores.models import ScoreRule
 
 from .models import InventoryEvent, InventoryItem
 
@@ -511,7 +513,49 @@ def select_use_first(group_dates, ratio=0.3):
     - 반환: 먼저 쓸 재료 그룹 ID 집합 (set[int])
     """
 
-    raise NotImplementedError("INV-04 v2에서 구현 (동점 규칙 테스트 먼저)")
+    if not group_dates:
+        return set()
+
+    # 칩이 2개 이상인데 모두 같은 날이면 없음 (칩 1개는 그대로 먼저 쓸 재료)
+    if len(group_dates) > 1 and len(set(group_dates.values())) == 1:
+        return set()
+
+    # 뽑을 수: 상위 비율 올림, 최소 1개
+    count = max(1, math.ceil(len(group_dates) * ratio))
+    dates = sorted(group_dates.values())  # 오래된 날짜가 앞
+    boundary = dates[count - 1]
+
+    # 경계 날짜가 다음 칸에도 있으면 경계 날짜는 통째로 뺌
+    if count < len(dates) and dates[count] == boundary:
+        selected = {group_id for group_id, day in group_dates.items() if day < boundary}
+    else:
+        selected = {group_id for group_id, day in group_dates.items() if day <= boundary}
+
+    # 0개가 되면 가장 오래된 날짜 묶음은 넣음
+    if not selected:
+        selected = {group_id for group_id, day in group_dates.items() if day == dates[0]}
+
+    return selected
+
+
+# 먼저 쓸 재료 비율 기본값 (점수 규칙 params에 use_first_ratio가 없을 때)
+DEFAULT_USE_FIRST_RATIO = 0.3
+
+
+# 먼저 쓸 재료 비율 (Admin에서 조정, ADM-04)
+def get_use_first_ratio():
+    """
+    점수 규칙 expiring_used의 params.use_first_ratio를 반환합니다. (없으면 기본값 0.3)
+
+    - 반환: 상위 비율 (float)
+    """
+
+    params = (
+        ScoreRule.objects.filter(code=ScoreRule.Code.EXPIRING_USED)
+        .values_list("params", flat=True)
+        .first()
+    )
+    return (params or {}).get("use_first_ratio", DEFAULT_USE_FIRST_RATIO)
 
 
 # 먼저 쓸 재료 그룹 (추천·요리 완료 점수에서 같은 결과를 써야 함)
@@ -520,9 +564,17 @@ def get_use_first_group_ids(user, today=None):
     먼저 쓸 재료 그룹 ID를 반환합니다. (양념 제외, 없으면 빈 set)
 
     - user: 재고 주인 (User)
-    - today: 기준 날짜 (None이면 오늘, 테스트용)
+    - today: 기준 날짜 (지금 규칙은 날짜 순서만 보므로 쓰지 않음, 함수 형식 유지용)
     - 반환: 재료 그룹 ID 집합 (set[int])
     """
 
-    # TODO(INV-04 v2): 그룹별 MIN(purchase_date) 집계 → select_use_first 호출
-    return set()
+    # 그룹별 active 건 중 가장 오래된 넣은 날짜
+    rows = (
+        InventoryItem.objects.filter(user=user, status=InventoryItem.Status.ACTIVE)
+        .exclude(ingredient__group__category=SEASONING_CATEGORY)
+        .values("ingredient__group_id")
+        .annotate(oldest=Min("purchase_date"))
+        .order_by()
+    )
+    group_dates = {row["ingredient__group_id"]: row["oldest"] for row in rows}
+    return select_use_first(group_dates, get_use_first_ratio())

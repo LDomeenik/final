@@ -2,7 +2,7 @@
 재고 기능 테스트입니다.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -17,9 +17,11 @@ from rest_framework.test import APIClient
 
 from common.exceptions import ConflictError
 from ingredients.models import Ingredient, IngredientGroup
+from scores.models import ScoreRule
 
 from .models import InventoryEvent, InventoryItem
 from .services import (
+    SEASONING_CATEGORY,
     calculate_days_left,
     calculate_expiry_date,
     calculate_remaining_value,
@@ -29,6 +31,8 @@ from .services import (
     consume_inventory_items,
     create_inventory_items,
     get_available_storages,
+    get_use_first_group_ids,
+    select_use_first,
 )
 from .units import convert_to_default_unit
 
@@ -925,4 +929,165 @@ class ConsumeInventoryItemsTests(TestCase):
         self.assertEqual(tofu.remaining_quantity, Decimal("3"))
         self.assertFalse(
             InventoryEvent.objects.filter(event_type=InventoryEvent.EventType.CONSUMED).exists()
+        )
+
+
+# 먼저 쓸 재료 규칙 (기능 명세서 INV-04 사례표)
+class SelectUseFirstTests(SimpleTestCase):
+    TODAY = date(2026, 12, 21)
+
+    # [10, 10, 3] → {1: 12-11, 2: 12-11, 3: 12-18} (group_id는 1부터 순서대로)
+    def make_dates(self, days_list):
+        return {
+            index: self.TODAY - timedelta(days=days)
+            for index, days in enumerate(days_list, start=1)
+        }
+
+    # [5] → 칩이 하나면 그게 먼저 쓸 재료
+    def test_single_chip(self):
+        group_dates = self.make_dates([5])
+        self.assertEqual(select_use_first(group_dates), {1})
+
+    # [7, 3] → 뽑을 수 1, 가장 오래된 7일째
+    def test_basic(self):
+        group_dates = self.make_dates([7, 3])
+        self.assertEqual(select_use_first(group_dates), {1})
+
+    # [10, 10, 3] → 경계 동점으로 0개가 되어 가장 오래된 날짜 묶음 포함
+    def test_tie_at_top_includes_oldest(self):
+        group_dates = self.make_dates([10, 10, 3])
+        self.assertEqual(select_use_first(group_dates), {1, 2})
+
+    # [4, 4, 4] → 모두 같은 날이면 없음
+    def test_all_same_day(self):
+        group_dates = self.make_dates([4, 4, 4])
+        self.assertEqual(select_use_first(group_dates), set())
+
+    # 10개 → 뽑을 수 3, 경계(5일째) 동점은 통째로 제외
+    def test_tie_at_boundary_excluded(self):
+        group_dates = self.make_dates([10, 10, 5, 5, 3, 1, 1, 1, 1, 1])
+        self.assertEqual(select_use_first(group_dates), {1, 2})
+
+    # 10개 → 뽑을 수 3, 동점 없음
+    def test_no_tie(self):
+        group_dates = self.make_dates([9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
+        self.assertEqual(select_use_first(group_dates), {1, 2, 3})
+
+    # 칩 없음 (양념만 있는 경우는 호출 전에 빠져서 빈 dict)
+    def test_empty(self):
+        self.assertEqual(select_use_first({}), set())
+
+
+# 먼저 쓸 재료 그룹 집계 (DB)
+class GetUseFirstGroupIdsTests(TestCase):
+    """
+    그룹별 가장 오래된 active 넣은 날짜로 먼저 쓸 재료를 고르는지 확인합니다.
+
+    - 두부·대파·당근·양파: 일반 재료 그룹
+    - 간장: 양념 분류 (SEASONING_CATEGORY)
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.user = User.objects.create_user(
+            email="first@example.com", password="pass1234!", nickname="먼저쓰기"
+        )
+        cls.other = User.objects.create_user(
+            email="first-other@example.com", password="pass1234!", nickname="다른사람"
+        )
+        cls.tofu = cls.make_ingredient("두부", "채소·과일")
+        cls.leek = cls.make_ingredient("대파", "채소·과일")
+        cls.carrot = cls.make_ingredient("당근", "채소·과일")
+        cls.onion = cls.make_ingredient("양파", "채소·과일")
+        cls.soy = cls.make_ingredient("간장", SEASONING_CATEGORY)
+
+    @classmethod
+    def make_ingredient(cls, name, category):
+        # 테스트용 표준 재료 (그룹도 같이 만듦)
+        group = IngredientGroup.objects.create(group_name=name, category=category)
+        return Ingredient.objects.create(
+            group=group,
+            ingredient_name=name,
+            default_storage=Ingredient.Storage.FRIDGE,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode="count",
+            default_unit="개",
+            fridge_days=7,
+        )
+
+    def make_item(self, ingredient, purchase_date, user=None):
+        # 재고 1건 (#49에서 등록 함수가 바뀌면 여기만 고침)
+        [item] = create_inventory_items(
+            user or self.user,
+            [
+                {
+                    "ingredient": ingredient,
+                    "quantity": 1,
+                    "unit": ingredient.default_unit,
+                    "purchase_date": purchase_date,
+                    "storage": Ingredient.Storage.FRIDGE,
+                    "price": None,
+                }
+            ],
+        )
+        return item
+
+    def test_no_items(self):
+        self.assertEqual(get_use_first_group_ids(self.user), set())
+
+    # 두부는 12-01·12-15 → 가장 오래된 12-01로 비교해 대파(12-10)보다 먼저
+    def test_uses_oldest_date_in_group(self):
+        self.make_item(self.tofu, date(2026, 12, 1))
+        self.make_item(self.tofu, date(2026, 12, 15))
+        self.make_item(self.leek, date(2026, 12, 10))
+        self.assertEqual(get_use_first_group_ids(self.user), {self.tofu.group_id})
+
+    # 가장 오래된 간장은 빼고 고름
+    def test_excludes_seasoning(self):
+        self.make_item(self.soy, date(2026, 11, 1))
+        self.make_item(self.tofu, date(2026, 12, 1))
+        self.make_item(self.leek, date(2026, 12, 10))
+        self.assertEqual(get_use_first_group_ids(self.user), {self.tofu.group_id})
+
+    # 양념만 있으면 없음
+    def test_only_seasoning(self):
+        self.make_item(self.soy, date(2026, 11, 1))
+        self.assertEqual(get_use_first_group_ids(self.user), set())
+
+    # 다 쓴 대파(11-20)는 날짜 계산에서 빠짐
+    def test_excludes_inactive_items(self):
+        used = self.make_item(self.leek, date(2026, 11, 20))
+        used.status = InventoryItem.Status.USED_UP
+        used.save(update_fields=["status"])
+        self.make_item(self.leek, date(2026, 12, 10))
+        self.make_item(self.tofu, date(2026, 12, 1))
+        self.assertEqual(get_use_first_group_ids(self.user), {self.tofu.group_id})
+
+    # 다른 사람의 재고는 보지 않음
+    def test_excludes_other_users(self):
+        self.make_item(self.leek, date(2026, 11, 1), user=self.other)
+        self.make_item(self.leek, date(2026, 12, 10))
+        self.make_item(self.tofu, date(2026, 12, 1))
+        self.assertEqual(get_use_first_group_ids(self.user), {self.tofu.group_id})
+
+    # 4개: 기본 0.3 → 2개, params 0.6 → 3개
+    def test_ratio_from_score_rule(self):
+        for ingredient, day in [
+            (self.tofu, 1),
+            (self.leek, 2),
+            (self.carrot, 3),
+            (self.onion, 4),
+        ]:
+            self.make_item(ingredient, date(2026, 12, day))
+        self.assertEqual(
+            get_use_first_group_ids(self.user), {self.tofu.group_id, self.leek.group_id}
+        )
+
+        rule = ScoreRule.objects.get(code=ScoreRule.Code.EXPIRING_USED)
+        rule.params = {**rule.params, "use_first_ratio": 0.6}
+        rule.save(update_fields=["params"])
+        self.assertEqual(
+            get_use_first_group_ids(self.user),
+            {self.tofu.group_id, self.leek.group_id, self.carrot.group_id},
         )
