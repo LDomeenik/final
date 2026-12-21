@@ -3,12 +3,13 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
-from common.views import health
+from common.views import health, image_upload
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     # API v1
     path("api/v1/health/", health),
+    path("api/v1/uploads/images/", image_upload, name="image_upload"),
     path("api/v1/", include("accounts.urls")),
     path("api/v1/", include("inventory.urls")),
     path("api/v1/", include("ingredients.urls")),
