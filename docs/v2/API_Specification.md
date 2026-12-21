@@ -974,11 +974,14 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 }
 ```
 
-- `owned_status`: 회원은 `owned` / `missing` (`expiring`은 v2 제외), 비회원은 `null` (재고 없음), 그룹 매칭이 안 된 재료는 `unknown`
+- `owned_status`: 회원은 `owned` / `missing` (`expiring`은 v2 제외), 비회원은 `null` (재고 없음)
+  - 그룹 매칭이 안 된 재료는 `missing` ("내 재료 N/M"의 M에 들어가므로 숫자와 맞춤)
+  - 물·육수류(`NOT_COUNTED_NAMES`)는 M에서 빠지므로 `unknown` → 화면에 표시하지 않음
+  - 양념은 `is_seasoning = true`로 구분하고, 화면에는 보유 여부와 관계없이 "양념"으로 표시
 - `owned_cnt`·`total_cnt`·`recommendation`: 비회원은 `null`
-- `can_complete`: 비회원이면 `false` → "요리 완료"를 누르면 로그인·가입 안내
+- `can_complete`: 비회원이면 `false` → "요리 완료"를 누르면 로그인 안내, 비활성 레시피도 `false` → 버튼 숨김
 - 비활성 레시피는 `is_active = false`로 내용과 함께 응답 (화면에서 "삭제된 레시피예요", 완료 기록에서 들어온 경우 내용 표시)
-- **Errors**: `404 not_found`
+- **Errors**: `404 not_found`, `429 too_many_requests` (비회원, 목록과 합산)
 
 #### `GET /recipes/{recipe_id}/completion-preview/`: 완료 확인 화면 데이터 (REC-05)
 
