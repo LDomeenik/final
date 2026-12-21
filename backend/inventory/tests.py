@@ -19,9 +19,12 @@ from .models import InventoryEvent, InventoryItem
 from .services import (
     calculate_revertible_until,
     create_inventory_items,
+    get_recently_used_groups,
     get_use_first_group_ids,
     select_use_first,
 )
+
+KST = ZoneInfo("Asia/Seoul")
 
 
 # 테스트용 표준 재료 (그룹도 같이 만듦, ingredients 컬럼 정리 전이라 필수 값을 채움)
@@ -123,11 +126,13 @@ class InventoryItemCreateAPITests(TestCase):
                 "ingredient_name": "대파",
                 "group_id": self.green_onion.group_id,
                 "group_name": "대파",
+                "category": "채소·과일",
                 "icon": None,
             },
         )
         self.assertEqual(created[0]["purchase_date"], "2026-12-08")
         self.assertEqual(created[1]["purchase_date"], "2026-12-10")  # 생략하면 오늘
+        self.assertFalse(created[0]["is_use_first"])  # 추가 응답에서는 계산하지 않음
         self.assertFalse(created[0]["is_sharing"])
 
     def test_v1_필드가_와도_무시하고_저장(self):
@@ -262,7 +267,9 @@ class InventoryItemListAPITests(TestCase):
         response = self.client.get(self.url)
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"summary": {"total_count": 0}, "results": []})
+        self.assertEqual(
+            response.json(), {"summary": {"total_count": 0}, "results": [], "recently_used": []}
+        )
 
     def test_로그인하지_않으면_401(self):
         self.client.force_authenticate(user=None)
@@ -272,16 +279,124 @@ class InventoryItemListAPITests(TestCase):
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.json()["error"]["code"], "not_authenticated")
 
+    # 그룹 3개(두부 12/01, 계란·대파 12/05) → 상위 1개 = 두부, 계란은 2건 모두 false
+    def test_먼저_쓸_재료_표시(self):
+        rows = self.client.get(self.url).json()["results"]
+
+        use_first = {row["item_id"]: row["is_use_first"] for row in rows}
+        self.assertEqual(
+            use_first,
+            {
+                self.tofu_1201.pk: True,
+                self.egg_1205.pk: False,
+                self.onion_1205.pk: False,
+                self.egg_1208.pk: False,
+            },
+        )
+        self.assertEqual(rows[0]["ingredient"]["category"], "가공식품")
+
     def test_재고_수와_상관없이_쿼리_수가_같음(self):
-        # 목록 1번 (재료·그룹은 JOIN으로 함께 조회, N+1 방지)
-        with self.assertNumQueries(1):
+        # 목록 1 + 먼저 쓸 재료(비율 1 + 집계 1) + 빈 칩 1 (재료·그룹은 JOIN, N+1 방지)
+        with self.assertNumQueries(4):
             self.client.get(self.url)
 
         for day in range(14, 19):
             self.make_item(self.user, self.egg, date(2026, 12, day))
 
-        with self.assertNumQueries(1):
+        with self.assertNumQueries(4):
             self.client.get(self.url)
+
+
+# 빈 칩 (최근 14일 안에 다 쓴 재료 그룹)
+class GetRecentlyUsedGroupsTests(TestCase):
+    """
+    기준 날짜 2026-12-21, 오늘 포함 14일(12-08 ~ 12-21) 안에 없음 처리된 그룹만 나오는지
+    확인합니다.
+    """
+
+    TODAY = date(2026, 12, 21)
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.user = User.objects.create_user(
+            email="empty-chip@example.com", password="pass1234!", nickname="빈칩"
+        )
+        cls.other = User.objects.create_user(
+            email="empty-chip-other@example.com", password="pass1234!", nickname="다른사람"
+        )
+        cls.tofu = make_ingredient("두부", "가공식품")
+        cls.leek = make_ingredient("대파")
+        cls.milk = make_ingredient("우유", "유제품·계란")
+
+    def finish(self, ingredient, day, event_type="used_up", user=None):
+        # 그날 정오에 없음 처리된 재고 1건 (재고 행 + 처리 이벤트, created 이벤트는 생략)
+        with time_machine.travel(
+            datetime(day.year, day.month, day.day, 12, tzinfo=KST), tick=False
+        ):
+            item = InventoryItem.objects.create(
+                user=user or self.user,
+                ingredient=ingredient,
+                purchase_date=date(2026, 11, 1),
+                status=InventoryItem.Status.USED_UP,
+            )
+            InventoryEvent.objects.create(item=item, event_type=event_type, effective_date=day)
+        return item
+
+    def group_ids(self):
+        return [group.group_id for group in get_recently_used_groups(self.user, today=self.TODAY)]
+
+    def test_최근_처리_순(self):
+        self.finish(self.tofu, date(2026, 12, 15))
+        self.finish(self.leek, date(2026, 12, 20), event_type="consumed")
+        self.finish(self.milk, date(2026, 12, 18), event_type="turned_off")
+
+        self.assertEqual(
+            self.group_ids(), [self.leek.group_id, self.milk.group_id, self.tofu.group_id]
+        )
+
+    def test_오늘_포함_14일까지(self):
+        self.finish(self.tofu, date(2026, 12, 8))  # 14일째 → 포함
+        self.finish(self.leek, date(2026, 12, 7))  # 15일째 → 제외
+
+        self.assertEqual(self.group_ids(), [self.tofu.group_id])
+
+    def test_보관_중인_건이_있으면_빈_칩이_아님(self):
+        self.finish(self.tofu, date(2026, 12, 20))
+        InventoryItem.objects.create(
+            user=self.user, ingredient=self.tofu, purchase_date=date(2026, 12, 21)
+        )
+
+        self.assertEqual(self.group_ids(), [])
+
+    def test_등록_이벤트는_없음_처리가_아님(self):
+        item = InventoryItem.objects.create(
+            user=self.user,
+            ingredient=self.tofu,
+            purchase_date=date(2026, 12, 20),
+            status=InventoryItem.Status.CANCELLED,
+        )
+        InventoryEvent.objects.create(
+            item=item,
+            event_type=InventoryEvent.EventType.CREATED,
+            effective_date=date(2026, 12, 20),
+        )
+
+        self.assertEqual(self.group_ids(), [])
+
+    def test_다른_사람의_재고는_보지_않음(self):
+        self.finish(self.tofu, date(2026, 12, 20), user=self.other)
+
+        self.assertEqual(self.group_ids(), [])
+
+    def test_여러_건이어도_그룹_하나(self):
+        self.finish(self.tofu, date(2026, 12, 10))
+        self.finish(self.tofu, date(2026, 12, 19))
+
+        [group] = get_recently_used_groups(self.user, today=self.TODAY)
+        self.assertEqual(group.group_id, self.tofu.group_id)
+        # 마지막 처리 시각은 두 건 중 늦은 12-19 정오
+        self.assertEqual(group.last_used_at, datetime(2026, 12, 19, 12, tzinfo=KST))
 
 
 # 처리 취소 가능 시각

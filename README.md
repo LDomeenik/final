@@ -208,12 +208,12 @@ final/
 │       ├── assets/styles/  # Bootstrap 테마(bootstrap.scss), 디자인 변수(variables.css), 기본 스타일(main.css)
 │       ├── components/
 │       │   ├── common/     # 공통 컴포넌트 (BaseButton, BaseModal, AppToast, IngredientIcon)
-│       │   ├── fridge/     # 내 재료 화면 컴포넌트 (재료 넣기 창, v2 칩 화면으로 교체 중)
+│       │   ├── fridge/     # 내 재료 화면 컴포넌트 (칩·칩 묶음, 재료 넣기 창)
 │       │   └── layout/     # 상단 메뉴 (AppHeader)
 │       ├── layouts/        # DefaultLayout(메뉴 있음), BlankLayout(메뉴 없음)
 │       ├── router/         # 페이지 주소, 로그인 가드
 │       ├── stores/         # Pinia 스토어 (toast, auth)
-│       ├── utils/          # 공통 함수 (format: 날짜·금액·조사·오늘 날짜, fridge: 칸·보관 위치 이름)
+│       ├── utils/          # 공통 함수 (format: 날짜·금액·조사·오늘 날짜, chips: 칩 묶기·정렬, fridge: 보관 위치 이름)
 │       └── views/          # 화면 (기능별 폴더: recipe/, fridge/, ranking/ ...)
 ├── docker-compose.yml      # PostgreSQL 16 + pgvector
 └── .env.example            # 환경변수 예시 (실제 값은 .env, 커밋 금지)
@@ -442,7 +442,7 @@ type(scope): 요약 (#이슈번호)
 - API 호출은 `api/` 모듈에 모아서 관리하고, 토큰 저장·헤더·401 처리(JWT 재발급 포함)는 `api/client.js` 한 곳에서만 처리
 - access 토큰은 메모리(Pinia), refresh 토큰은 localStorage (401 처리 규칙은 API 명세 0.1)
 - 시각은 `2026-11-27 11:34`, 날짜는 `2026-11-27` 형식으로 표시 (공통 함수 사용)
-- **공통 함수**: 날짜·시각·금액·조사는 `utils/format.js` (`formatDate`, `formatDateTime`, `formatPrice`, `withJosa`, `todayString`: 오늘 날짜 `YYYY-MM-DD`, 로컬 시간 기준), 냉장고 칸·보관 위치 이름은 `utils/fridge.js` (`ZONES`, `getZoneLabel`, `getStorageLabel`)
+- **공통 함수**: 날짜·시각·금액·조사는 `utils/format.js` (`formatDate`, `formatDateTime`, `formatPrice`, `withJosa`, `todayString`: 오늘 날짜 `YYYY-MM-DD`, 로컬 시간 기준), 냉장고 칸·보관 위치 이름은 `utils/fridge.js` (`ZONES`, `getZoneLabel`, `getStorageLabel`), 내 재료 칩 묶기·정렬은 utils/chips.js (`buildChips`, `buildEmptyChips`, `buildSections`, `daysSince`: 넣은 날 = 1일째, `isSeasoning`)
 - 데스크톱 화면 우선으로 작성하고, 모바일 대응은 이후 확장 (화면 설계 문서 기준)
 
 ---
@@ -513,7 +513,7 @@ type(scope): 요약 (#이슈번호)
 - [x] v1 전용 코드 삭제 (#48), inventory·captures 컬럼 삭제·점수 규칙 마이그레이션 (#49)
 - [ ] ingredients 컬럼 삭제 (대영)
 - [x] INV-04 공통 함수 (`get_use_first_group_ids`, `get_owned_group_ids`, `select_use_first`) (#50)
-- [ ] INV-04 내 재료 API v2 (`is_use_first`, `category`, `recently_used`) (#50)
+- [X] INV-04 내 재료 API v2 (`is_use_first`, `category`, `recently_used`) (#50)
 - [ ] INV-04 공통 함수 (`get_use_first_group_ids`, `get_owned_group_ids`)·내 재료 API v2 (#50)
 - [ ] INV-03 재료 직접 추가 v2 (#51), INV-06 칩 끄기·1건 다 씀·되돌리기 (#52)
 - [ ] INV-01·02 캡처 인식·확인 후 저장 (#11, #12)
@@ -529,7 +529,8 @@ type(scope): 요약 (#이슈번호)
 - [x] 로그인·회원가입 화면, JWT 인터셉터
 - [x] 레시피 목록 (첫 화면)
 - [ ] 레시피 상세
-- [ ] 내 재료 칩 화면·칩 메뉴·되돌리기 토스트·재료 넣기 (그룹 검색)
+- [x] 내 재료 칩 화면 (분류별 칩·N일째·×N·빈 칩·먼저 쓸 재료 하단 바) (#50)
+- [ ] 칩 메뉴·되돌리기 토스트 (#52), 재료 넣기 그룹 검색·빈 칩 다시 추가 (#51)
 - [ ] 캡처 업로드·인식 확인 화면
 - [ ] 추천 결과(한 문장 요청 입력 포함)·요리 완료 화면
 - [ ] 피드·자랑 글·게시글 상세·댓글·좋아요
