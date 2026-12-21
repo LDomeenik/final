@@ -1,13 +1,19 @@
 import json
+from datetime import date
 from io import StringIO
 from unittest.mock import patch
 
+from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
+from django.urls import reverse
+from rest_framework.test import APITestCase
 
-from ingredients.models import IngredientGroup
+from accounts.models import User
+from ingredients.models import Ingredient, IngredientGroup
+from inventory.models import InventoryItem
 
 from .models import EMBEDDING_DIMENSIONS, Recipe, RecipeIngredient
 from .services import (
@@ -526,3 +532,223 @@ class EmbedRecipesTests(TestCase):
             self.run_command()
 
         self.assertEqual(mock_embed.call_count, 0)
+
+
+# 테스트용 레시피 재료 한 줄 (그룹·양념 여부까지 지정)
+def add_ingredient(recipe, name, group=None, is_seasoning=False):
+    return RecipeIngredient.objects.create(
+        recipe=recipe,
+        group=group,
+        raw_text=name,
+        ingredient_name=name,
+        is_seasoning=is_seasoning,
+        match_source="llm",
+        sort_order=recipe.ingredients.count() + 1,
+    )
+
+
+# 테스트용 재고 한 건
+def add_stock(user, group, status="active"):
+    ingredient = Ingredient.objects.create(
+        group=group,
+        ingredient_name=f"{group.group_name} {user.nickname}",
+        default_storage="fridge",
+        expiry_basis="general",
+        quantity_mode="presence",
+    )
+    return InventoryItem.objects.create(
+        user=user,
+        ingredient=ingredient,
+        purchase_date=date(2026, 12, 20),
+        status=status,
+    )
+
+
+# 레시피 목록·검색 (REC-04)
+class RecipeListTests(APITestCase):
+    def setUp(self):
+        # 비회원 호출 횟수가 다른 테스트에서 넘어오지 않게 초기화
+        cache.clear()
+
+        self.tofu = IngredientGroup.objects.create(group_name="두부", category="두부·콩")
+        self.green_onion = IngredientGroup.objects.create(group_name="대파", category="채소·과일")
+        self.kimchi = IngredientGroup.objects.create(group_name="김치", category="반찬")
+
+        # 셀 재료가 없는 사용자 레시피 (M = 0)
+        self.noodle = create_recipe("user", None, "우리집 국수")
+
+        # M = 3: 두부(두 번 나와도 하나), 대파, 그룹 없는 곤약 / 양념과 물은 빼고 셈
+        self.jorim = create_recipe("public", "1", "두부조림")
+        add_ingredient(self.jorim, "두부", self.tofu)
+        add_ingredient(self.jorim, "연두부", self.tofu)
+        add_ingredient(self.jorim, "다진 대파", self.green_onion)
+        add_ingredient(self.jorim, "곤약")
+        add_ingredient(self.jorim, "간장", is_seasoning=True)
+        add_ingredient(self.jorim, "물")
+
+        # M = 2
+        self.stew = create_recipe("public", "2", "김치찌개")
+        self.stew.dish_type = "국&찌개"
+        self.stew.save()
+        add_ingredient(self.stew, "김치", self.kimchi)
+        add_ingredient(self.stew, "두부", self.tofu)
+
+        # M = 1
+        self.rice = create_recipe("public", "3", "파프리카볶음밥")
+        add_ingredient(self.rice, "파프리카")
+
+        self.user = User.objects.create_user(
+            email="dang@example.com", password="x", nickname="dang"
+        )
+
+    def get_list(self, **params):
+        return self.client.get(reverse("recipe_list"), params)
+
+    # 응답에서 메뉴명만 순서대로 꺼냄
+    def get_names(self, **params):
+        names = []
+        for row in self.get_list(**params).data["results"]:
+            names.append(row["recipe_name"])
+        return names
+
+    # 응답에서 메뉴명별 (N, M)을 꺼냄
+    def get_counts(self, **params):
+        counts = {}
+        for row in self.get_list(**params).data["results"]:
+            counts[row["recipe_name"]] = (row["owned_cnt"], row["total_cnt"])
+        return counts
+
+    # 목록·필터·페이지
+    def test_guest_sees_active_recipes_without_owned_counts(self):
+        self.rice.is_active = False
+        self.rice.save()
+
+        response = self.get_list()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 3)
+        self.assertEqual(
+            response.data["results"][1],
+            {
+                "recipe_id": self.jorim.recipe_id,
+                "recipe_name": "두부조림",
+                "image_url": None,
+                "dish_type": None,
+                "source": "public",
+                "owned_cnt": None,
+                "total_cnt": None,
+            },
+        )
+
+    def test_filters_by_dish_type_and_source(self):
+        self.assertEqual(self.get_names(dish_type="국&찌개"), ["김치찌개"])
+        self.assertEqual(self.get_names(source="user"), ["우리집 국수"])
+        self.assertEqual(self.get_names(dish_type="국&찌개", source="user"), [])
+
+    def test_wrong_query_value_is_400(self):
+        wrong_params = [
+            {"dish_type": "없음"},
+            {"source": "x"},
+            {"sort": "x"},
+            {"q": "가" * 51},
+        ]
+        for params in wrong_params:
+            with self.subTest(params=params):
+                response = self.get_list(**params)
+
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data["error"]["code"], "validation_error")
+
+    def test_pages_have_12_recipes(self):
+        # 이미 있는 4건에 9건을 더해 13건
+        for number in range(9):
+            create_recipe("user", None, f"추가 {number}")
+
+        first = self.get_list().data
+        second = self.get_list(page=2).data
+
+        self.assertEqual(len(first["results"]), 12)
+        self.assertEqual(first["count"], 13)
+        self.assertEqual(first["page"], 1)
+        self.assertEqual(first["next"], 2)
+        self.assertTrue(first["has_next"])
+        self.assertEqual(len(second["results"]), 1)
+        self.assertIsNone(second["next"])
+        self.assertFalse(second["has_next"])
+
+    def test_missing_page_is_404(self):
+        response = self.get_list(page=2)
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.data["error"]["code"], "not_found")
+
+    # 검색
+    def test_search_puts_name_match_before_ingredient_match(self):
+        # 먼저 만든 된장국도 재료로만 맞으면 메뉴명에 맞은 두부조림 아래
+        Recipe.objects.filter(pk=self.noodle.pk).update(recipe_name="된장국")
+        add_ingredient(self.noodle, "두부", self.tofu)
+
+        self.assertEqual(self.get_names(q="두부"), ["두부조림", "된장국", "김치찌개"])
+
+    def test_search_ingredient_needs_same_name(self):
+        # "파"는 메뉴명에는 포함으로 찾고, 재료 "다진 대파"에는 걸리지 않음
+        self.assertEqual(self.get_names(q="파"), ["파프리카볶음밥"])
+
+    def test_search_finds_group_name(self):
+        # 재료명은 "다진 대파"지만 그룹이 대파
+        self.assertEqual(self.get_names(q="대파"), ["두부조림"])
+
+    def test_search_finds_similar_name(self):
+        self.assertEqual(self.get_names(q="김치찌게"), ["김치찌개"])
+
+    def test_search_needs_every_word(self):
+        self.assertEqual(self.get_names(q="김치 두부"), ["김치찌개"])
+        self.assertEqual(self.get_names(q="김치 파프리카"), [])
+
+    def test_blank_search_returns_all(self):
+        self.assertEqual(self.get_list(q="  ").data["count"], 4)
+
+    # 내 재료 N/M
+    def test_member_sees_owned_counts(self):
+        other = User.objects.create_user(email="other@example.com", password="x", nickname="other")
+        add_stock(self.user, self.tofu)
+        # 다 쓴 재료와 다른 사용자의 재료는 세지 않음
+        add_stock(self.user, self.green_onion, status="used_up")
+        add_stock(other, self.kimchi)
+        self.client.force_authenticate(user=self.user)
+
+        self.assertEqual(
+            self.get_counts(),
+            {
+                "우리집 국수": (0, 0),
+                "두부조림": (1, 3),
+                "김치찌개": (1, 2),
+                "파프리카볶음밥": (0, 1),
+            },
+        )
+
+    def test_owned_ratio_sorts_high_first_and_empty_last(self):
+        add_stock(self.user, self.tofu)
+        self.client.force_authenticate(user=self.user)
+
+        self.assertEqual(
+            self.get_names(sort="owned_ratio"),
+            ["김치찌개", "두부조림", "파프리카볶음밥", "우리집 국수"],
+        )
+
+    def test_guest_owned_ratio_is_default_order(self):
+        self.assertEqual(self.get_names(sort="owned_ratio"), self.get_names())
+
+    # 호출 제한
+    def test_guest_is_limited_to_60_per_minute(self):
+        for _ in range(60):
+            self.assertEqual(self.get_list().status_code, 200)
+
+        # 헤더로 다른 IP인 척해도 막힘
+        response = self.client.get(reverse("recipe_list"), HTTP_X_FORWARDED_FOR="9.9.9.9")
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.data["error"]["code"], "too_many_requests")
+
+        # 회원은 제한하지 않음
+        self.client.force_authenticate(user=self.user)
+        self.assertEqual(self.get_list().status_code, 200)

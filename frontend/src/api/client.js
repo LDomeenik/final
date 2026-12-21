@@ -20,7 +20,18 @@ const client = axios.create({
 })
 
 // 요청을 보내기 전: access가 있으면 헤더에 붙임
-client.interceptors.request.use((config) => {
+client.interceptors.request.use(async (config) => {
+  // 새로고침하면 access가 사라짐. 비회원도 되는 API는 401이 안 와서 비회원 응답을 받게 되므로 먼저 재발급
+  // /auth/ 주소는 access가 필요 없어 제외 (로그아웃은 요청에 담은 refresh가 그대로 폐기돼야 함)
+  if (!getAccess() && getRefresh() && !config.url.startsWith('/auth/')) {
+    try {
+      await refreshTokens()
+    } catch (error) {
+      // refresh가 만료됐으면 지우고 비회원으로 보냄 (연결 오류면 로그인 상태는 그대로 둠)
+      if (error.response?.status === 401) clearTokens()
+    }
+  }
+
   const access = getAccess()
   if (access) {
     config.headers.Authorization = `Bearer ${access}` // JWT 인증 형식
