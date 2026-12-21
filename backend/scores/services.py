@@ -10,8 +10,6 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
-from inventory.models import InventoryItem
-
 from .models import ScoreEvent, ScoreRule, WeeklyScore
 
 # 하루 가점 합계 상한 (가점 규칙 전체 합산, 감점은 제외)
@@ -142,40 +140,3 @@ def apply_judgement(user, judgement, *, item=None, inventory_event=None, today=N
         inventory_event=inventory_event,
         today=today,
     )
-
-
-# 다 씀 판정 (expiring_used / used_up / 점수 없음)
-def judge_use_up(item, days_left, created_days_left, today):
-    """
-    다 씀 처리가 어느 규칙에 해당하는지 판정합니다. (기능 명세 SCR-01)
-
-    - item: 재고 (ingredient를 함께 불러온 것)
-    - days_left: 처리 시점의 남은 일수
-    - created_days_left: 등록 시점의 남은 일수 (created 이벤트 값, 없으면 None)
-    - today: 처리 날짜
-    - 반환: Judgement
-    """
-    expiring_rule = get_rule(ScoreRule.Code.EXPIRING_USED)
-    used_up_rule = get_rule(ScoreRule.Code.USED_UP)
-    name = item.ingredient.ingredient_name
-
-    # 등록 다음 날부터 가점
-    created_date = timezone.localdate(item.created_at)
-    min_days = used_up_rule.params.get("min_days_after_created", 1)
-    if (today - created_date).days < min_days:
-        return Judgement(None, 0, "등록 당일 처리는 점수가 없어요")
-
-    # 임박 가점 조건: 지금 0~3일 남음 + 등록할 때는 임박이 아니었음 + 직접 수정한 기한이 아님
-    max_left = expiring_rule.params.get("max_days_left", 3)
-    is_expiring_now = 0 <= days_left <= max_left
-    was_expiring = created_days_left is not None and created_days_left <= max_left
-    is_manual = item.expiry_source == InventoryItem.ExpirySource.MANUAL
-
-    if expiring_rule.is_active and is_expiring_now and not was_expiring and not is_manual:
-        # 남은 일수가 하루 적을수록 가중 (D-3 기본 점수 ~ D-day 기본 + 3)
-        bonus = expiring_rule.params.get("bonus_per_day", 1) * (max_left - days_left)
-        return Judgement(
-            ScoreRule.Code.EXPIRING_USED, expiring_rule.points + bonus, f"임박 재료 {name} 소진"
-        )
-
-    return Judgement(ScoreRule.Code.USED_UP, used_up_rule.points, f"{name} 다 씀")

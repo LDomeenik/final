@@ -2,8 +2,7 @@
 점수 기능 테스트입니다. (SCR-01)
 """
 
-from datetime import date, datetime
-from types import SimpleNamespace
+from datetime import date
 from zoneinfo import ZoneInfo
 
 import time_machine
@@ -13,7 +12,6 @@ from django.test import TestCase
 from .models import ScoreEvent, ScoreRule, WeeklyScore
 from .services import (
     get_week_start,
-    judge_use_up,
     no_score,
     record_score,
 )
@@ -87,6 +85,8 @@ class RecordScoreTests(TestCase):
         self.assertEqual(ScoreEvent.objects.count(), 1)  # 준비한 것만
 
     def test_감점은_상한과_관계없음(self):
+        # v2에서 끈 감점 규칙을 이 테스트에서만 켜서 record_score의 감점 처리 확인
+        ScoreRule.objects.filter(code="discarded").update(is_active=True)
         self.add_event(20)
 
         result = record_score(self.user, "discarded", -4, "두부 폐기")
@@ -134,53 +134,3 @@ class RecordScoreTests(TestCase):
         record_score(self.user, "used_up", 3, "두부 다 씀")
 
         self.assertEqual(no_score(self.user, "사유")["current_score"], 53)
-
-
-# 다 씀·버림 판정
-class JudgeTests(TestCase):
-    """
-    DB의 재고 없이 필요한 속성만 가진 가짜 재고로 판정만 확인합니다.
-    오늘은 2026-12-11, 등록일은 기본 2026-12-09입니다.
-    """
-
-    today = date(2026, 12, 11)
-
-    def make_item(self, created=date(2026, 12, 9), source="auto"):
-        return SimpleNamespace(
-            ingredient=SimpleNamespace(ingredient_name="두부"),
-            created_at=datetime(created.year, created.month, created.day, 10, tzinfo=KST),
-            expiry_source=source,
-        )
-
-    def test_등록_당일이면_점수_없음(self):
-        result = judge_use_up(self.make_item(created=self.today), 1, 7, self.today)
-
-        self.assertIsNone(result.rule_code)
-        self.assertEqual(result.reason, "등록 당일 처리는 점수가 없어요")
-
-    def test_임박이_아니면_used_up(self):
-        result = judge_use_up(self.make_item(), 5, 7, self.today)
-
-        self.assertEqual((result.rule_code, result.points), ("used_up", 2))
-
-    def test_임박이면_남은_일수가_적을수록_가중(self):
-        d3 = judge_use_up(self.make_item(), 3, 7, self.today)
-        d0 = judge_use_up(self.make_item(), 0, 7, self.today)
-
-        self.assertEqual((d3.rule_code, d3.points), ("expiring_used", 3))
-        self.assertEqual((d0.rule_code, d0.points), ("expiring_used", 6))
-
-    def test_등록할_때부터_임박이면_used_up(self):
-        result = judge_use_up(self.make_item(), 1, 2, self.today)
-
-        self.assertEqual(result.rule_code, "used_up")
-
-    def test_기한이_지났으면_used_up(self):
-        result = judge_use_up(self.make_item(), -1, 7, self.today)
-
-        self.assertEqual(result.rule_code, "used_up")
-
-    def test_직접_수정한_기한이면_임박_가점_없음(self):
-        result = judge_use_up(self.make_item(source="manual"), 1, 7, self.today)
-
-        self.assertEqual(result.rule_code, "used_up")
