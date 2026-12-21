@@ -14,7 +14,7 @@ from django.conf import settings
 from django.db import transaction
 from pydantic import BaseModel
 
-from ingredients.models import IngredientGroup
+from ingredients.models import SEASONING_CATEGORY, IngredientGroup
 
 from .models import EMBEDDING_DIMENSIONS, Recipe, RecipeIngredient
 
@@ -242,10 +242,6 @@ def split_recipe_text(client, group_text, recipe_name, parts_text):
     if response.stop_reason != "end_turn" or response.parsed_output is None:
         raise RecipeSplitError(f"분리 실패: {response.stop_reason}")
     return response.parsed_output.ingredients
-
-
-# shortcut: 분류 이름이 '소스·양념'으로 바뀌면 이 값도 같이 바꿈 (컬럼 삭제 PR)
-SEASONING_CATEGORY = "음료·소스·양념"
 
 
 # 그룹 이름 → 그룹 (저장할 때 이름으로 찾기 위함)

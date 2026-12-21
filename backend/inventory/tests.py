@@ -12,12 +12,11 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from ingredients.models import Ingredient, IngredientGroup
+from ingredients.models import SEASONING_CATEGORY, Ingredient, IngredientGroup
 from scores.models import ScoreRule
 
 from .models import InventoryEvent, InventoryItem
 from .services import (
-    SEASONING_CATEGORY,
     calculate_revertible_until,
     create_inventory_items,
     get_use_first_group_ids,

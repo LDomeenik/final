@@ -11,7 +11,7 @@ from django.db.models import Min, Prefetch
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from ingredients.models import Ingredient
+from ingredients.models import SEASONING_CATEGORY, Ingredient
 from scores.models import ScoreRule
 
 from .models import InventoryEvent, InventoryItem
@@ -155,9 +155,6 @@ def calculate_revertible_until(processed_at):
 
 
 # ---------- v2 공통 함수: 보유·먼저 쓸 재료 (REC-01·03·04에서 사용) ----------
-
-# 양념 분류 이름 (ingredients 컬럼 정리 PR에서 '소스·양념'으로 바뀜)
-SEASONING_CATEGORY = "음료·소스·양념"
 
 
 # 보유 재료 그룹 (내 재료 N/M, 보유 여부 표시)
