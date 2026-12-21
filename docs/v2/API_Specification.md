@@ -708,11 +708,11 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 ```
 
 - v2 제외 필드: `summary.expiring_count`, `summary.check_needed_count`, `zone`, `storage`, `purchase_price`, `is_opened`, `quantity`, `expiry`, `ingredient.quantity_mode`
-- `recently_used` (v2 신규, 빈 칩): 지금 active 건이 없고, 최근 14일 안에 마지막 건이 없음 처리(consumed·used_up·turned_off)된 그룹. 마지막 처리 시각 최신순. 누르면 `POST /inventory-items/`로 오늘 날짜 추가
+- `recently_used` (v2 신규, 빈 칩): 지금 active 건이 없고, 최근 14일(오늘 포함, 이벤트의 `effective_date` 기준) 안에 마지막 건이 없음 처리(consumed·used_up·turned_off)된 그룹. 마지막 처리 시각 최신순. 누르면 `POST /inventory-items/`로 오늘 날짜 추가
 - `ingredient.category` (v2 추가): 칩 묶음 제목 (분류 7개)
 - `is_use_first` (v2 신규): 이 건의 그룹이 먼저 쓸 재료인지 ([use_first](#07-공통-객체) 규칙), 양념은 항상 `false`
 - `is_sharing`: 진행 중인 나눔 글에 연결된 재고 (P1)
-- 프론트 묶기 규칙: 같은 `group_id`면 칩 하나로 묶고, 칩에는 남은 건 중 가장 오래된 `purchase_date`("N일째" 표기)와 건수(×N)를 표시
+- 프론트 묶기 규칙: 같은 `group_id`면 칩 하나로 묶고, 칩에는 남은 건 중 가장 오래된 `purchase_date`("N일째" 표기)와 건수(×N)를 표시. N일째는 넣은 날을 1일째로 셈 (오늘 넣으면 1일째)
 - 칩 정렬: 분류 묶음 안에서 N일째 큰 순(= 남은 건 중 가장 오래된 `purchase_date`가 오래된 순), 같으면 가나다순. 양념(분류 '소스·양념')은 날짜 표시 없이 가나다순. 색 강조 없이 순서로만 구분 (먼저 쓸 재료 포함)
 
 #### `GET /inventory-items/{item_id}/`: 재고 상세 (INV-05, P1)
