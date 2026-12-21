@@ -41,6 +41,12 @@ const routes = [
         component: () => import('@/views/recipe/RecipeDetailView.vue'),
         meta: { requiresAuth: false }, // 비회원도 열람 가능 (REC-03)
       },
+      {
+        // 요리 완료 확인 화면 (REC-05, 로그인 필요)
+        path: 'recipes/:id/complete',
+        name: 'recipe-complete',
+        component: () => import('@/views/recipe/RecipeCompleteView.vue'),
+      },
       { path: 'fridge', name: 'fridge', component: () => import('@/views/fridge/FridgeView.vue') },
       {
         path: 'community',

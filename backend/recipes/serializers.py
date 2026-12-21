@@ -4,7 +4,7 @@
 
 from rest_framework import serializers
 
-from .models import Recipe
+from .models import Recipe, RecipeIngredient
 
 # 공공 레시피의 요리 종류 (기타는 화면 버튼에는 없음)
 DISH_TYPES = ["밥", "국&찌개", "반찬", "일품", "후식", "기타"]
@@ -48,4 +48,61 @@ class RecipeListSerializer(serializers.ModelSerializer):
             "source",
             "owned_cnt",
             "total_cnt",
+        ]
+
+
+# 레시피 상세의 재료 한 줄
+class RecipeIngredientSerializer(serializers.ModelSerializer):
+    # view가 붙인 값 (owned / missing / unknown), 비회원은 붙이지 않으므로 null
+    owned_status = serializers.CharField(read_only=True, default=None)
+
+    class Meta:
+        model = RecipeIngredient
+        fields = [
+            "recipe_ingredient_id",
+            "section",
+            "ingredient_name",
+            "amount_text",
+            "group_id",
+            "is_seasoning",
+            "is_optional",
+            "owned_status",
+        ]
+
+
+# 레시피 상세 (API 명세의 GET /recipes/{recipe_id}/ 응답 모양)
+class RecipeDetailSerializer(serializers.ModelSerializer):
+    # 공공 레시피는 작성자가 없어 null
+    author = serializers.CharField(source="author.nickname", read_only=True, default=None)
+    ingredients = RecipeIngredientSerializer(many=True, read_only=True)
+
+    # 아직 연결 전이라 항상 null (feed_post_id: COM-02, recommendation: REC-01)
+    feed_post_id = serializers.IntegerField(read_only=True, default=None)
+    recommendation = serializers.JSONField(read_only=True, default=None)
+
+    # view가 붙인 값, 비회원은 붙이지 않으므로 null과 false
+    owned_cnt = serializers.IntegerField(read_only=True, default=None)
+    total_cnt = serializers.IntegerField(read_only=True, default=None)
+    can_complete = serializers.BooleanField(read_only=True, default=False)
+
+    class Meta:
+        model = Recipe
+        fields = [
+            "recipe_id",
+            "recipe_name",
+            "source",
+            "author",
+            "feed_post_id",
+            "dish_type",
+            "cooking_method",
+            "servings",
+            "image_url",
+            "tip",
+            "is_active",
+            "ingredients",
+            "steps",
+            "recommendation",
+            "owned_cnt",
+            "total_cnt",
+            "can_complete",
         ]
