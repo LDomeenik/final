@@ -11,7 +11,7 @@ urlpatterns = [
     path("recipes/<int:recipe_id>/", views.recipe_detail, name="recipe_detail"),
     # 요리 완료 (REC-05)
     path(
-        "recipes/<int:recipe_id>/completion-preview",
+        "recipes/<int:recipe_id>/completion-preview/",
         completion_views.completion_preview,
         name="completion_preview",
     ),
