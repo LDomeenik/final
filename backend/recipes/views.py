@@ -1,18 +1,20 @@
 """
-레시피 API입니다. (REC-04)
+레시피 API입니다. (REC-03, REC-04)
 """
 
 from django.db.models import F
+from django.shortcuts import get_object_or_404
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
 from inventory.services import get_owned_group_ids
 
 from .models import Recipe
 from .pagination import RecipePagination
-from .serializers import RecipeListSerializer, RecipeQuerySerializer
-from .services import annotate_owned, search_recipes
+from .serializers import RecipeDetailSerializer, RecipeListSerializer, RecipeQuerySerializer
+from .services import annotate_owned, search_recipes, set_owned_status
 
 
 # 레시피 목록 (첫 화면, 비회원도 볼 수 있음)
@@ -68,3 +70,36 @@ def recipe_list(request):
     page = paginator.paginate_queryset(recipes, request)
     serializer = RecipeListSerializer(page, many=True)
     return paginator.get_paginated_response(serializer.data)
+
+
+# 레시피 상세 (비회원도 볼 수 있음)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@throttle_classes([AnonRateThrottle])
+def recipe_detail(request, recipe_id):
+    """
+    - recipe_id: 레시피 번호 (없는 번호면 404)
+    비활성 레시피도 is_active=false로 내용과 함께 응답합니다. (화면에서 "삭제된 레시피예요")
+    """
+
+    # 임베딩·원본 응답은 화면에 필요 없는 큰 컬럼이라 빼고, 작성자와 재료는 같이 조회
+    recipes = (
+        Recipe.objects.defer("embedding", "raw_payload")
+        .select_related("author")
+        .prefetch_related("ingredients")
+    )
+
+    # 내 재료 N/M은 로그인한 사용자에게만 (목록과 같은 계산이라 숫자가 같음)
+    if request.user.is_authenticated:
+        owned_group_ids = get_owned_group_ids(request.user)
+        recipes = annotate_owned(recipes, owned_group_ids)
+
+    recipe = get_object_or_404(recipes, recipe_id=recipe_id)
+
+    # 재료마다 보유 여부를 붙이고, 삭제된 레시피는 요리 완료를 막음
+    if request.user.is_authenticated:
+        set_owned_status(recipe.ingredients.all(), owned_group_ids)
+        recipe.can_complete = recipe.is_active
+
+    serializer = RecipeDetailSerializer(recipe)
+    return Response(serializer.data)

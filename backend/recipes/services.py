@@ -451,3 +451,21 @@ def annotate_owned(recipes, owned_group_ids):
     return recipes.annotate(
         owned_ratio=Cast(F("owned_cnt"), FloatField()) / NullIf(F("total_cnt"), 0),
     )
+
+
+# 레시피 상세의 재료마다 보유 여부를 붙임
+def set_owned_status(ingredients, owned_group_ids):
+    """
+    annotate_owned와 같은 기준이라 "없음" 수와 "내 재료 N/M"이 맞습니다.
+
+    - ingredients: 레시피 재료 목록 (이 객체들에 owned_status를 붙임)
+    - owned_group_ids: 보유한 재료 그룹 ID 집합 (get_owned_group_ids 결과)
+    - owned_status: unknown(물·육수류) / owned(보유) / missing(없음, 그룹 없는 재료 포함)
+    """
+    for item in ingredients:
+        if item.ingredient_name in NOT_COUNTED_NAMES:
+            item.owned_status = "unknown"
+        elif item.group_id in owned_group_ids:
+            item.owned_status = "owned"
+        else:
+            item.owned_status = "missing"
