@@ -20,9 +20,6 @@ class CaptureItemInline(admin.TabularInline):
         "raw_product_name",
         "predicted_ingredient",
         "confirmed_ingredient",
-        "confirmed_quantity",
-        "confirmed_unit",
-        "confirmed_price",
         "is_excluded",
     )
     autocomplete_fields = ("predicted_ingredient", "confirmed_ingredient")
