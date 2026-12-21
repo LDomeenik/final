@@ -3,8 +3,9 @@
 """
 
 from django.db.models import F
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
+from rest_framework.throttling import AnonRateThrottle
 
 from inventory.services import get_owned_group_ids
 
@@ -17,6 +18,7 @@ from .services import annotate_owned, search_recipes
 # 레시피 목록 (첫 화면, 비회원도 볼 수 있음)
 @api_view(["GET"])
 @permission_classes([AllowAny])
+@throttle_classes([AnonRateThrottle])
 def recipe_list(request):
     """
     - q: 메뉴명이나 재료가 맞는 레시피만, 메뉴명에 맞은 레시피 먼저

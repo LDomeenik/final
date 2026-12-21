@@ -178,6 +178,12 @@ REST_FRAMEWORK = {
     ],
     # 에러 응답을 {"error": {...}} 형식으로 통일
     "EXCEPTION_HANDLER": "common.exceptions.custom_exception_handler",
+    # 비회원은 IP당 분당 60회 (AnonRateThrottle을 붙인 API에만 적용)
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "60/min",
+    },
+    # 요청 헤더로 IP를 속이지 못하게 실제 접속 주소만 씀 (앞에 프록시를 두고 배포하면 그 수로 바꿈)
+    "NUM_PROXIES": 0,
 }
 
 # JWT 설정 (API 명세 0.1)
