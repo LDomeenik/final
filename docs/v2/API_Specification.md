@@ -872,8 +872,8 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
   - `home`·`refresh`·`ingredient`: 보유(칩)·먼저 쓸 재료 그룹과 레시피 재료 그룹의 겹침 점수
   - `query`: 재료 겹침 상위 후보 + 요청 문장 임베딩 유사도 상위 후보를 합쳐 가중합 점수
 - **생성**: `query`는 요청 조건을 먼저 따르고, 같은 조건이면 먼저 쓸 재료를 쓰는 레시피를 위로 올립니다. 요청 문장은 프롬프트에서 데이터로만 다룹니다.
-- **나누기 (v2)**: 결과를 세 묶음으로 나눠 응답합니다. 한 레시피는 한 묶음에만 들어가며, 묶음별 개수는 추후 결정
-  - `use_first`: 먼저 쓸 재료를 쓰는 레시피 (맨 위)
+- **나누기 (v2)**: 결과를 세 묶음으로 나눠 응답합니다. 한 레시피는 한 묶음에만 들어가며(`use_first` → `ready_now` → `one_more` 순), 묶음별 최대 3개, 후보는 묶음별 10개까지 기록
+    - `use_first`: 먼저 쓸 재료를 쓰고 부족 재료가 1개 이하인 레시피 (맨 위)
   - `ready_now`: 지금 바로 만들 수 있어요 (양념(분류 '소스·양념')을 제외하고 세어 재료를 모두 보유)
   - `one_more`: 하나만 더 있으면 (양념을 제외하고 세어 부족 재료 1개, 장보기 메모에 추가 버튼 → `POST /shopping-memos/`)
 - **처리 시간**: 동기 처리, 캐시 적중 1초 이내·미적중 수 초 (LLM 시간 제한 15초, 넘으면 검색 상위 결과로 대체), 화면은 카드 자리만 먼저 표시
@@ -917,13 +917,13 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - `use_first_groups` (v2 신규): 지금 먼저 쓸 재료 그룹 목록 (규칙은 [use_first](#07-공통-객체))
 - `used_groups` (v1 `used_items` 대체): 레시피에 쓰이는 내 재료 그룹, 소비기한 `days_left`는 v2 제외
 - `use_first_used_cnt` (v1 `expiring_used_cnt` 대체): 쓰이는 먼저 쓸 재료 수
-- `missing_groups` (v2 신규): 양념 제외 부족 재료 (`one_more`는 1개, "장보기 메모에 추가" 버튼에서 사용)
+- `missing_groups` (v2 신규): 양념 제외 부족 재료 (`one_more`는 1개, "장보기 메모에 추가" 버튼에서 사용), 그룹이 없는 재료는 `group_id`가 `null`이고 `group_name`에 재료 이름
 
 - `status`
   - `success`
   - `fallback`: LLM 실패·검증 실패 → 검색 상위 결과, `reason`은 기본 문구
   - `off_topic`: 요리와 관계없는 요청이거나 관련 후보가 없음 → `recipes = []`, 화면에 "요리 요청을 입력해 주세요"
-- `basis`: `use_first` (먼저 쓸 재료 기준, v1 `expiring` 대체) / `owned` (먼저 쓸 재료 없음) / `empty` (재고 없음 → 시간대 공공 레시피, 화면에 등록 안내) / `query` (요청 문장 기준)
+- `basis`: `use_first` (먼저 쓸 재료 기준, v1 `expiring` 대체) / `owned` (먼저 쓸 재료 없음) / `empty` (재고 없음 → `recipes = []`, 화면에 등록 안내) / `query` (요청 문장 기준)
 - `owned_cnt`, `total_cnt`: 양념 제외 재료 기준 ("재료 5개 중 4개 보유")
 - **Errors**: `502 external_api_error` (검색까지 실패 → "추천을 불러오지 못했어요" + 검색 버튼), `400 validation_error` (`query`인데 요청 문장 없음·100자 초과, `ingredient`인데 `item_id` 없음), `429 too_many_requests` (요청 문장 추천 하루 횟수 초과)
 
