@@ -1,17 +1,19 @@
 """
-레시피 API입니다. (REC-04)
+레시피 API입니다. (REC-03, REC-04)
 """
 
 from django.db.models import F
+from django.shortcuts import get_object_or_404
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
 from inventory.services import get_owned_group_ids
 
 from .models import Recipe
 from .pagination import RecipePagination
-from .serializers import RecipeListSerializer, RecipeQuerySerializer
+from .serializers import RecipeDetailSerializer, RecipeListSerializer, RecipeQuerySerializer
 from .services import annotate_owned, search_recipes
 
 
@@ -68,3 +70,24 @@ def recipe_list(request):
     page = paginator.paginate_queryset(recipes, request)
     serializer = RecipeListSerializer(page, many=True)
     return paginator.get_paginated_response(serializer.data)
+
+
+# 레시피 상세 (비회원도 볼 수 있음)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def recipe_detail(request, recipe_id):
+    """
+    - recipe_id: 레시피 번호 (없는 번호면 404)
+    비활성 레시피도 is_active=false로 내용과 함께 응답합니다. (화면에서 "삭제된 레시피예요")
+    """
+
+    # 임베딩·원본 응답은 화면에 필요 없는 큰 컬럼이라 빼고, 작성자와 재료는 같이 조회
+    recipes = (
+        Recipe.objects.defer("embedding", "raw_payload")
+        .select_related("author")
+        .prefetch_related("ingredients")
+    )
+    recipe = get_object_or_404(recipes, recipe_id=recipe_id)
+
+    serializer = RecipeDetailSerializer(recipe)
+    return Response(serializer.data)
