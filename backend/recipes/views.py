@@ -14,7 +14,7 @@ from inventory.services import get_owned_group_ids
 from .models import Recipe
 from .pagination import RecipePagination
 from .serializers import RecipeDetailSerializer, RecipeListSerializer, RecipeQuerySerializer
-from .services import annotate_owned, search_recipes
+from .services import annotate_owned, search_recipes, set_owned_status
 
 
 # 레시피 목록 (첫 화면, 비회원도 볼 수 있음)
@@ -75,6 +75,7 @@ def recipe_list(request):
 # 레시피 상세 (비회원도 볼 수 있음)
 @api_view(["GET"])
 @permission_classes([AllowAny])
+@throttle_classes([AnonRateThrottle])
 def recipe_detail(request, recipe_id):
     """
     - recipe_id: 레시피 번호 (없는 번호면 404)
@@ -87,7 +88,18 @@ def recipe_detail(request, recipe_id):
         .select_related("author")
         .prefetch_related("ingredients")
     )
+
+    # 내 재료 N/M은 로그인한 사용자에게만 (목록과 같은 계산이라 숫자가 같음)
+    if request.user.is_authenticated:
+        owned_group_ids = get_owned_group_ids(request.user)
+        recipes = annotate_owned(recipes, owned_group_ids)
+
     recipe = get_object_or_404(recipes, recipe_id=recipe_id)
+
+    # 재료마다 보유 여부를 붙이고, 삭제된 레시피는 요리 완료를 막음
+    if request.user.is_authenticated:
+        set_owned_status(recipe.ingredients.all(), owned_group_ids)
+        recipe.can_complete = recipe.is_active
 
     serializer = RecipeDetailSerializer(recipe)
     return Response(serializer.data)
