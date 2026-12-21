@@ -140,3 +140,42 @@ def apply_judgement(user, judgement, *, item=None, inventory_event=None, today=N
         inventory_event=inventory_event,
         today=today,
     )
+
+
+# 요리 완료 다 씀 판정 (SCR-01 v2: 먼저 쓸 재료 +3 / 그 외 +2, 겹치면 큰 쪽만)
+def judge_completion_use(item, is_use_first, today):
+    """
+    요리 완료(REC-05)에서 다 쓴 재료 1건이 어느 규칙에 해당하는지 판정합니다.
+    칩 끄기·1건 다 씀은 점수가 없어서 이 함수를 쓰지 않습니다.
+
+    - item: 다 쓴 재고 (ingredient를 함께 불러온 것)
+    - is_use_first: 먼저 쓸 재료 그룹인지 (요리 완료에서 잠금 직후 한 번 계산한 결과)
+    - today: 처리 날짜
+    - 반환: Judgement (rule_code가 None이면 점수 없음)
+    """
+    expiring_rule = get_rule(ScoreRule.Code.EXPIRING_USED)
+    used_up_rule = get_rule(ScoreRule.Code.USED_UP)
+    name = item.ingredient.ingredient_name
+
+    # 등록 다음 날부터 가점 (같은 날 넣고 바로 쓴 걸로 점수를 쌓지 못하게)
+    created_date = timezone.localdate(item.created_at)
+    min_days = used_up_rule.params.get("min_days_after_created", 1)
+    if (today - created_date).days < min_days:
+        return Judgement(None, 0, "등록 당일 처리는 점수가 없어요")
+
+    # 해당하는 규칙 후보 (꺼진 규칙은 빼고, 먼저 쓸 재료를 앞에 둬 점수가 같으면 그쪽)
+    candidates = []
+    if is_use_first and expiring_rule.is_active:
+        candidates.append(
+            Judgement(
+                ScoreRule.Code.EXPIRING_USED, expiring_rule.points, f"먼저 쓸 재료 {name} 소진"
+            )
+        )
+    if used_up_rule.is_active:
+        candidates.append(Judgement(ScoreRule.Code.USED_UP, used_up_rule.points, f"{name} 다 씀"))
+
+    if not candidates:
+        return Judgement(None, 0, "지금은 점수를 주지 않는 처리예요")
+
+    # 겹치면 큰 쪽만 (max는 같은 값이면 앞의 것)
+    return max(candidates, key=lambda judgement: judgement.points)
