@@ -3,20 +3,28 @@
 요청 검증은 serializers, 저장·계산은 services에 맡기고, 여기서는 흐름만 연결합니다.
 """
 
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from .serializers import (
+    CreatedInventoryItemSerializer,
+    GroupActionSerializer,
     InventoryItemBulkCreateSerializer,
     InventoryItemSerializer,
     RecentlyUsedGroupSerializer,
+    RevertEventsSerializer,
 )
 from .services import (
+    calculate_chip_revertible_until,
     create_inventory_items,
     get_active_items,
     get_recently_used_groups,
     get_use_first_group_ids,
+    revert_events,
+    turn_off_group,
+    use_oldest_item,
 )
 
 
@@ -40,7 +48,7 @@ def inventory_item_list(request):
 
         return Response(response_data)
 
-    # 재료 직접 추가
+    # 재료 직접 추가 (group_id로 추가하면 빈 칩 다시 추가)
     elif request.method == "POST":
         # 입력 검증 (오류면 400, fields에 items.1.purchase_date 형식)
         serializer = InventoryItemBulkCreateSerializer(data=request.data)
@@ -50,6 +58,78 @@ def inventory_item_list(request):
         items = create_inventory_items(request.user, serializer.validated_data["items"])
 
         return Response(
-            {"created_items": InventoryItemSerializer(items, many=True).data},
+            {
+                "created_items": CreatedInventoryItemSerializer(items, many=True).data,
+                "revertible_until": calculate_chip_revertible_until(timezone.now()),
+            },
             status=status.HTTP_201_CREATED,
         )
+
+
+# 칩 끄기 (INV-06: 그 그룹의 active 건 전부 없음 처리, 점수 없음)
+@api_view(["POST"])
+def inventory_item_turn_off(request):
+    serializer = GroupActionSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    group = serializer.validated_data["group"]
+
+    results = turn_off_group(request.user, group)
+
+    return Response(
+        {
+            "group_id": group.group_id,
+            "turned_off": [
+                {"item_id": item.item_id, "event_id": event.event_id} for item, event in results
+            ],
+            "message": f"{group.group_name} 없음 처리",
+            "score": None,
+            "revertible_until": calculate_chip_revertible_until(timezone.now()),
+        }
+    )
+
+
+# 1건 다 씀 (INV-06: 그 그룹의 가장 오래된 건, 점수 없음)
+@api_view(["POST"])
+def inventory_item_use_oldest(request):
+    serializer = GroupActionSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    group = serializer.validated_data["group"]
+
+    item, event, remaining = use_oldest_item(request.user, group)
+
+    return Response(
+        {
+            "group_id": group.group_id,
+            "item_id": item.item_id,
+            "event_id": event.event_id,
+            "status": item.status,
+            "remaining_lot_cnt": remaining,
+            "message": f"{group.group_name} 1건 다 씀",
+            "score": None,
+            "revertible_until": calculate_chip_revertible_until(timezone.now()),
+        }
+    )
+
+
+# 칩 처리 되돌리기 (INV-06: 이벤트 여러 개를 한 번에, 하나라도 안 되면 전부 실패)
+@api_view(["POST"])
+def inventory_event_revert(request):
+    serializer = RevertEventsSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+
+    results = revert_events(request.user, serializer.validated_data["event_ids"])
+
+    return Response(
+        {
+            "reverted": [
+                {
+                    "event_id": event.event_id,
+                    "reverted_event_id": reverted.event_id,
+                    "item_id": item.item_id,
+                    "item_status": item.status,
+                }
+                for event, reverted, item in results
+            ],
+            "score": None,
+        }
+    )
