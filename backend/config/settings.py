@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     "inventory",
     "scores",
     "recipes",
+    "community",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",

@@ -62,6 +62,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
   - [2.3 재고 (INV)](#23-재고-inv)
   - [2.4 레시피·추천 (REC)](#24-레시피추천-rec)
   - [2.5 점수 피드백 (SCR-01)](#25-점수-피드백-scr-01)
+  - [2.6 커뮤니티 (COM)](#26-커뮤니티-com)
 - [3. P1 요약](#3-p1-요약)
 - [4. 관리 명령·배치](#4-관리-명령배치)
 - [5. 확장 시 변경 예정](#5-확장-시-변경-예정)
@@ -1121,12 +1122,75 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - 가점 조건을 채우지 못하면 `score.delta = 0`과 이유를 응답합니다.
 - 프론트는 `score`가 있으면 토스트("+3점 · 먼저 쓸 재료 1개 소진", "+2점 · 두부 다 씀", "0점 · 등록 당일 처리는 점수가 없어요")와 게이지 애니메이션을 띄우고, 게이지 값은 `current_score`로 갱신합니다.
 
+### 2.6 커뮤니티 (COM)
+
+- 모두 로그인이 필요합니다.
+- 비공개 계정(`users.is_public = FALSE`)의 피드 글은 지금은 **본인에게만** 보입니다. 승인된 팔로워 조건은 COM-09(P1)에서 추가합니다.
+
+#### `POST /uploads/images/`: 이미지 업로드 (COM-02, 0.6)
+
+multipart로 `image`와 `purpose`를 보냅니다.
+
+| 필드 | 필수 | 규칙 |
+| :--- | :---: | --- |
+| image | O | jpg·png·webp. 파일 이름이 아니라 내용으로 형식을 확인 |
+| purpose | O | `post`(10MB) / `profile`(5MB) / `recipe_step`(10MB) |
+
+`201`
+
+```json
+{
+  "image_path": "uploads/post/3/9ebc2a423cd84a54aa2bb4408624e892.png",
+  "url": "http://localhost:8000/media/uploads/post/3/9ebc2a423cd84a54aa2bb4408624e892.png"
+}
+```
+
+- 경로는 `uploads/{purpose}/{user_id}/{uuid}`입니다. 작성 API는 이 경로로 본인이 올린 이미지인지 확인합니다.
+- 형식·용량 위반, 파일 없음은 `400 invalid_file`, `purpose` 오류는 `400 validation_error`
+
+#### `GET /posts/feed/`: 피드 목록 (COM-01)
+
+| 파라미터 | 기본값 | 규칙 |
+| :--- | --- | --- |
+| scope | `all` | 지금은 `all`만. `following`은 COM-09에서 추가 (그 전에는 `400`) |
+| type | `all` | `all` / `brag` / `recipe` |
+| cursor | — | 이전 응답의 `next` |
+
+`200`, 최신순 10개씩
+
+```json
+{
+  "results": [
+    {
+      "post_id": 9005,
+      "author": { "id": 2, "nickname": "미나네부엌", "profile_image_url": null },
+      "feed_type": "brag",
+      "thumbnail_url": "http://localhost:8000/media/uploads/post/seed/06.png",
+      "content_preview": "두부를 먼저 바싹 볶아서 물기를 날리는 게 포인트예요.",
+      "completion_badge": { "use_first_used_cnt": 3 },
+      "recipe": { "recipe_id": 956, "recipe_name": "두부 채소 볶음밥" },
+      "like_cnt": 3,
+      "comment_cnt": 2,
+      "is_liked": false,
+      "created_at": "2026-12-17T20:15:00+09:00"
+    }
+  ],
+  "next": "cD0yMDI2...",
+  "has_next": true
+}
+```
+
+- `content_preview`: 본문 앞 100자, 더 길면 끝에 `…`
+- `completion_badge`, `recipe`: 연결된 완료 기록이 없으면 `null`. `use_first_used_cnt`가 0이면 화면에 배지를 그리지 않음
+- 삭제된 글과 볼 권한이 없는 비공개 글은 제외
+- 잘못된 `cursor`는 `404`
+
 ---
 
 ## 3. P1 요약
 
 > 경로·주요 파라미터·응답 필드만 정의합니다. 공통 규칙(인증, 에러, 페이지, 공통 객체)은 0장을 따르며, 요청·응답 예시는 구현하면서 채웁니다.
-> v2 우선순위 조정으로 P0가 된 `GET /recipes/`(REC-04)와 커뮤니티 COM-01·02·04·07·08도 이 장의 표를 기준으로 하며, 요청·응답 예시는 구현하면서 채웁니다.
+> v2 우선순위 조정으로 P0가 된 `GET /recipes/`(REC-04)와 커뮤니티 COM-01·02·04·07·08도 이 장의 표를 기준으로 하며, 커뮤니티 P0의 요청·응답 예시는 [2.6](#26-커뮤니티-com)에 있습니다.
 
 ### 3.1 회원·프로필 (AUTH-03~05)
 

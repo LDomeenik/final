@@ -1,0 +1,132 @@
+from django.conf import settings
+from django.db import models
+
+from recipes.models import Recipe, RecipeCompletion
+
+
+# 공통 게시글 (피드·나눔 게시판이 같이 씀)
+class Post(models.Model):
+    """
+    게시판 공통 정보를 저장합니다. 게시판 전용 정보는 상세 테이블(FeedDetail)에 1:1로 둡니다.
+    삭제해도 행은 지우지 않고 is_deleted만 바꿉니다. (댓글 보존)
+
+    - post_id: 게시글 식별자
+    - author: 작성자 (DB 컬럼명: author_id)
+    - board: 게시판 (feed: 피드 / share: 나눔, 나눔은 COM-05·06에서 사용)
+    - content: 본문
+    - is_deleted: 삭제 여부 (기본값: False)
+    - deleted_at: 삭제 시각
+    - created_at: 작성 시각
+    - updated_at: 수정 시각
+    """
+
+    # 게시판
+    class Board(models.TextChoices):
+        FEED = "feed", "피드"
+        SHARE = "share", "나눔"
+
+    # 필드 정의
+    post_id = models.BigAutoField(primary_key=True)
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="posts",
+    )
+    board = models.CharField(max_length=10, choices=Board.choices)
+    content = models.TextField()
+    is_deleted = models.BooleanField(default=False)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "post"
+        ordering = ["-created_at", "-post_id"]
+        indexes = [
+            # 게시판별 최신순 목록용
+            models.Index(fields=["board", "is_deleted", "created_at"], name="idx_post_board_time"),
+            # 작성자별 목록용 (프로필, 팔로우 피드)
+            models.Index(fields=["author", "created_at"], name="idx_post_author_time"),
+        ]
+
+    def __str__(self):
+        return f"{self.post_id} · {self.content[:20]}"
+
+
+# 피드 전용 정보 (자랑 / 레시피 공유)
+class FeedDetail(models.Model):
+    """
+    피드 글의 종류와 연결된 요리 완료 기록·레시피를 저장합니다.
+
+    - post: 게시글 (기본 키, DB 컬럼명: post_id)
+    - feed_type: 글 종류 (brag: 자랑 / recipe: 레시피 공유, 레시피 공유는 COM-03에서 사용)
+    - completion: 연결된 요리 완료 기록 (자랑 글의 선택 값, DB 컬럼명: completion_id)
+    - recipe: 연결된 레시피 (완료 기록을 연결하면 그 레시피, DB 컬럼명: recipe_id)
+    """
+
+    # 글 종류
+    class FeedType(models.TextChoices):
+        BRAG = "brag", "자랑"
+        RECIPE = "recipe", "레시피"
+
+    # 필드 정의
+    post = models.OneToOneField(
+        Post,
+        on_delete=models.CASCADE,
+        primary_key=True,
+        related_name="feed_detail",
+    )
+    feed_type = models.CharField(max_length=10, choices=FeedType.choices)
+    completion = models.ForeignKey(
+        RecipeCompletion,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="feed_details",
+    )
+    recipe = models.ForeignKey(
+        Recipe,
+        on_delete=models.PROTECT,  # 레시피가 비활성화되어도 글은 유지
+        null=True,
+        blank=True,
+        related_name="feed_details",
+    )
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "feed_detail"
+
+    def __str__(self):
+        return f"{self.post_id} · {self.get_feed_type_display()}"
+
+
+# 게시글 이미지 (글 하나에 최대 5장, 개수는 작성 API에서 확인)
+class PostImage(models.Model):
+    """
+    업로드 API로 먼저 저장한 이미지의 경로를 순서대로 저장합니다.
+
+    - image_id: 이미지 식별자
+    - post: 게시글 (DB 컬럼명: post_id)
+    - image_path: 이미지 경로
+    - sort_order: 표시 순서 (1부터 시작, 1번이 대표 사진)
+    - created_at: 저장 시각
+    """
+
+    # 필드 정의
+    image_id = models.BigAutoField(primary_key=True)
+    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="images")
+    image_path = models.CharField(max_length=300)
+    sort_order = models.PositiveSmallIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "post_image"
+        ordering = ["sort_order"]
+        constraints = [
+            models.UniqueConstraint(fields=["post", "sort_order"], name="uq_post_image_order"),
+        ]
+
+    def __str__(self):
+        return f"{self.post_id} · {self.sort_order}번 사진"
