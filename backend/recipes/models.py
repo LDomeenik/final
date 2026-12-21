@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf import settings
 from django.contrib.postgres.indexes import GinIndex
 from django.db import models
@@ -216,3 +218,148 @@ class RecipeCompletion(models.Model):
 
     def __str__(self):
         return f"{self.user_id} · {self.recipe_id} ({self.created_at:%Y-%m-%d})"
+
+
+# 추천 요청 (RAG 추천 1회의 입력·검색·생성 기록, REC-01)
+class RecommendationRequest(models.Model):
+    """
+    추천 1회의 입력(재고 스냅샷, 요청 문장), 검색 후보, LLM 응답을 함께 남깁니다.
+
+    - request_id: 추천 요청 식별자 (UUID)
+    - user: 사용자 (DB 컬럼명: user_id)
+    - trigger: 요청 경로 (home / refresh / ingredient / query)
+    - meal_slot: 시간대 (한국 시간 기준)
+    - query_text: 요청 문장 (query만)
+    - input_snapshot: 먼저 쓸 재료·보유 재료 그룹, 최근 완료 레시피
+    - inventory_hash: 재고 조합 + 시간대 해시 (캐시 키, 지금은 값만 채움)
+    - retrieval_version: 검색 방식 버전 (예: overlap_v1)
+    - candidates: 검색 후보 목록
+    - llm_model / prompt_version / llm_response / validation_errors: LLM 호출 기록
+    - status: 처리 상태 (success / fallback / off_topic / failed)
+    - cache_hit / cached_from: 캐시 사용 여부와 재사용한 원래 요청
+    - retrieval_ms / llm_ms / input_tokens / output_tokens: 성능 지표
+    - created_at: 요청 시각
+    """
+
+    # 선택지 정의
+    class Trigger(models.TextChoices):
+        HOME = "home", "자동 추천"
+        REFRESH = "refresh", "새로 추천 받기"
+        INGREDIENT = "ingredient", "특정 재료로 추천"
+        QUERY = "query", "한 문장 요청"
+
+    class MealSlot(models.TextChoices):
+        BREAKFAST = "breakfast", "아침"
+        LUNCH = "lunch", "점심"
+        SNACK = "snack", "간식"
+        DINNER = "dinner", "저녁"
+        LATE_NIGHT = "late_night", "야식"
+
+    class Status(models.TextChoices):
+        SUCCESS = "success", "성공"
+        FALLBACK = "fallback", "검색 결과로 대체"
+        OFF_TOPIC = "off_topic", "요리와 무관한 요청"
+        FAILED = "failed", "실패"
+
+    # 필드 정의: 식별자·입력
+    request_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="recommendation_requests",
+    )
+    trigger = models.CharField(max_length=15, choices=Trigger.choices)
+    meal_slot = models.CharField(  # noqa: DJ001
+        max_length=10, choices=MealSlot.choices, null=True, blank=True
+    )
+    query_text = models.CharField(max_length=100, null=True, blank=True)  # noqa: DJ001
+    input_snapshot = models.JSONField()
+    inventory_hash = models.CharField(max_length=64)
+
+    # 필드 정의: 검색·생성
+    retrieval_version = models.CharField(max_length=20)
+    candidates = models.JSONField(null=True, blank=True)
+    llm_model = models.CharField(max_length=50, null=True, blank=True)  # noqa: DJ001
+    prompt_version = models.CharField(max_length=20, null=True, blank=True)  # noqa: DJ001
+    llm_response = models.JSONField(null=True, blank=True)
+    validation_errors = models.JSONField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices)
+
+    # 필드 정의: 캐시·성능
+    cache_hit = models.BooleanField(default=False)
+    cached_from = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="cache_uses",
+    )
+    retrieval_ms = models.PositiveIntegerField(null=True, blank=True)
+    llm_ms = models.PositiveIntegerField(null=True, blank=True)
+    input_tokens = models.PositiveIntegerField(null=True, blank=True)
+    output_tokens = models.PositiveIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "recommendation_request"
+        ordering = ["-created_at"]
+        indexes = [
+            # 사용자별 요청 조회용
+            models.Index(fields=["user", "created_at"], name="idx_request_user_time"),
+            # 캐시 조회용
+            models.Index(fields=["user", "inventory_hash", "created_at"], name="idx_request_cache"),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} · {self.trigger} · {self.status}"
+
+
+# 추천 노출 (추천 요청 1회에서 보여 준 레시피 1개, REC-01)
+class RecommendationImpression(models.Model):
+    """
+    노출 순위와 추천 이유를 남기고, 클릭 여부를 추천 성과 측정에 씁니다.
+
+    - impression_id: 노출 식별자
+    - request: 추천 요청 (DB 컬럼명: request_id, 이 FK의 기본 인덱스가 요청 단위 조회용)
+    - user: 사용자 (DB 컬럼명: user_id)
+    - recipe: 노출된 레시피 (DB 컬럼명: recipe_id)
+    - rank: 묶음 안 노출 순위 (1부터)
+    - reason: 추천 이유
+    - used_items: 쓰이는 먼저 쓸 재료 그룹 ID 목록
+    - features: 노출 시점 값 (묶음 section, 보유 수, 부족 재료 그룹 등)
+    - is_clicked: 추천 카드에서 상세로 이동했는지
+    - created_at: 노출 시각
+    """
+
+    # 필드 정의
+    impression_id = models.BigAutoField(primary_key=True)
+    request = models.ForeignKey(
+        RecommendationRequest,
+        on_delete=models.PROTECT,
+        related_name="impressions",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="recommendation_impressions",
+    )
+    recipe = models.ForeignKey(
+        Recipe,
+        on_delete=models.PROTECT,
+        related_name="impressions",
+    )
+    rank = models.PositiveSmallIntegerField()
+    reason = models.TextField(null=True, blank=True)  # noqa: DJ001
+    used_items = models.JSONField(null=True, blank=True)
+    features = models.JSONField(default=dict)
+    is_clicked = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "recommendation_impression"
+        ordering = ["impression_id"]
+
+    def __str__(self):
+        return f"{self.request_id} · {self.rank} · {self.recipe_id}"
