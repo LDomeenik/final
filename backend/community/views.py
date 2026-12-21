@@ -1,5 +1,5 @@
 """
-커뮤니티 API입니다. (COM-01·02·04)
+커뮤니티 API입니다. (COM-01·02·04·08)
 조회·저장은 services에 맡기고, 여기서는 요청과 응답만 다룹니다.
 """
 
@@ -16,11 +16,13 @@ from .serializers import (
     PostUpdateSerializer,
 )
 from .services import (
+    add_reaction,
     create_brag_post,
     delete_post,
     get_feed,
     get_my_post,
     get_visible_post,
+    remove_reaction,
     update_post,
 )
 
@@ -78,3 +80,24 @@ def post_detail(request, post_id):
     serializer.is_valid(raise_exception=True)
     update_post(post, **serializer.validated_data)
     return post_response(request, post_id)
+
+
+# 좋아요 누르기 (POST) · 취소 (DELETE), /posts/{post_id}/reaction/
+@api_view(["POST", "DELETE"])
+def post_reaction(request, post_id):
+    """
+    같은 요청을 여러 번 보내도 결과가 같고, 처리한 뒤의 현재 상태를 응답합니다.
+    """
+
+    post = get_visible_post(request.user, post_id)
+    if request.method == "POST":
+        add_reaction(request.user, post)
+    else:
+        remove_reaction(request.user, post)
+
+    return Response(
+        {
+            "is_reacted": request.method == "POST",
+            "reaction_cnt": post.reactions.count(),
+        }
+    )

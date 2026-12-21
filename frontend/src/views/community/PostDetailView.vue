@@ -47,9 +47,15 @@
         >
           레시피 보기 · {{ post.feed.recipe.recipe_name }}
         </RouterLink>
-        <p class="small text-body-secondary mt-2 mb-0">
-          좋아요 {{ post.reaction_cnt }} · 댓글 {{ post.comment_cnt }}
-        </p>
+        <div class="like-row d-flex align-items-center gap-2 mt-2">
+          <LikeButton
+            :post-id="post.post_id"
+            :liked="post.is_reacted"
+            :count="post.reaction_cnt"
+            @change="updateLike"
+          />
+          <span class="small text-body-secondary">댓글 {{ post.comment_cnt }}</span>
+        </div>
       </div>
     </article>
 
@@ -80,6 +86,7 @@ import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import AuthorLine from '@/components/community/AuthorLine.vue'
 import CompletionBadge from '@/components/community/CompletionBadge.vue'
+import LikeButton from '@/components/community/LikeButton.vue'
 import PostImages from '@/components/community/PostImages.vue'
 import { useToastStore } from '@/stores/toast'
 
@@ -114,6 +121,12 @@ async function load(id) {
   }
 }
 
+// 좋아요 결과를 화면에 반영
+function updateLike(result) {
+  post.value.is_reacted = result.is_reacted
+  post.value.reaction_cnt = result.reaction_cnt
+}
+
 async function remove() {
   deleting.value = true
   try {
@@ -138,5 +151,10 @@ async function remove() {
 .post-content {
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+/* 버튼 안쪽 여백만큼 왼쪽으로 당겨 본문과 줄을 맞춤 */
+.like-row {
+  margin-left: -8px;
 }
 </style>

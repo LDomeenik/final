@@ -27,7 +27,7 @@
     <!-- 글 목록 -->
     <ul class="list-unstyled d-grid gap-4 mb-4">
       <li v-for="post in posts" :key="post.post_id">
-        <FeedCard :post="post" />
+        <FeedCard :post="post" @like="updateLike(post, $event)" />
       </li>
     </ul>
 
@@ -141,6 +141,12 @@ onMounted(() => {
   watchBottom()
 })
 onBeforeUnmount(() => observer.disconnect())
+
+// 좋아요 결과를 카드에 반영
+function updateLike(post, result) {
+  post.is_liked = result.is_reacted
+  post.like_cnt = result.reaction_cnt
+}
 
 function isSelected(tab) {
   return route.query.type === tab.value

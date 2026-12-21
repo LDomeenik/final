@@ -5,14 +5,15 @@
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Exists, IntegerField, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied
 
 from recipes.models import RecipeCompletion
 
-from .models import FeedDetail, Post, PostImage
+from .models import FeedDetail, Post, PostImage, PostReaction
 
 # 자랑 글에 연결할 수 있는 완료 기록 기간
 COMPLETION_LINK_PERIOD = timedelta(days=7)
@@ -25,10 +26,32 @@ RECIPE_LARGE_COLUMNS = [
 ]
 
 
+# 글마다 딸린 행의 수를 세는 서브쿼리 (0개면 0)
+def count_by_post(rows):
+    """
+    반응과 댓글을 한 번에 조인하면 서로 곱해져 개수가 틀리므로 따로 셉니다.
+
+    - rows: 셀 대상 (PostReaction 등 post가 있는 모델의 queryset)
+    """
+
+    counts = rows.filter(post=OuterRef("pk")).order_by().values("post").annotate(cnt=Count("pk"))
+    return Coalesce(Subquery(counts.values("cnt")), 0, output_field=IntegerField())
+
+
 # 화면에 필요한 값을 한 번에 불러오는 피드 글 (글 수와 상관없이 쿼리 2번: 글, 사진)
-def get_feed_posts():
+def get_feed_posts(user):
+    """
+    - user: 보는 사람 (내 반응 여부 확인용)
+    - 글마다 붙이는 값: reaction_cnt, is_reacted
+    """
+
+    my_reactions = PostReaction.objects.filter(post=OuterRef("pk"), user=user)
     return (
         Post.objects.filter(board=Post.Board.FEED)
+        .annotate(
+            reaction_cnt=count_by_post(PostReaction.objects.all()),
+            is_reacted=Exists(my_reactions),
+        )
         .select_related("author", "feed_detail__completion", "feed_detail__recipe")
         .defer(*RECIPE_LARGE_COLUMNS)
         .prefetch_related("images")
@@ -45,7 +68,7 @@ def get_feed(user, feed_type="all"):
     비공개 계정의 글은 지금은 본인에게만 보입니다. (승인된 팔로워 조건은 COM-09에서 추가)
     """
 
-    posts = get_feed_posts().filter(is_deleted=False)
+    posts = get_feed_posts(user).filter(is_deleted=False)
     posts = posts.filter(Q(author__is_public=True) | Q(author=user))
     if feed_type != "all":
         posts = posts.filter(feed_detail__feed_type=feed_type)
@@ -60,7 +83,7 @@ def get_visible_post(user, post_id):
     - 없는 글과 삭제된 글은 404, 볼 권한이 없는 비공개 글은 403
     """
 
-    post = get_object_or_404(get_feed_posts(), post_id=post_id)
+    post = get_object_or_404(get_feed_posts(user), post_id=post_id)
     if post.is_deleted:
         raise NotFound("삭제된 게시글이에요")
     if not post.author.is_public and post.author != user:
@@ -144,3 +167,14 @@ def delete_post(post):
     post.is_deleted = True
     post.deleted_at = timezone.now()
     post.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
+
+
+# 좋아요 누르기 (POST /posts/{post_id}/reaction/, 이미 눌렀으면 그대로)
+def add_reaction(user, post):
+    PostReaction.objects.get_or_create(post=post, user=user)
+    # TODO(NOTI-01): 처음 눌렀을 때만(get_or_create의 created) 작성자에게 알림, 내 글이면 제외
+
+
+# 좋아요 취소 (DELETE /posts/{post_id}/reaction/, 안 눌렀으면 그대로)
+def remove_reaction(user, post):
+    PostReaction.objects.filter(post=post, user=user).delete()

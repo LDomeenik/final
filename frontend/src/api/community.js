@@ -36,3 +36,14 @@ export async function updatePost(id, body) {
 export async function deletePost(id) {
   await client.delete(`/posts/${id}/`)
 }
+
+// 좋아요 누르기 / 취소 -> { is_reacted, reaction_cnt } (여러 번 보내도 결과가 같음)
+// POST /posts/{id}/reaction/ · DELETE /posts/{id}/reaction/
+export async function addReaction(id) {
+  const { data } = await client.post(`/posts/${id}/reaction/`)
+  return data
+}
+export async function removeReaction(id) {
+  const { data } = await client.delete(`/posts/${id}/reaction/`)
+  return data
+}

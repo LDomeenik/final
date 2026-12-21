@@ -66,10 +66,12 @@ class FeedCardSerializer(serializers.ModelSerializer):
     completion_badge = serializers.SerializerMethodField()
     recipe = serializers.SerializerMethodField()
 
-    # 아직 연결 전이라 항상 0과 false (like: COM-08, comment: COM-07)
-    like_cnt = serializers.IntegerField(read_only=True, default=0)
+    # get_feed_posts가 붙인 값
+    like_cnt = serializers.IntegerField(source="reaction_cnt", read_only=True)
+    is_liked = serializers.BooleanField(source="is_reacted", read_only=True)
+
+    # 아직 연결 전이라 항상 0 (COM-07)
     comment_cnt = serializers.IntegerField(read_only=True, default=0)
-    is_liked = serializers.BooleanField(read_only=True, default=False)
 
     class Meta:
         model = Post
@@ -112,9 +114,11 @@ class PostDetailSerializer(serializers.ModelSerializer):
     is_mine = serializers.SerializerMethodField()
     feed = serializers.SerializerMethodField()
 
-    # 아직 연결 전이라 항상 0과 false (reaction: COM-08, comment: COM-07)
-    reaction_cnt = serializers.IntegerField(read_only=True, default=0)
-    is_reacted = serializers.BooleanField(read_only=True, default=False)
+    # get_feed_posts가 붙인 값
+    reaction_cnt = serializers.IntegerField(read_only=True)
+    is_reacted = serializers.BooleanField(read_only=True)
+
+    # 아직 연결 전이라 항상 0 (COM-07)
     comment_cnt = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:

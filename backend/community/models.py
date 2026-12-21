@@ -130,3 +130,36 @@ class PostImage(models.Model):
 
     def __str__(self):
         return f"{self.post_id} · {self.sort_order}번 사진"
+
+
+# 게시글 반응 (피드: 좋아요 / 나눔: 관심)
+class PostReaction(models.Model):
+    """
+    사용자가 글에 누른 반응을 저장합니다. 취소하면 행을 지웁니다. (이력이 필요 없는 데이터)
+
+    - reaction_id: 반응 식별자
+    - post: 게시글 (DB 컬럼명: post_id)
+    - user: 반응한 사용자 (DB 컬럼명: user_id)
+    - created_at: 반응 시각
+    """
+
+    # 필드 정의
+    reaction_id = models.BigAutoField(primary_key=True)
+    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="reactions")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="post_reactions",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "post_reaction"
+        constraints = [
+            # 한 사람이 글 하나에 한 번만
+            models.UniqueConstraint(fields=["post", "user"], name="uq_post_reaction_user"),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} → {self.post_id}"

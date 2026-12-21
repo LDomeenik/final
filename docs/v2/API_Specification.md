@@ -1247,6 +1247,18 @@ multipart로 `image`와 `purpose`를 보냅니다.
 
 - `204`. 행은 남기고 `is_deleted`, `deleted_at`만 기록합니다. / 남의 글 `403` / 이미 삭제된 글 `404`
 
+#### `POST /posts/{post_id}/reaction/` · `DELETE /posts/{post_id}/reaction/`: 좋아요 누르기·취소 (COM-08)
+
+`200`, 처리한 뒤의 현재 상태
+
+```json
+{ "is_reacted": true, "reaction_cnt": 4 }
+```
+
+- 이미 누른 글에 `POST`, 안 누른 글에 `DELETE`를 보내도 `200`과 현재 상태를 응답합니다.
+- 삭제된 글 `404`, 볼 권한이 없는 비공개 글 `403`
+- 알림은 NOTI-01(P1)에서 추가하고, 지금은 코드에 자리만 표시했습니다.
+
 ---
 
 ## 3. P1 요약

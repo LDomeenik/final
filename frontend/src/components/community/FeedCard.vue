@@ -30,9 +30,17 @@
       >
         레시피 보기 · {{ post.recipe.recipe_name }}
       </RouterLink>
-      <p class="small text-body-secondary mt-2 mb-0">
-        좋아요 {{ post.like_cnt }} · 댓글 {{ post.comment_cnt }}
-      </p>
+      <div class="like-row d-flex align-items-center gap-2 mt-2">
+        <LikeButton
+          :post-id="post.post_id"
+          :liked="post.is_liked"
+          :count="post.like_cnt"
+          @change="emit('like', $event)"
+        />
+        <RouterLink :to="detailLink" class="small text-body-secondary">
+          댓글 {{ post.comment_cnt }}
+        </RouterLink>
+      </div>
     </div>
   </article>
 </template>
@@ -42,11 +50,15 @@ import { computed } from 'vue'
 
 import AuthorLine from './AuthorLine.vue'
 import CompletionBadge from './CompletionBadge.vue'
+import LikeButton from './LikeButton.vue'
 
 const props = defineProps({
   // GET /posts/feed/의 results 한 건
   post: { type: Object, required: true },
 })
+
+// like: 좋아요를 누르거나 취소한 뒤의 상태 { is_reacted, reaction_cnt }
+const emit = defineEmits(['like'])
 
 const detailLink = computed(() => ({
   name: 'post-detail',
@@ -68,5 +80,10 @@ const detailLink = computed(() => ({
 .feed-content {
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+/* 버튼 안쪽 여백만큼 왼쪽으로 당겨 본문과 줄을 맞춤 */
+.like-row {
+  margin-left: -8px;
 }
 </style>
