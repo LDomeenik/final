@@ -250,7 +250,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | INV-06 | POST | `/inventory-items/turn-off/` | 칩 끄기 (그 그룹 모든 건 없음, 신규) | 필요 | P0 |
 | INV-06 | POST | `/inventory-items/use-oldest/` | 1건 다 씀 (그 그룹 가장 오래된 건, 신규) | 필요 | P0 |
 | INV-06 | POST | `/inventory-events/revert/` | 칩 처리 되돌리기 (점수 없는 이벤트, 신규) | 필요 | P0 |
-| INV-05 | GET | `/inventory-items/{item_id}/` | 재고 상세·이력 (빼는 쪽으로 기울어 있음) | 필요 | P1 |
+| INV-05 | GET | `/inventory-items/{item_id}/` | 재고 상세·이력 (빼는 쪽으로 기울어 있음, v1 코드는 #49에서 삭제) | 필요 | P1 |
 | INV-05 | PATCH | `/inventory-items/{item_id}/` | 개봉·남은 양·소비기한 수정 | 필요 | 제외 (v2, 코드 삭제) |
 | INV-05·09 | POST | `/inventory-items/{item_id}/move/` | 보관 위치 변경 | 필요 | 제외 (v2, 코드 삭제) |
 | INV-06 | POST | `/inventory-items/{item_id}/use-up/` | 다 씀 (구매 건 하나) | 필요 | 삭제 (`use-oldest/`로 대체) |
@@ -718,6 +718,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 #### `GET /inventory-items/{item_id}/`: 재고 상세 (INV-05, P1)
 
 > v2에서 빼는 쪽으로 기울어 있음 (기능 명세서 INV-05). 넣게 되면 아래 형식을 따릅니다.
+> 2026-12-21 (#49): v1 상세 API(수량·가치·개봉 응답)는 화면에서 쓰는 곳이 없어 코드에서 삭제했습니다. 넣게 되면 아래 v2 형식으로 새로 구현합니다.
 
 - active가 아닌 내 재고(다 씀·나눔·등록 취소)도 조회할 수 있습니다. (이력 확인용, `status`로 구분)
 

@@ -16,10 +16,9 @@ class InventoryEventInline(admin.TabularInline):
     """
 
     model = InventoryEvent
-    fk_name = "item"  # InventoryItem을 가리키는 FK가 둘(item, related_item)이라 지정
     extra = 0
     can_delete = False
-    fields = ("event_type", "quantity_delta", "value_delta", "days_left", "created_at")
+    fields = ("event_type", "effective_date", "created_at")
     readonly_fields = fields
 
     def has_add_permission(self, request, obj=None):
@@ -30,25 +29,16 @@ class InventoryEventInline(admin.TabularInline):
 @admin.register(InventoryItem)
 class InventoryItemAdmin(admin.ModelAdmin):
     """
-    사용자별 재고를 상태·보관 위치로 필터하고 소비기한 순으로 조회합니다.
+    사용자별 재고를 상태로 필터하고 넣은 날짜 순으로 조회합니다.
     """
 
     # 목록 화면 설정
-    list_display = (
-        "item_id",
-        "user",
-        "ingredient",
-        "remaining_quantity",
-        "unit",
-        "storage",
-        "expected_expiry_date",
-        "status",
-    )
-    list_filter = ("status", "storage", "expiry_source")
+    list_display = ("item_id", "user", "ingredient", "purchase_date", "status")
+    list_filter = ("status",)
     search_fields = ("ingredient__ingredient_name", "user__email", "user__nickname")
     list_select_related = ("user", "ingredient")
     autocomplete_fields = ("ingredient",)
-    raw_id_fields = ("user", "capture_item", "parent_item")  # 목록이 길어질 항목은 ID로 입력
+    raw_id_fields = ("user", "capture_item")  # 목록이 길어질 항목은 ID로 입력
     inlines = (InventoryEventInline,)
 
 
@@ -64,9 +54,7 @@ class InventoryEventAdmin(admin.ModelAdmin):
         "event_id",
         "item",
         "event_type",
-        "quantity_delta",
-        "value_delta",
-        "days_left",
+        "effective_date",
         "created_at",
     )
     list_filter = ("event_type",)
