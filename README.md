@@ -449,7 +449,7 @@ type(scope): 요약 (#이슈번호)
 
 ## 진행 현황
 
-> 마지막 업데이트: 2026-12-20 (v2 기준)
+> 마지막 업데이트: 2026-12-21 (v2 기준)
 
 ### ✅ 완료
 - 기획 문서 v1 (12회차): 서비스 기획서, 데이터·기능·API 명세, 화면 설계 22개 화면
@@ -464,6 +464,8 @@ type(scope): 요약 (#이슈번호)
 - 레시피 재료 매칭 (ADM-02 2차, 2026-12-20): 재료 원문을 LLM으로 나눠 재료 그룹 154개에 매칭 (`split_recipe_ingredients`), 주재료 절반 이상 미매칭이면 추천 후보 제외
 - 레시피 임베딩 (ADM-02 3차, 2026-12-20): 재료 그룹 163개로 확장, 레시피 1,156건 임베딩 (`embed_recipes`), 레시피 fixture (`loaddata recipes`)
 - v1 재고 기능 (INV-03~06, 냉장고 그림·상세 서랍·수량·소비기한): v2에서 교체, `v1-final` 태그로 보존
+- 먼저 쓸 재료 공통 함수 (INV-04, 2026-12-21): `select_use_first`·`get_use_first_group_ids`, 비율은 점수 규칙 params
+- v2 컬럼 정리 (#49, 2026-12-21): inventory·captures v1 컬럼 삭제 마이그레이션, 점수 규칙 v2 데이터 마이그레이션(`use_first_ratio`, 폐기·방치 끄기), v1 재고 상세 API·다 씀 판정 삭제, 양념 분류 상수 `ingredients.models.SEASONING_CATEGORY`로 통합
 
 ### 0. 문서·개발 환경 세팅
 - [x] 서비스 기획서
@@ -507,8 +509,10 @@ type(scope): 요약 (#이슈번호)
 - [x] 임베딩 모델 선정 (gemini-embedding-2, 1536차원)
 
 ### 2. P0 백엔드
-- [x] AUTH-01·02 회원가입·로그인·토큰 재발급 (JWT)
-- [ ] v1 전용 코드 삭제 (#48), inventory·captures 컬럼 삭제·점수 규칙 마이그레이션 (#49), ingredients 컬럼 삭제 (대영)
+- [x] v1 전용 코드 삭제 (#48), inventory·captures 컬럼 삭제·점수 규칙 마이그레이션 (#49)
+- [ ] ingredients 컬럼 삭제 (대영)
+- [x] INV-04 공통 함수 (`get_use_first_group_ids`, `get_owned_group_ids`, `select_use_first`) (#50)
+- [ ] INV-04 내 재료 API v2 (`is_use_first`, `category`, `recently_used`) (#50)
 - [ ] INV-04 공통 함수 (`get_use_first_group_ids`, `get_owned_group_ids`)·내 재료 API v2 (#50)
 - [ ] INV-03 재료 직접 추가 v2 (#51), INV-06 칩 끄기·1건 다 씀·되돌리기 (#52)
 - [ ] INV-01·02 캡처 인식·확인 후 저장 (#11, #12)
