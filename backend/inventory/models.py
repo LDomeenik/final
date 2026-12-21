@@ -96,10 +96,11 @@ class InventoryEvent(models.Model):
     (completion_id·post_id는 recipe_completion·post 테이블이 생길 때 추가)
     """
 
-    # 선택지 정의 (turned_off는 #52 칩 끄기에서 추가)
+    # 선택지 정의 (v2: created / consumed / used_up / turned_off / shared / reverted)
     class EventType(models.TextChoices):
         CREATED = "created", "등록"
         CONSUMED = "consumed", "레시피 차감"
+        TURNED_OFF = "turned_off", "칩 끄기"
         ADJUSTED = "adjusted", "남은 양 수정"
         STORAGE_CHANGED = "storage_changed", "보관 위치 변경"
         SPLIT = "split", "소분"
