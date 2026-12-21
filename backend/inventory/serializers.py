@@ -7,7 +7,7 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from ingredients.models import Ingredient
+from ingredients.models import Ingredient, IngredientGroup
 
 from .models import InventoryItem
 
@@ -71,10 +71,11 @@ class InventoryItemBulkCreateSerializer(serializers.Serializer):
 class InventoryItemSerializer(serializers.ModelSerializer):
     """
     재고 1건을 API 명세의 내 재료 형식으로 내보냅니다.
-    (is_use_first, ingredient.category는 #50 API에서 추가)
+    먼저 쓸 재료 그룹은 뷰가 한 번 계산해 context["use_first_group_ids"]로 넘깁니다.
     """
 
     ingredient = serializers.SerializerMethodField()
+    is_use_first = serializers.SerializerMethodField()
     is_sharing = serializers.SerializerMethodField()
 
     class Meta:
@@ -83,11 +84,12 @@ class InventoryItemSerializer(serializers.ModelSerializer):
             "item_id",
             "ingredient",
             "purchase_date",
+            "is_use_first",
             "is_sharing",
             "created_at",
         ]
 
-    # 재료 요약 (그림 키 포함)
+    # 재료 요약 (칩 묶음 제목용 분류, 그림 키 포함)
     def get_ingredient(self, obj):
         ingredient = obj.ingredient
         return {
@@ -95,9 +97,27 @@ class InventoryItemSerializer(serializers.ModelSerializer):
             "ingredient_name": ingredient.ingredient_name,
             "group_id": ingredient.group.group_id,
             "group_name": ingredient.group.group_name,
+            "category": ingredient.group.category,
             "icon": ingredient.group.icon,
         }
+
+    # 먼저 쓸 재료 여부 (context가 없으면 False, 예: 재료 추가 응답)
+    def get_is_use_first(self, obj):
+        return obj.ingredient.group_id in self.context.get("use_first_group_ids", set())
 
     # 나눔 중 여부 (나눔은 P1 단계에서 개발, 그 전까지는 항상 False)
     def get_is_sharing(self, obj):
         return False
+
+
+# 빈 칩 응답 (최근 14일 안에 다 쓴 재료 그룹)
+class RecentlyUsedGroupSerializer(serializers.ModelSerializer):
+    """
+    빈 칩 1개를 내보냅니다. last_used_at은 서비스 함수가 annotate로 계산한 값입니다.
+    """
+
+    last_used_at = serializers.DateTimeField()
+
+    class Meta:
+        model = IngredientGroup
+        fields = ["group_id", "group_name", "category", "icon", "last_used_at"]
