@@ -116,6 +116,7 @@ class CaptureItem(models.Model):
         blank=True,
         related_name="predicted_capture_items",
     )
+    predicted_is_food = models.BooleanField(default=True)
 
     # 필드 정의: 사용자 확정값 (confirmed_*)
     confirmed_ingredient = models.ForeignKey(
