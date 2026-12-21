@@ -17,3 +17,22 @@ export async function fetchPost(id) {
   const { data } = await client.get(`/posts/${id}/`)
   return data
 }
+
+// POST /posts/feed/brag/ -> 201 게시글 상세
+// body: { content, image_paths, completion_id } (image_paths는 uploadImage가 준 경로 1~5개, completion_id는 선택)
+export async function createBrag(body) {
+  const { data } = await client.post('/posts/feed/brag/', body)
+  return data
+}
+
+// PATCH /posts/{id}/ -> 게시글 상세
+// body: { content, image_paths } 중 바꿀 값 (image_paths는 남길 사진까지 포함한 전체 목록)
+export async function updatePost(id, body) {
+  const { data } = await client.patch(`/posts/${id}/`, body)
+  return data
+}
+
+// DELETE /posts/{id}/ -> 204
+export async function deletePost(id) {
+  await client.delete(`/posts/${id}/`)
+}

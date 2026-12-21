@@ -1217,6 +1217,36 @@ multipart로 `image`와 `purpose`를 보냅니다.
 - `images[].image_path`는 수정할 때 남길 사진을 다시 보내는 데 씁니다.
 - 삭제된 글은 작성자에게도 `404` "삭제된 게시글이에요", 볼 권한이 없는 비공개 글은 `403` "비공개 계정의 게시글이에요"
 
+#### `POST /posts/feed/brag/`: 자랑 글 작성 (COM-02)
+
+```json
+{
+  "content": "두부조림 완성!",
+  "image_paths": ["uploads/post/3/9ebc2a423cd84a54aa2bb4408624e892.png"],
+  "completion_id": 12
+}
+```
+
+| 필드 | 필수 | 규칙 |
+| :--- | :---: | --- |
+| content | O | 1~2000자 (앞뒤 공백 제거) |
+| image_paths | O | 1~5개, 순서대로 저장하고 첫 번째가 대표 사진. 본인이 `purpose=post`로 올린 이미지만, 중복 불가 |
+| completion_id | | 최근 7일(지금부터 168시간) 안의 내 완료 기록. 레시피는 자동 연결 |
+
+- `201`, 응답은 게시글 상세와 같음
+- 남의 완료 기록, 7일이 지난 기록, 없는 번호는 모두 `400 validation_error`(`completion_id`)로 구분하지 않고 알림
+
+#### `PATCH /posts/{post_id}/`: 게시글 수정 (COM-02)
+
+- `content`, `image_paths` 중 보낸 값만 바꿉니다. 규칙은 작성과 같습니다.
+- `image_paths`는 남길 사진까지 포함한 **전체 목록**입니다. 이미 글에 붙어 있는 사진은 다시 올리지 않고 상세의 `image_path`를 보냅니다.
+- `completion_id`는 바꿀 수 없어서 보내도 무시합니다. (0.4)
+- `200`, 응답은 게시글 상세와 같음 / 남의 글 `403` / 삭제된 글 `404`
+
+#### `DELETE /posts/{post_id}/`: 게시글 삭제 (COM-02)
+
+- `204`. 행은 남기고 `is_deleted`, `deleted_at`만 기록합니다. / 남의 글 `403` / 이미 삭제된 글 `404`
+
 ---
 
 ## 3. P1 요약

@@ -1,10 +1,18 @@
 """
-게시글 상세(COM-04) 테스트입니다.
+게시글 상세(COM-04)와 자랑 글 작성·수정·삭제(COM-02) 테스트입니다.
 """
 
-from django.urls import reverse
+from datetime import timedelta
 
-from .models import Post
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.urls import reverse
+from django.utils import timezone
+
+from common.test_uploads import PNG, MediaTestCase
+from recipes.models import RecipeCompletion
+
+from .models import FeedDetail, Post, PostImage
 from .tests import CommunityTestBase
 
 
@@ -82,3 +90,188 @@ class PostDetailTests(CommunityTestBase):
         post = self.make_post()
         self.client.force_authenticate(user=None)
         self.assertEqual(self.get_post(post.post_id).status_code, 401)
+
+
+# 사진 파일이 필요한 테스트 공통 준비
+class BragTestBase(MediaTestCase, CommunityTestBase):
+    # 업로드 API가 저장한 것과 같은 모양의 사진 (number가 다르면 다른 파일)
+    def make_image(self, number=1, user=None, purpose="post"):
+        user = user or self.user
+        path = f"uploads/{purpose}/{user.id}/{number:032x}.png"
+        if not default_storage.exists(path):
+            default_storage.save(path, ContentFile(PNG))
+        return path
+
+    def make_images(self, count):
+        paths = []
+        for number in range(1, count + 1):
+            paths.append(self.make_image(number))
+        return paths
+
+    def get_saved_paths(self, post_id):
+        images = PostImage.objects.filter(post_id=post_id)
+        return list(images.values_list("image_path", flat=True))
+
+
+class BragCreateTests(BragTestBase):
+    def create(self, **changes):
+        data = {"content": "두부조림 완성", "image_paths": [self.make_image()]}
+        data.update(changes)
+        return self.client.post(reverse("brag_create"), data, format="json")
+
+    def assert_field_error(self, response, field):
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(field, response.data["error"]["fields"])
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_작성하면_글과_사진을_저장하고_상세를_응답(self):
+        paths = [self.make_image(2), self.make_image(1)]
+
+        response = self.create(content="  두부조림 완성  ", image_paths=paths)
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["content"], "두부조림 완성")
+        self.assertTrue(response.data["is_mine"])
+        self.assertEqual(response.data["feed"]["feed_type"], "brag")
+        self.assertIsNone(response.data["feed"]["completion_badge"])
+        self.assertEqual(self.get_saved_paths(response.data["post_id"]), paths)
+
+    def test_완료_기록을_연결하면_배지와_레시피가_붙음(self):
+        completion = self.make_completion(use_first_used_cnt=2)
+
+        response = self.create(completion_id=completion.completion_id)
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["feed"]["completion_badge"], {"use_first_used_cnt": 2})
+        self.assertEqual(response.data["feed"]["recipe"]["recipe_id"], self.recipe.recipe_id)
+
+    def test_완료_기록은_최근_7일까지만(self):
+        completion = self.make_completion()
+        completions = RecipeCompletion.objects.filter(pk=completion.pk)
+
+        completions.update(created_at=timezone.now() - timedelta(days=7, minutes=1))
+        self.assert_field_error(self.create(completion_id=completion.pk), "completion_id")
+
+        completions.update(created_at=timezone.now() - timedelta(days=7) + timedelta(minutes=1))
+        self.assertEqual(self.create(completion_id=completion.pk).status_code, 201)
+
+    def test_남의_완료_기록과_없는_번호는_400(self):
+        completion = self.make_completion(self.other)
+        self.assert_field_error(self.create(completion_id=completion.pk), "completion_id")
+        self.assert_field_error(self.create(completion_id=999999), "completion_id")
+
+    def test_사진은_1장에서_5장(self):
+        self.assert_field_error(self.create(image_paths=[]), "image_paths")
+        self.assert_field_error(self.create(image_paths=self.make_images(6)), "image_paths")
+        self.assertEqual(self.create(image_paths=self.make_images(5)).status_code, 201)
+
+    def test_본문은_1자에서_2000자(self):
+        for content in ["", "   \n ", "가" * 2001]:
+            with self.subTest(length=len(content)):
+                self.assert_field_error(self.create(content=content), "content")
+        self.assertEqual(self.create(content="가" * 2000).status_code, 201)
+
+    def test_필수_값이_없으면_400(self):
+        response = self.client.post(reverse("brag_create"), {}, format="json")
+        self.assertEqual(set(response.data["error"]["fields"]), {"content", "image_paths"})
+
+    def test_내가_올린_게시글_사진이_아니면_400(self):
+        default_storage.save("captures/secret.png", ContentFile(PNG))
+        cases = {
+            "남의 사진": self.make_image(1, user=self.other),
+            "프로필 사진": self.make_image(1, purpose="profile"),
+            "없는 파일": f"uploads/post/{self.user.id}/{'f' * 32}.png",
+            "캡처 원본": "captures/secret.png",
+            "바깥 주소": "https://example.com/a.png",
+        }
+        for name, path in cases.items():
+            with self.subTest(name=name):
+                self.assert_field_error(self.create(image_paths=[path]), "image_paths")
+
+    def test_같은_사진을_두_번_보내면_400(self):
+        path = self.make_image()
+        self.assert_field_error(self.create(image_paths=[path, path]), "image_paths")
+
+    def test_비회원은_401(self):
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.create().status_code, 401)
+
+
+class PostUpdateTests(BragTestBase):
+    def setUp(self):
+        super().setUp()
+        self.completion = self.make_completion()
+        self.post = self.make_post(content="처음 글", completion=self.completion, images=0)
+        self.old_paths = self.make_images(2)
+        for order, path in enumerate(self.old_paths, start=1):
+            PostImage.objects.create(post=self.post, image_path=path, sort_order=order)
+
+    def update(self, data, post=None):
+        post = post or self.post
+        return self.client.patch(reverse("post_detail", args=[post.post_id]), data, format="json")
+
+    def test_본문만_바꾸면_사진은_그대로(self):
+        response = self.update({"content": "고친 글"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["content"], "고친 글")
+        self.assertEqual(self.get_saved_paths(self.post.post_id), self.old_paths)
+
+    def test_사진을_빼고_더하고_순서를_바꿈(self):
+        paths = [self.make_image(3), self.old_paths[1]]
+        response = self.update({"image_paths": paths})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["content"], "처음 글")
+        self.assertEqual(self.get_saved_paths(self.post.post_id), paths)
+
+    def test_이미_붙어_있는_사진은_파일이_없어도_남길_수_있음(self):
+        default_storage.delete(self.old_paths[0])
+        response = self.update({"image_paths": [self.old_paths[0]]})
+        self.assertEqual(response.status_code, 200)
+
+    def test_사진을_모두_빼거나_남의_사진을_넣으면_400이고_그대로(self):
+        other_path = self.make_image(1, user=self.other)
+        for paths in [[], [other_path], self.make_images(6)]:
+            with self.subTest(count=len(paths)):
+                response = self.update({"content": "고친 글", "image_paths": paths})
+                self.assertEqual(response.status_code, 400)
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.content, "처음 글")
+        self.assertEqual(self.get_saved_paths(self.post.post_id), self.old_paths)
+
+    def test_완료_기록은_바꿀_수_없음(self):
+        other_completion = self.make_completion()
+        self.update({"content": "고친 글", "completion_id": other_completion.pk})
+        self.assertEqual(FeedDetail.objects.get(post=self.post).completion_id, self.completion.pk)
+
+    def test_남의_글은_403(self):
+        post = self.make_post(self.other, "이웃 글")
+        self.assertEqual(self.update({"content": "바꿈"}, post).status_code, 403)
+        post.refresh_from_db()
+        self.assertEqual(post.content, "이웃 글")
+
+    def test_삭제된_글은_404(self):
+        Post.objects.filter(pk=self.post.pk).update(is_deleted=True)
+        self.assertEqual(self.update({"content": "바꿈"}).status_code, 404)
+
+
+class PostDeleteTests(CommunityTestBase):
+    def delete(self, post):
+        return self.client.delete(reverse("post_detail", args=[post.post_id]))
+
+    def test_삭제하면_표시만_바꾸고_목록과_상세에서_빠짐(self):
+        post = self.make_post()
+
+        self.assertEqual(self.delete(post).status_code, 204)
+
+        post.refresh_from_db()
+        self.assertTrue(post.is_deleted)
+        self.assertIsNotNone(post.deleted_at)
+        self.assertEqual(post.images.count(), 1)
+        self.assertEqual(self.client.get(reverse("feed_list")).data["results"], [])
+        self.assertEqual(self.delete(post).status_code, 404)
+
+    def test_남의_글은_403(self):
+        post = self.make_post(self.other)
+        self.assertEqual(self.delete(post).status_code, 403)
+        post.refresh_from_db()
+        self.assertFalse(post.is_deleted)

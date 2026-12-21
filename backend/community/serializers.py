@@ -4,12 +4,16 @@
 
 from rest_framework import serializers
 
-from common.uploads import get_image_url
+from common.uploads import get_image_url, is_own_image
 
 from .models import FeedDetail, Post
+from .services import get_linkable_completions
 
 # 피드 카드에 보여 줄 본문 길이 (더 길면 …)
 PREVIEW_LENGTH = 100
+
+# 본문 최대 길이
+CONTENT_MAX_LENGTH = 2000
 
 
 # 피드 목록 query string 검증
@@ -150,3 +154,61 @@ class PostDetailSerializer(serializers.ModelSerializer):
             "completion_badge": get_completion_badge(post.feed_detail),
             "recipe": get_recipe_summary(post.feed_detail),
         }
+
+
+# 글 수정 요청 (PATCH /posts/{post_id}/, 보낸 값만 바꿈)
+class PostUpdateSerializer(serializers.Serializer):
+    """
+    - content: 본문 (1~2000자)
+    - image_paths: 사진 경로 1~5개 (남길 사진 포함 전체, 순서대로)
+    completion_id는 바꿀 수 없어서 보내도 무시합니다. (API 명세 0.4)
+
+    수정할 때는 context의 post에 이미 붙어 있는 사진도 다시 보낼 수 있습니다.
+    """
+
+    content = serializers.CharField(max_length=CONTENT_MAX_LENGTH)
+    image_paths = serializers.ListField(
+        child=serializers.CharField(max_length=300),
+        min_length=1,
+        max_length=5,
+        error_messages={
+            "min_length": "사진을 1장 이상 올려 주세요.",
+            "max_length": "사진은 5장까지 올릴 수 있어요.",
+        },
+    )
+
+    def validate_image_paths(self, paths):
+        if len(set(paths)) != len(paths):
+            raise serializers.ValidationError("같은 사진이 두 번 들어 있어요.")
+
+        # 이미 이 글에 붙어 있는 사진
+        current_paths = set()
+        post = self.context.get("post")
+        if post is not None:
+            for image in post.images.all():
+                current_paths.add(image.image_path)
+
+        user = self.context["request"].user
+        for path in paths:
+            if path not in current_paths and not is_own_image(user, path, "post"):
+                raise serializers.ValidationError("사진을 다시 올려 주세요.")
+        return paths
+
+
+# 자랑 글 작성 요청 (POST /posts/feed/brag/)
+class BragCreateSerializer(PostUpdateSerializer):
+    """
+    - completion_id: 연결할 요리 완료 기록 (선택, 최근 7일 안의 내 기록)
+    """
+
+    completion_id = serializers.IntegerField(required=False, allow_null=True, default=None)
+
+    # 번호를 완료 기록으로 바꿈 (남의 기록인지, 7일이 지났는지는 구분해서 알려 주지 않음)
+    def validate_completion_id(self, completion_id):
+        if completion_id is None:
+            return None
+        completions = get_linkable_completions(self.context["request"].user)
+        completion = completions.filter(completion_id=completion_id).first()
+        if completion is None:
+            raise serializers.ValidationError("최근 7일 안에 내가 완료한 요리만 연결할 수 있어요.")
+        return completion
