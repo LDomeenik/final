@@ -1,0 +1,375 @@
+"""
+레시피 추천(REC-01)의 검색, 묶음 나누기, 저장, 응답입니다.
+LLM 없이 내 재료와 레시피 재료의 겹침만으로 후보를 고릅니다.
+"""
+
+import json
+import time
+
+from django.db import transaction
+from django.db.models import Count, F, Min, Q
+from django.utils import timezone
+
+from inventory.models import InventoryItem
+from inventory.services import get_owned_group_ids, get_use_first_group_ids
+
+from .models import (
+    Recipe,
+    RecipeCompletion,
+    RecipeIngredient,
+    RecommendationImpression,
+    RecommendationRequest,
+)
+from .services import NOT_COUNTED_NAMES, annotate_owned, get_text_hash
+
+# 검색 방식 버전 (recommendation_request.retrieval_version)
+RETRIEVAL_VERSION = "overlap_v1"
+
+# 묶음마다 남길 후보 수
+CANDIDATE_LIMIT = 10
+
+# 뒤로 미룰 최근 완료 기록 수
+RECENT_COMPLETION_COUNT = 5
+
+
+# 묶음마다 화면에 보여 줄 레시피 수
+SECTION_LIMIT = 3
+
+# LLM 없이 응답할 때 쓰는 추천 이유
+DEFAULT_REASONS = {
+    "use_first": "먼저 쓸 재료를 쓸 수 있는 레시피예요.",
+    "ready_now": "지금 있는 재료로 바로 만들 수 있어요.",
+    "one_more": "재료 하나만 더 있으면 만들 수 있어요.",
+}
+
+
+# 최근 완료한 레시피 (추천에서 뒤로 미룸)
+def get_recent_completed_recipe_ids(user):
+    """
+    - user: 사용자 (User)
+    - 반환: 최근 완료 기록 5건의 레시피 ID 집합 (set[int])
+    """
+    completions = RecipeCompletion.objects.filter(user=user).order_by("-created_at")
+
+    recipe_ids = set()
+    for completion in completions[:RECENT_COMPLETION_COUNT]:
+        recipe_ids.add(completion.recipe_id)
+    return recipe_ids
+
+
+# 레시피 하나가 들어갈 묶음 (한 레시피는 한 묶음에만)
+def get_section(recipe):
+    if recipe.use_first_used_cnt >= 1:
+        return "use_first"
+    if recipe.missing_cnt == 0:
+        return "ready_now"
+    return "one_more"
+
+
+# 재료 겹침 검색 + 세 묶음 나누기
+def search_candidates(owned_group_ids, use_first_group_ids, pushed_back_ids):
+    """
+    보유 재료가 1개 이상이고 부족 재료가 1개 이하인 레시피를 세 묶음으로 나눕니다.
+    부족 재료는 annotate_owned와 같은 기준(양념·물류 제외)으로 셉니다.
+
+    - owned_group_ids: 보유 재료 그룹 ID 집합 (get_owned_group_ids 결과)
+    - use_first_group_ids: 먼저 쓸 재료 그룹 ID 집합 (get_use_first_group_ids 결과)
+    - pushed_back_ids: 뒤로 미룰 레시피 ID 집합 (최근 완료, 이전에 보여 준 레시피)
+    - 반환: {"use_first": [레시피], "ready_now": [레시피], "one_more": [레시피]}
+      레시피에는 owned_cnt, total_cnt, missing_cnt, use_first_used_cnt가 붙어 있음
+    """
+    # 임베딩·원본 응답은 추천에 필요 없는 큰 컬럼이라 빼고 조회
+    recipes = Recipe.objects.filter(is_recommendable=True, is_active=True)
+    recipes = recipes.defer("embedding", "raw_payload")
+    recipes = annotate_owned(recipes, owned_group_ids)
+    recipes = recipes.annotate(
+        missing_cnt=F("total_cnt") - F("owned_cnt"),
+        use_first_used_cnt=Count(
+            "ingredients__group_id",
+            filter=Q(ingredients__group_id__in=use_first_group_ids),
+            distinct=True,
+        ),
+    )
+    recipes = recipes.filter(owned_cnt__gte=1, missing_cnt__lte=1)
+
+    # 정렬 기준: 뒤로 미룰 레시피는 뒤 → 먼저 쓸 재료 많은 순 → 부족 적은 순 → 보유 많은 순
+    # 튜플은 앞 값부터 비교하고 recipe_id가 겹치지 않아 맨 뒤의 레시피까지 비교하지 않음
+    rows = []
+    for recipe in recipes:
+        row = (
+            recipe.recipe_id in pushed_back_ids,
+            -recipe.use_first_used_cnt,
+            recipe.missing_cnt,
+            -recipe.owned_cnt,
+            recipe.recipe_id,
+            recipe,
+        )
+        rows.append(row)
+    rows.sort()
+
+    sections = {
+        "use_first": [],
+        "ready_now": [],
+        "one_more": [],
+    }
+    for row in rows:
+        recipe = row[-1]
+        section = get_section(recipe)
+        if len(sections[section]) < CANDIDATE_LIMIT:
+            sections[section].append(recipe)
+    return sections
+
+
+# 요청 시각의 시간대 (한국 시간)
+def get_meal_slot(now=None):
+    """
+    - now: 기준 시각 (None이면 지금, 테스트용)
+    - 반환: breakfast 05~10시 / lunch 10~14시 / snack 14~17시 / dinner 17~22시 / late_night 22~05시
+    """
+    if now is None:
+        now = timezone.localtime()
+
+    hour = now.hour
+    if 5 <= hour < 10:
+        return "breakfast"
+    if 10 <= hour < 14:
+        return "lunch"
+    if 14 <= hour < 17:
+        return "snack"
+    if 17 <= hour < 22:
+        return "dinner"
+    return "late_night"
+
+
+# 오늘 이미 보여 준 레시피 (새로 추천 받기에서 뒤로 미룸)
+def get_shown_recipe_ids(user):
+    impressions = RecommendationImpression.objects.filter(
+        user=user, created_at__date=timezone.localdate()
+    )
+    return set(impressions.values_list("recipe_id", flat=True))
+
+
+# 먼저 쓸 재료 그룹과 가장 오래된 넣은 날짜 (응답의 use_first_groups)
+def get_use_first_groups(user, use_first_group_ids):
+    """
+    - 반환: [{group_id, group_name, purchase_date}, ...] 오래된 날짜 순
+    """
+    rows = (
+        InventoryItem.objects.filter(
+            user=user,
+            status=InventoryItem.Status.ACTIVE,
+            ingredient__group_id__in=use_first_group_ids,
+        )
+        .values("ingredient__group_id", "ingredient__group__group_name")
+        .annotate(oldest=Min("purchase_date"))
+        .order_by("oldest", "ingredient__group__group_name")
+    )
+
+    groups = []
+    for row in rows:
+        group = {
+            "group_id": row["ingredient__group_id"],
+            "group_name": row["ingredient__group__group_name"],
+            "purchase_date": row["oldest"].isoformat(),
+        }
+        groups.append(group)
+    return groups
+
+
+# 레시피 재료를 쓰이는 내 재료와 부족 재료로 나눔
+def build_group_lists(ingredients, owned_group_ids, use_first_group_ids):
+    """
+    annotate_owned와 같은 기준입니다. (양념·물류 제외, 같은 그룹은 한 번만)
+
+    - ingredients: 레시피 한 개의 재료 목록 (group을 같이 조회한 RecipeIngredient)
+    - 반환: (used_groups, missing_groups)
+      그룹이 없는 부족 재료는 group_id가 None이고 재료 이름을 씀
+    """
+    used_groups = []
+    missing_groups = []
+    seen = set()
+
+    for item in ingredients:
+        if item.is_seasoning or item.ingredient_name in NOT_COUNTED_NAMES:
+            continue
+
+        key = item.group_id or item.ingredient_name
+        if key in seen:
+            continue
+        seen.add(key)
+
+        if item.group_id in owned_group_ids:
+            used = {
+                "group_id": item.group_id,
+                "group_name": item.group.group_name,
+                "is_use_first": item.group_id in use_first_group_ids,
+            }
+            used_groups.append(used)
+        else:
+            name = item.ingredient_name
+            if item.group is not None:
+                name = item.group.group_name
+            missing = {
+                "group_id": item.group_id,
+                "group_name": name,
+            }
+            missing_groups.append(missing)
+
+    return used_groups, missing_groups
+
+
+# 추천 1회: 검색 → 요청 저장 → 노출 저장
+@transaction.atomic
+def create_recommendation(user, trigger):
+    """
+    - user: 사용자 (User)
+    - trigger: home(자동 추천) / refresh(새로 추천 받기, 오늘 보여 준 레시피는 뒤로)
+    - 반환: (추천 요청, 노출 목록)
+    """
+    started = time.monotonic()
+
+    owned_group_ids = get_owned_group_ids(user)
+    use_first_group_ids = get_use_first_group_ids(user)
+    recent_recipe_ids = get_recent_completed_recipe_ids(user)
+    meal_slot = get_meal_slot()
+
+    pushed_back_ids = set(recent_recipe_ids)
+    if trigger == RecommendationRequest.Trigger.REFRESH:
+        pushed_back_ids.update(get_shown_recipe_ids(user))
+
+    sections = search_candidates(owned_group_ids, use_first_group_ids, pushed_back_ids)
+    retrieval_ms = int((time.monotonic() - started) * 1000)
+
+    # 추천 기준: 재고 없음 / 먼저 쓸 재료 기준 / 보유 재료 기준
+    if not owned_group_ids:
+        basis = "empty"
+    elif use_first_group_ids:
+        basis = "use_first"
+    else:
+        basis = "owned"
+
+    # 검색 후보 기록 (묶음별 순서 그대로)
+    candidates = []
+    for section, recipes in sections.items():
+        for index, recipe in enumerate(recipes):
+            candidate = {
+                "recipe_id": recipe.recipe_id,
+                "section": section,
+                "rank": index + 1,
+                "overlap_score": round(recipe.owned_cnt / recipe.total_cnt, 3),
+            }
+            candidates.append(candidate)
+
+    hash_source = {
+        "use_first": sorted(use_first_group_ids),
+        "owned": sorted(owned_group_ids),
+        "meal_slot": meal_slot,
+    }
+    input_snapshot = {
+        "basis": basis,
+        "use_first_groups": get_use_first_groups(user, use_first_group_ids),
+        "owned_group_ids": sorted(owned_group_ids),
+        "recent_completed_recipe_ids": sorted(recent_recipe_ids),
+    }
+
+    # LLM 없이 검색 결과를 그대로 보여 주므로 status는 fallback
+    recommendation = RecommendationRequest.objects.create(
+        user=user,
+        trigger=trigger,
+        meal_slot=meal_slot,
+        input_snapshot=input_snapshot,
+        inventory_hash=get_text_hash(json.dumps(hash_source)),
+        retrieval_version=RETRIEVAL_VERSION,
+        candidates=candidates,
+        status=RecommendationRequest.Status.FALLBACK,
+        retrieval_ms=retrieval_ms,
+    )
+
+    # 화면에 보여 줄 레시피: 묶음마다 앞에서 SECTION_LIMIT개
+    shown = []
+    for section, recipes in sections.items():
+        for index, recipe in enumerate(recipes[:SECTION_LIMIT]):
+            shown.append((section, index + 1, recipe))
+
+    # 보여 줄 레시피의 재료를 한 번에 조회해 레시피별로 모음
+    shown_recipe_ids = []
+    for _section, _rank, recipe in shown:
+        shown_recipe_ids.append(recipe.recipe_id)
+
+    ingredients_by_recipe = {}
+    rows = RecipeIngredient.objects.filter(recipe_id__in=shown_recipe_ids).select_related("group")
+    for item in rows.order_by("sort_order"):
+        ingredients_by_recipe.setdefault(item.recipe_id, []).append(item)
+
+    impressions = []
+    for section, rank, recipe in shown:
+        used_groups, missing_groups = build_group_lists(
+            ingredients_by_recipe.get(recipe.recipe_id, []),
+            owned_group_ids,
+            use_first_group_ids,
+        )
+
+        used_items = []
+        for group in used_groups:
+            if group["is_use_first"]:
+                used_items.append(group["group_id"])
+
+        features = {
+            "section": section,
+            "owned_cnt": recipe.owned_cnt,
+            "total_cnt": recipe.total_cnt,
+            "use_first_used_cnt": recipe.use_first_used_cnt,
+            "used_groups": used_groups,
+            "missing_groups": missing_groups,
+        }
+        impression = RecommendationImpression.objects.create(
+            request=recommendation,
+            user=user,
+            recipe=recipe,
+            rank=rank,
+            reason=DEFAULT_REASONS[section],
+            used_items=used_items,
+            features=features,
+        )
+        impressions.append(impression)
+
+    return recommendation, impressions
+
+
+# 추천 응답 (API 명세의 POST /recommendations/ 응답 모양)
+def build_recommendation_result(recommendation, impressions):
+    recipes = []
+    for impression in impressions:
+        recipe = impression.recipe
+        features = impression.features
+        card = {
+            "impression_id": impression.impression_id,
+            "rank": impression.rank,
+            "section": features["section"],
+            "recipe": {
+                "recipe_id": recipe.recipe_id,
+                "recipe_name": recipe.recipe_name,
+                "image_url": recipe.image_url,
+                "dish_type": recipe.dish_type,
+                "source": recipe.source,
+            },
+            "reason": impression.reason,
+            "used_groups": features["used_groups"],
+            "use_first_used_cnt": features["use_first_used_cnt"],
+            "owned_cnt": features["owned_cnt"],
+            "total_cnt": features["total_cnt"],
+            "missing_groups": features["missing_groups"],
+            "substitutes": [],
+        }
+        recipes.append(card)
+
+    return {
+        "request_id": str(recommendation.request_id),
+        "status": recommendation.status,
+        "cache_hit": recommendation.cache_hit,
+        "meal_slot": recommendation.meal_slot,
+        "basis": recommendation.input_snapshot["basis"],
+        "query": recommendation.query_text,
+        "use_first_groups": recommendation.input_snapshot["use_first_groups"],
+        "recipes": recipes,
+    }
