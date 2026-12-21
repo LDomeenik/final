@@ -1,7 +1,7 @@
 <!--
-재료 이름을 입력하면 표준 재료 후보를 보여 주는 자동완성 입력칸입니다.
-후보를 고르면 select 이벤트로 재료 객체를 부모에 보내고, 입력칸을 비웁니다.
-재료 넣기 창(INV-03)에서 사용합니다.
+재료 이름을 입력하면 재료 그룹 후보를 보여 주는 자동완성 입력칸입니다. (INV-03 v2)
+후보를 고르면 select 이벤트로 그룹 객체를 부모에 보내고, 입력칸을 비웁니다.
+이미 표에 넣은 그룹(addedIds)은 "추가됨"으로 보이고 고를 수 없습니다.
 -->
 
 <template>
@@ -10,7 +10,8 @@
       v-model="keyword"
       class="ingredient-search__input"
       type="text"
-      placeholder="재료 이름을 입력하세요 (예: 우유)"
+      placeholder="재료 이름을 입력하세요 (예: 두부)"
+      aria-label="재료 검색"
       @focus="isOpen = true"
       @blur="isOpen = false"
     />
@@ -25,19 +26,18 @@
 
       <!-- mousedown.prevent: 클릭하는 순간 입력칸 blur가 먼저 일어나 목록이 사라지는 것을 막음 -->
       <li
-        v-for="ingredient in suggestions"
+        v-for="group in suggestions"
         v-else
-        :key="ingredient.ingredient_id"
-        class="ingredient-search__option"
-        @mousedown.prevent="choose(ingredient)"
+        :key="group.group_id"
+        :class="['ingredient-search__option', { 'is-added': isAdded(group) }]"
+        :aria-disabled="isAdded(group)"
+        @mousedown.prevent="choose(group)"
       >
-        <IngredientIcon
-          :name="ingredient.ingredient_name"
-          :icon="ingredient.group.icon"
-          size="sm"
-        />
-        <span class="ingredient-search__name">{{ ingredient.ingredient_name }}</span>
-        <span class="ingredient-search__group">{{ ingredient.group.group_name }}</span>
+        <IngredientIcon :name="group.group_name" :icon="group.icon" size="sm" />
+        <span class="ingredient-search__name">{{ group.group_name }}</span>
+        <span class="ingredient-search__group">
+          {{ isAdded(group) ? '추가됨' : group.category }}
+        </span>
       </li>
     </ul>
   </div>
@@ -46,8 +46,16 @@
 <script setup>
 import { onBeforeUnmount, ref, watch } from 'vue'
 
-import { searchIngredients } from '@/api/ingredients'
+import { searchIngredientGroups } from '@/api/ingredients'
 import IngredientIcon from '@/components/common/IngredientIcon.vue'
+
+const props = defineProps({
+  // 이미 표에 있는 group_id 목록 (같은 창에서 두 번 넣지 않게)
+  addedIds: {
+    type: Array,
+    default: () => [],
+  },
+})
 
 const emit = defineEmits(['select'])
 
@@ -67,7 +75,7 @@ watch(keyword, (value) => {
   clearTimeout(timer)
   const q = value.trim()
 
-  // 빈 검색어는 서버가 400으로 거절하므로 요청하지 않음
+  // 빈 검색어는 요청하지 않음 (서버는 q가 없으면 전체 목록을 줌)
   if (!q) {
     suggestions.value = []
     isSearching.value = false
@@ -82,7 +90,7 @@ watch(keyword, (value) => {
 async function search(q) {
   errorMessage.value = ''
   try {
-    const results = await searchIngredients(q)
+    const results = await searchIngredientGroups(q)
     // 늦게 온 응답 버리기: 그사이 입력이 바뀌었으면 이 결과는 쓰지 않음
     if (q !== keyword.value.trim()) return
     suggestions.value = results
@@ -94,9 +102,14 @@ async function search(q) {
   }
 }
 
-// 후보 선택: 부모에 재료를 보내고 입력칸 비우기 (이어서 다음 재료를 바로 입력할 수 있게)
-function choose(ingredient) {
-  emit('select', ingredient)
+function isAdded(group) {
+  return props.addedIds.includes(group.group_id)
+}
+
+// 후보 선택: 부모에 그룹을 보내고 입력칸 비우기 (이어서 다음 재료를 바로 입력할 수 있게)
+function choose(group) {
+  if (isAdded(group)) return
+  emit('select', group)
   keyword.value = ''
 }
 
@@ -154,12 +167,22 @@ onBeforeUnmount(() => clearTimeout(timer))
   background: var(--color-primary-soft);
 }
 
+/* 이미 표에 있는 그룹: 흐리게, 누를 수 없음 */
+.ingredient-search__option.is-added {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ingredient-search__option.is-added:hover {
+  background: none;
+}
+
 .ingredient-search__name {
   font-weight: 600;
 }
 
 .ingredient-search__group {
-  margin-left: auto; /* 그룹 이름은 오른쪽 끝 */
+  margin-left: auto; /* 분류는 오른쪽 끝 */
   font-size: 13px;
   color: var(--color-text-muted);
 }
