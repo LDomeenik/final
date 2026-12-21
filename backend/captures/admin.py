@@ -18,6 +18,7 @@ class CaptureItemInline(admin.TabularInline):
     extra = 0  # 빈 입력 줄을 추가로 띄우지 않음
     fields = (
         "raw_product_name",
+        "predicted_is_food",
         "predicted_ingredient",
         "confirmed_ingredient",
         "is_excluded",
@@ -52,11 +53,12 @@ class CaptureItemAdmin(admin.ModelAdmin):
         "capture_item_id",
         "capture",
         "raw_product_name",
+        "predicted_is_food",
         "predicted_ingredient",
         "confirmed_ingredient",
         "is_excluded",
     )
-    list_filter = ("is_excluded",)
+    list_filter = ("predicted_is_food", "is_excluded")
     search_fields = ("raw_product_name",)
     list_select_related = (
         "capture",

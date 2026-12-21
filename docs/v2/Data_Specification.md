@@ -596,6 +596,7 @@ Foreign Key:
 | **capture_id** | BIGINT | N | FK | 캡처 | |
 | **raw_product_name** | VARCHAR(200) | N | | 인식된 상품명 원문 | |
 | **predicted_ingredient_id** | BIGINT | Y | FK | 예측 표준 재료 | 정규화 실패 시 NULL |
+| **predicted_is_food** | BOOLEAN | N | | LLM이 판단한 식재료 여부 | 기본값 TRUE, FALSE면 확인 화면에서 제외로 시작 |
 | **confirmed_ingredient_id** | BIGINT | Y | FK | 확정 표준 재료 | |
 | **is_excluded** | BOOLEAN | N | | 식재료 아님으로 제외 | 기본값 FALSE |
 
@@ -607,6 +608,7 @@ Foreign Key:
 | :--- | --- | --- |
 | **normalization_accuracy** | 재료 정규화 정확도 | predicted_ingredient_id = confirmed_ingredient_id 비율 (제외 품목 제외) |
 | **exclusion_rate** | 비식재료 오인식 비율 | is_excluded = TRUE 비율 |
+| **food_judgement_accuracy** | 식재료 판단 정확도 | predicted_is_food = NOT is_excluded 비율 |
 
 ---
 
