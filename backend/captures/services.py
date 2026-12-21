@@ -2,13 +2,18 @@
 캡처 인식(INV-01) 계산·저장 로직입니다.
 """
 
+import hashlib
 import re
+import uuid
 
 from django.conf import settings
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.db import transaction
 from django.utils import timezone
 from pydantic import ValidationError
 
+from common.exceptions import ConflictError, DuplicateCapture, InvalidFile
 from ingredients.models import Ingredient, ProductAlias
 
 from .llm import RecognizeError, call_vision_llm
@@ -20,6 +25,14 @@ from .schemas import RecognizedCapture
 # 쿠팡은 상품명 줄 끝에 옵션 개수를 붙여서, 같은 상품도 개수만 다르게 나옴
 TRAILING_COUNT = re.compile(r"\s*[,\-]\s*\d+\s*(?:개입|개|팩|봉|입|병|캔|세트|박스|묶음)$")
 SPACES = re.compile(r"\s+")
+
+# 업로드 이미지: 최대 용량, 형식별 파일 앞부분(매직 넘버) 확인
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+IMAGE_SIGNATURES = [
+    ("image/jpeg", ".jpg", lambda data: data[:3] == b"\xff\xd8\xff"),
+    ("image/png", ".png", lambda data: data[:8] == b"\x89PNG\r\n\x1a\n"),
+    ("image/webp", ".webp", lambda data: data[:4] == b"RIFF" and data[8:12] == b"WEBP"),
+]
 
 # 재료 이름 찾기용: 브랜드 괄호, 단어 경계 글자
 BRAND = re.compile(r"\[[^\]]*\]")
@@ -170,3 +183,76 @@ def recognize_capture(capture, image_bytes, mime, today=None):
         capture.purchase_date = result.purchase_date
         capture.save()
     return capture
+
+
+# 업로드 이미지 확인 (jpg·png·webp, 10MB 이하) → (내용, MIME 형식, 확장자)
+def read_capture_image(upload):
+    """
+    - upload: 업로드 파일 (request.FILES["image"]), 없으면 None
+    - 반환: (bytes, "image/png", ".png")
+    - 형식·용량이 맞지 않으면 InvalidFile (400 invalid_file)
+
+    확장자나 Content-Type은 바꿔 보낼 수 있으므로 파일 앞부분(매직 넘버)으로 형식을 확인
+    """
+
+    if upload is None:
+        raise InvalidFile("캡처 이미지를 골라 주세요.")
+    if upload.size > MAX_IMAGE_BYTES:
+        raise InvalidFile("10MB 이하의 이미지만 올릴 수 있어요.")
+
+    data = upload.read()
+    for mime, extension, matches in IMAGE_SIGNATURES:
+        if matches(data):
+            return data, mime, extension
+    raise InvalidFile("jpg, png, webp 이미지만 올릴 수 있어요.")
+
+
+# 같은 이미지로 이미 확정한 캡처 (없으면 None)
+def find_confirmed_duplicate(user, image_hash):
+    return (
+        Capture.objects.filter(user=user, image_hash=image_hash, status=Capture.Status.CONFIRMED)
+        .order_by("-confirmed_at")
+        .first()
+    )
+
+
+# 캡처 업로드 → 저장 → 인식 (POST /captures/)
+def upload_capture(user, upload, allow_duplicate=False, today=None):
+    """
+    - user: 사용자
+    - upload: 업로드 파일
+    - allow_duplicate: True면 같은 이미지 경고를 넘기고 진행
+    - 반환: 인식까지 마친 캡처 (recognized 또는 failed)
+    - 같은 이미지로 확정한 캡처가 있으면 LLM 호출 전에 DuplicateCapture (409)
+    """
+
+    data, mime, extension = read_capture_image(upload)
+    image_hash = hashlib.sha256(data).hexdigest()
+
+    if not allow_duplicate:
+        duplicate = find_confirmed_duplicate(user, image_hash)
+        if duplicate:
+            raise DuplicateCapture(
+                {
+                    "capture_id": duplicate.capture_id,
+                    "confirmed_at": timezone.localtime(duplicate.confirmed_at).isoformat(),
+                }
+            )
+
+    # 파일 이름은 추측할 수 없게 (다른 사람의 캡처 주소를 짐작하지 못하게)
+    path = default_storage.save(f"captures/{uuid.uuid4().hex}{extension}", ContentFile(data))
+    capture = Capture.objects.create(user=user, image_path=path, image_hash=image_hash)
+    return recognize_capture(capture, data, mime, today=today)
+
+
+# 인식 재시도 (POST /captures/{id}/retry/, 실패한 캡처만)
+def retry_capture(capture, today=None):
+    if capture.status != Capture.Status.FAILED:
+        raise ConflictError("인식에 실패한 캡처만 다시 시도할 수 있어요.")
+    if not capture.image_path:
+        raise ConflictError("원본 이미지가 없어 다시 시도할 수 없어요.")
+
+    with default_storage.open(capture.image_path, "rb") as file:
+        data = file.read()
+    mime = next(mime for mime, _, matches in IMAGE_SIGNATURES if matches(data))
+    return recognize_capture(capture, data, mime, today=today)

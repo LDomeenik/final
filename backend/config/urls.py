@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
@@ -11,4 +13,8 @@ urlpatterns = [
     path("api/v1/", include("inventory.urls")),
     path("api/v1/", include("ingredients.urls")),
     path("api/v1/", include("recipes.urls")),
+    path("api/v1/", include("captures.urls")),
 ]
+
+# 개발 서버에서 업로드 파일 보여 주기 (DEBUG일 때만, 배포는 웹 서버·외부 저장소가 맡음)
+urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

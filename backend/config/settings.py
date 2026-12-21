@@ -149,6 +149,10 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 
+# 업로드 파일 (캡처 원본 등, 개발·시연은 backend/media 폴더, 배포 시 외부 저장소로 교체)
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 

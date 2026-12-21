@@ -47,6 +47,18 @@ class InvalidFile(APIException):
     default_detail = "파일 형식이나 용량을 확인해 주세요."
 
 
+class DuplicateCapture(APIException):
+    """이미 확정한 캡처와 같은 이미지 (allow_duplicate=true로 다시 요청하면 진행)"""
+
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "duplicate_capture"
+    default_detail = "이미 등록한 캡처 같아요. 그래도 진행할까요?"
+
+    def __init__(self, extra):
+        super().__init__()
+        self.extra = extra  # 화면 처리에 필요한 값 → 응답의 error.detail
+
+
 class ExternalAPIError(APIException):
     """LLM·외부 API 실패로 대체 결과도 없음"""
 
@@ -145,6 +157,10 @@ def custom_exception_handler(exc, context):
         if isinstance(exc, InvalidToken):
             has_custom_detail = False
         error["message"] = str(detail) if has_custom_detail else (message or str(detail))
+
+    # 화면 처리에 필요한 값 (예: duplicate_capture의 기존 캡처 ID)
+    if getattr(exc, "extra", None):
+        error["detail"] = exc.extra
 
     response.data = {"error": error}
     return response
