@@ -59,6 +59,14 @@
       </div>
     </article>
 
+    <!-- 댓글 (글이 바뀌면 새로 불러오도록 key 지정) -->
+    <CommentSection
+      v-if="!loading && !errorMessage"
+      :key="post.post_id"
+      :post-id="post.post_id"
+      @count="post.comment_cnt = $event"
+    />
+
     <!-- 삭제 확인 창 -->
     <BaseModal
       :open="isDeleteOpen"
@@ -85,6 +93,7 @@ import { deletePost, fetchPost } from '@/api/community'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import AuthorLine from '@/components/community/AuthorLine.vue'
+import CommentSection from '@/components/community/CommentSection.vue'
 import CompletionBadge from '@/components/community/CompletionBadge.vue'
 import LikeButton from '@/components/community/LikeButton.vue'
 import PostImages from '@/components/community/PostImages.vue'

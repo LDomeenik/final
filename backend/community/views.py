@@ -1,5 +1,5 @@
 """
-커뮤니티 API입니다. (COM-01·02·04·08)
+커뮤니티 API입니다. (COM-01·02·04·07·08)
 조회·저장은 services에 맡기고, 여기서는 요청과 응답만 다룹니다.
 """
 
@@ -10,6 +10,10 @@ from rest_framework.response import Response
 from .pagination import FeedPagination
 from .serializers import (
     BragCreateSerializer,
+    CommentCreateSerializer,
+    CommentSerializer,
+    CommentTreeSerializer,
+    CommentUpdateSerializer,
     FeedCardSerializer,
     FeedQuerySerializer,
     PostDetailSerializer,
@@ -17,12 +21,18 @@ from .serializers import (
 )
 from .services import (
     add_reaction,
+    check_commentable,
     create_brag_post,
+    create_comment,
+    delete_comment,
     delete_post,
+    get_comment_tree,
     get_feed,
+    get_my_comment,
     get_my_post,
     get_visible_post,
     remove_reaction,
+    update_comment,
     update_post,
 )
 
@@ -101,3 +111,42 @@ def post_reaction(request, post_id):
             "reaction_cnt": post.reactions.count(),
         }
     )
+
+
+# 댓글 목록 (GET) · 작성 (POST), /posts/{post_id}/comments/
+@api_view(["GET", "POST"])
+def comment_list(request, post_id):
+    context = {"request": request}
+
+    # 목록: 나누지 않고 전부, 답글은 댓글 안에 (삭제된 글은 상세와 같이 404)
+    if request.method == "GET":
+        post = get_visible_post(request.user, post_id)
+        comments = get_comment_tree(post)
+        return Response(
+            {"results": CommentTreeSerializer(comments, many=True, context=context).data}
+        )
+
+    post = check_commentable(request.user, post_id)
+    serializer = CommentCreateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    comment = create_comment(request.user, post, **serializer.validated_data)
+    return Response(
+        CommentSerializer(comment, context=context).data, status=status.HTTP_201_CREATED
+    )
+
+
+# 댓글 수정 (PATCH) · 삭제 (DELETE), /comments/{comment_id}/
+@api_view(["PATCH", "DELETE"])
+def comment_detail(request, comment_id):
+    comment = get_my_comment(request.user, comment_id)
+
+    # 삭제는 글이 삭제됐거나 비공개로 바뀐 뒤에도 할 수 있음 (내가 남긴 글을 지울 수 있게)
+    if request.method == "DELETE":
+        delete_comment(comment)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    check_commentable(request.user, comment.post_id)
+    serializer = CommentUpdateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    update_comment(comment, serializer.validated_data["content"])
+    return Response(CommentSerializer(comment, context={"request": request}).data)

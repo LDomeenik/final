@@ -24,7 +24,7 @@ class Command(BaseCommand):
     - 예시 사용자는 비밀번호가 없어 로그인할 수 없음
     """
 
-    help = "커뮤니티 예시 데이터(사용자·자랑 글·사진)를 넣습니다."
+    help = "커뮤니티 예시 데이터(사용자·자랑 글·사진·댓글·좋아요)를 넣습니다."
 
     def handle(self, *args, **options):
         call_command("loaddata", "community", verbosity=0)

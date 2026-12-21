@@ -516,6 +516,126 @@
     }
   },
   {
+    "model": "community.comment",
+    "pk": 9001,
+    "fields": {
+      "post": 9005,
+      "author": [
+        "joonho@fridge.example"
+      ],
+      "parent": null,
+      "content": "두부 먼저 볶는 거 꿀팁이네요. 저는 맨날 질척해졌는데",
+      "is_deleted": false,
+      "created_at": "2026-12-17T20:40:00+09:00",
+      "updated_at": "2026-12-17T20:40:00+09:00"
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 9002,
+    "fields": {
+      "post": 9005,
+      "author": [
+        "mina@fridge.example"
+      ],
+      "parent": 9001,
+      "content": "키친타월로 한 번 눌러 주면 더 잘 돼요!",
+      "is_deleted": false,
+      "created_at": "2026-12-17T20:52:00+09:00",
+      "updated_at": "2026-12-17T20:52:00+09:00"
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 9003,
+    "fields": {
+      "post": 9005,
+      "author": [
+        "sora@fridge.example"
+      ],
+      "parent": null,
+      "content": "3개나 소진하셨네요 대단해요",
+      "is_deleted": false,
+      "created_at": "2026-12-17T21:30:00+09:00",
+      "updated_at": "2026-12-17T21:30:00+09:00"
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 9004,
+    "fields": {
+      "post": 9004,
+      "author": [
+        "taeyang@fridge.example"
+      ],
+      "parent": null,
+      "content": "약불이 답입니다",
+      "is_deleted": false,
+      "created_at": "2026-12-16T21:20:00+09:00",
+      "updated_at": "2026-12-16T21:20:00+09:00"
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 9005,
+    "fields": {
+      "post": 9004,
+      "author": [
+        "joonho@fridge.example"
+      ],
+      "parent": 9004,
+      "content": "다음엔 진짜 약불로 해 볼게요ㅋㅋ",
+      "is_deleted": false,
+      "created_at": "2026-12-16T21:25:00+09:00",
+      "updated_at": "2026-12-16T21:25:00+09:00"
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 9006,
+    "fields": {
+      "post": 9008,
+      "author": [
+        "mina@fridge.example"
+      ],
+      "parent": null,
+      "content": "순두부 넣는 건 생각 못 했어요. 내일 해 볼래요",
+      "is_deleted": false,
+      "created_at": "2026-12-20T19:10:00+09:00",
+      "updated_at": "2026-12-20T19:10:00+09:00"
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 9007,
+    "fields": {
+      "post": 9010,
+      "author": [
+        "sora@fridge.example"
+      ],
+      "parent": null,
+      "content": "전골 사진 보니까 배고파요",
+      "is_deleted": false,
+      "created_at": "2026-12-21T21:00:00+09:00",
+      "updated_at": "2026-12-21T21:00:00+09:00"
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 9008,
+    "fields": {
+      "post": 9001,
+      "author": [
+        "joonho@fridge.example"
+      ],
+      "parent": null,
+      "content": "야채칸 비우는 기분 알죠",
+      "is_deleted": false,
+      "created_at": "2026-12-13T13:05:00+09:00",
+      "updated_at": "2026-12-13T13:05:00+09:00"
+    }
+  },
+  {
     "model": "community.postreaction",
     "pk": 9001,
     "fields": {

@@ -5,7 +5,7 @@
 
 from django.contrib import admin
 
-from .models import FeedDetail, Post, PostImage
+from .models import Comment, FeedDetail, Post, PostImage
 
 
 # 게시글 화면 안에서 보여줄 피드 정보
@@ -43,3 +43,18 @@ class PostAdmin(admin.ModelAdmin):
     list_select_related = ("author",)
     raw_id_fields = ("author",)
     inlines = (FeedDetailInline, PostImageInline)
+
+
+# 댓글 관리 화면
+@admin.register(Comment)
+class CommentAdmin(admin.ModelAdmin):
+    """
+    댓글 목록을 삭제 여부별로 조회합니다. (삭제된 댓글의 원래 내용은 여기서만 보임)
+    """
+
+    # 목록 화면 설정
+    list_display = ("comment_id", "post", "author", "content", "is_deleted", "created_at")
+    list_filter = ("is_deleted",)
+    search_fields = ("content", "author__nickname")
+    list_select_related = ("post", "author")
+    raw_id_fields = ("post", "author", "parent")

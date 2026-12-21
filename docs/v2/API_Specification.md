@@ -1259,6 +1259,58 @@ multipart로 `image`와 `purpose`를 보냅니다.
 - 삭제된 글 `404`, 볼 권한이 없는 비공개 글 `403`
 - 알림은 NOTI-01(P1)에서 추가하고, 지금은 코드에 자리만 표시했습니다.
 
+#### `GET /posts/{post_id}/comments/`: 댓글 목록 (COM-07)
+
+`200`, 나누지 않고 전부 오래된 순. 답글은 최상위 댓글의 `replies` 안에 들어 있습니다.
+
+```json
+{
+  "results": [
+    {
+      "comment_id": 9001,
+      "parent_id": null,
+      "author": { "id": 3, "nickname": "자취생준호", "profile_image_url": null },
+      "content": "두부 먼저 볶는 거 꿀팁이네요.",
+      "is_deleted": false,
+      "is_mine": false,
+      "created_at": "2026-12-17T20:40:00+09:00",
+      "replies": [
+        {
+          "comment_id": 9002,
+          "parent_id": 9001,
+          "author": null,
+          "content": "삭제된 댓글입니다",
+          "is_deleted": true,
+          "is_mine": false,
+          "created_at": "2026-12-17T20:52:00+09:00"
+        }
+      ]
+    }
+  ]
+}
+```
+
+- 삭제된 댓글은 자리만 남기고, 작성자(`null`)와 원래 내용은 응답에 담지 않습니다.
+- 게시글의 `comment_cnt`는 답글까지 세고 삭제된 댓글은 뺍니다.
+- 삭제된 글 `404`, 볼 권한이 없는 비공개 글 `403`
+
+#### `POST /posts/{post_id}/comments/`: 댓글·답글 작성 (COM-07)
+
+```json
+{ "content": "맛있겠어요", "parent_id": 9001 }
+```
+
+- `content`는 1~500자(앞뒤 공백 제거), `parent_id`는 선택
+- `201`, 응답은 목록의 댓글 하나와 같음(`replies` 없음)
+- 답글의 답글, 삭제된 댓글, 다른 글의 댓글에 달면 `400 validation_error`(`parent_id`)
+- 삭제된 글 `409`, 볼 권한이 없는 비공개 글 `403`
+
+#### `PATCH /comments/{comment_id}/` · `DELETE /comments/{comment_id}/`: 댓글 수정·삭제 (COM-07)
+
+- 수정은 `{ "content": "..." }`를 보내고 `200`으로 고친 댓글을, 삭제는 `204`를 응답합니다.
+- 남의 댓글 `403`(글 작성자도 마찬가지), 이미 삭제된 댓글 `404`
+- 삭제된 글의 댓글은 수정할 수 없고(`409`), 삭제는 할 수 있습니다.
+
 ---
 
 ## 3. P1 요약

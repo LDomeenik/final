@@ -47,3 +47,27 @@ export async function removeReaction(id) {
   const { data } = await client.delete(`/posts/${id}/reaction/`)
   return data
 }
+
+// GET /posts/{id}/comments/ -> 댓글 전부 (오래된 순, 답글은 댓글의 replies 안에)
+export async function fetchComments(postId) {
+  const { data } = await client.get(`/posts/${postId}/comments/`)
+  return data.results
+}
+
+// POST /posts/{id}/comments/ -> 201 댓글
+// body: { content, parent_id } (parent_id는 답글일 때만, 최상위 댓글 번호)
+export async function createComment(postId, body) {
+  const { data } = await client.post(`/posts/${postId}/comments/`, body)
+  return data
+}
+
+// PATCH /comments/{id}/ -> 댓글
+export async function updateComment(id, content) {
+  const { data } = await client.patch(`/comments/${id}/`, { content })
+  return data
+}
+
+// DELETE /comments/{id}/ -> 204
+export async function deleteComment(id) {
+  await client.delete(`/comments/${id}/`)
+}

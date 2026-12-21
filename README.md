@@ -138,7 +138,7 @@ pip install -r requirements.txt
 python manage.py migrate
 python manage.py seed_reference    # 시·군·구, 재료 그룹·표준 재료 기준 데이터 (여러 번 실행해도 중복 없음)
 python manage.py loaddata recipes  # 공공 레시피 1,156건과 재료 매칭 결과 (seed_reference 다음에 실행)
-python manage.py seed_community    # 커뮤니티 예시 사용자·자랑 글·사진 (loaddata recipes 다음에 실행, 여러 번 실행해도 중복 없음)
+python manage.py seed_community    # 커뮤니티 예시 사용자·자랑 글·사진·댓글·좋아요 (loaddata recipes 다음에 실행, 여러 번 실행해도 중복 없음)
 python manage.py embed_recipes     # 레시피 임베딩 (.env의 EMBEDDING_API_KEY 필요, 없으면 건너뛰어도 서버는 실행됨)
 python manage.py createsuperuser   # 이메일, 닉네임, 비밀번호
 python manage.py runserver
@@ -201,7 +201,7 @@ final/
 │   ├── recipes/            # 레시피·레시피 재료, 수집·재료 분리·임베딩 명령, 레시피 fixture
 │   ├── captures/           # 결제내역 캡처·인식 품목
 │   ├── scores/             # 점수 규칙·점수 이벤트·주간 점수
-│   ├── community/          # 커뮤니티 게시글·피드, 예시 데이터 fixture (seed_community)
+│   ├── community/          # 커뮤니티 게시글·피드·댓글·좋아요, 예시 데이터 fixture (seed_community)
 │   ├── requirements.txt
 │   └── pyproject.toml      # ruff 설정
 ├── frontend/               # Vue 3 (Vite, Router, Pinia)
