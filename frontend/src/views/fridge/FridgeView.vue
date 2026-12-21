@@ -1,7 +1,8 @@
 <!--
   내 재료 화면입니다. (INV-04)
   재고를 분류별 칩으로 보여 주고, 최근 14일 안에 다 쓴 재료는 빈 칩으로 보여 줍니다.
-  칩 메뉴(다 씀·칩 끄기)는 #52, 빈 칩 다시 추가·그룹 검색 추가는 #51, 캡처는 INV-01에서 연결합니다.
+  칩을 누르면 메뉴(1건 다 씀·전부 없음), 빈 칩을 누르면 오늘 날짜로 다시 넣고, 처리 직후 토스트에서 되돌립니다.
+  재료 넣기 창의 그룹 검색은 #51, 캡처는 INV-01에서 연결합니다.
 -->
 <template>
   <section class="pb-5">
@@ -75,19 +76,34 @@
     </div>
 
     <AddItemsModal :open="isAddOpen" @close="isAddOpen = false" @saved="onItemsSaved" />
+    <ChipMenuModal
+      :open="isMenuOpen"
+      :chip="menuChip"
+      :processing="isProcessing"
+      @close="isMenuOpen = false"
+      @use-oldest="useOldest"
+      @turn-off="turnOff"
+    />
   </section>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 
-import { fetchInventory } from '@/api/inventory'
+import {
+  createInventoryItems,
+  fetchInventory,
+  revertEvents,
+  turnOffGroup,
+  useOldestItem,
+} from '@/api/inventory'
 import BaseButton from '@/components/common/BaseButton.vue'
 import AddItemsModal from '@/components/fridge/AddItemsModal.vue'
+import ChipMenuModal from '@/components/fridge/ChipMenuModal.vue'
 import ChipSection from '@/components/fridge/ChipSection.vue'
 import { useToastStore } from '@/stores/toast'
 import { buildChips, buildEmptyChips, buildSections } from '@/utils/chips'
-import { todayString } from '@/utils/format'
+import { todayString, withJosa } from '@/utils/format'
 
 const toast = useToastStore()
 
@@ -99,20 +115,21 @@ const recentlyUsed = ref([])
 const isLoading = ref(true) // 첫 그리기 때 빈 화면이 잠깐 보이지 않게 true로 시작
 const errorMessage = ref('')
 const isAddOpen = ref(false)
+const isMenuOpen = ref(false)
+const menuChip = ref(null) // 메뉴를 연 칩 (닫을 때 지우지 않아야 닫히는 동안 제목이 남음)
+const isProcessing = ref(false) // 칩 처리·되돌리기 중 (두 번 누르기 방지)
 
 // 칩·분류 묶음 (N일째는 브라우저의 오늘 날짜 기준)
 const chips = computed(() => buildChips(items.value, todayString()))
 const sections = computed(() => buildSections(chips.value, buildEmptyChips(recentlyUsed.value)))
 const useFirstChips = computed(() => chips.value.filter((chip) => chip.isUseFirst))
 
-// 내 재료 불러오기
+// 내 재료 불러오기 (처음·실패 후 다시 시도: 불러오는 중 표시)
 async function load() {
   isLoading.value = true
   errorMessage.value = ''
   try {
-    const data = await fetchInventory()
-    items.value = data.results
-    recentlyUsed.value = data.recently_used
+    await refresh()
   } catch (error) {
     errorMessage.value = error.message || '재료를 불러오지 못했어요.'
   } finally {
@@ -120,15 +137,98 @@ async function load() {
   }
 }
 
+// 처리 후 다시 불러오기 (불러오는 중 표시 없이 → 화면이 깜빡이지 않음)
+async function refresh() {
+  const data = await fetchInventory()
+  items.value = data.results
+  recentlyUsed.value = data.recently_used
+}
+
+// 처리 뒤 다시 불러오기 실패는 화면을 그대로 두고 넘어감 (다음 동작·새로고침 때 다시 불러옴)
+function refreshQuietly() {
+  refresh().catch(() => {})
+}
+
 // 재료를 넣으면 창을 닫고 알린 뒤 다시 불러옴
 function onItemsSaved(createdItems) {
   isAddOpen.value = false
   toast.show(`재료 ${createdItems.length}개를 넣었어요.`, { type: 'success' })
-  load()
+  refreshQuietly()
 }
 
-// 칩을 누르면 (TODO(#52): 칩 메뉴, TODO(#51): 빈 칩은 오늘 날짜로 다시 추가)
-function onSelectChip() {}
+// 칩을 누르면: 빈 칩은 바로 다시 넣고, 있음 칩은 메뉴
+function onSelectChip(chip) {
+  if (chip.isEmpty) {
+    readdChip(chip)
+    return
+  }
+  menuChip.value = chip
+  isMenuOpen.value = true
+}
+
+// 칩 처리 공통 흐름: 중복 방지 → 요청 → 되돌리기 토스트 → 다시 불러오기
+// request: API 호출 함수, 성공하면 { message, eventIds }를 돌려줌
+async function runChipAction(request) {
+  if (isProcessing.value) return
+  isProcessing.value = true
+  try {
+    const { message, eventIds } = await request()
+    isMenuOpen.value = false
+    toast.show(message, { action: { label: '되돌리기', onClick: () => undo(eventIds) } })
+  } catch (error) {
+    // 409(다른 탭에서 이미 처리됨 등): 이유를 보여 주고 최신 상태로
+    isMenuOpen.value = false
+    toast.show(error.message, { type: 'warning' })
+  } finally {
+    isProcessing.value = false
+    refreshQuietly()
+  }
+}
+
+// 가장 오래된 1건만 다 씀
+function useOldest(chip) {
+  runChipAction(async () => {
+    const data = await useOldestItem(chip.groupId)
+    return { message: `${chip.name} 1건을 다 썼어요.`, eventIds: [data.event_id] }
+  })
+}
+
+// 전부 없음 (×1 칩의 "다 썼어요"도 여기)
+function turnOff(chip) {
+  runChipAction(async () => {
+    const data = await turnOffGroup(chip.groupId)
+    return {
+      message: `${withJosa(chip.name, '을', '를')} 없음 처리했어요.`,
+      eventIds: data.turned_off.map((row) => row.event_id),
+    }
+  })
+}
+
+// 빈 칩 다시 넣기 (오늘 날짜로 새 건)
+function readdChip(chip) {
+  runChipAction(async () => {
+    const data = await createInventoryItems([{ group_id: chip.groupId }])
+    return {
+      message: `${withJosa(chip.name, '을', '를')} 다시 넣었어요.`,
+      eventIds: data.created_items.map((item) => item.event_id),
+    }
+  })
+}
+
+// 토스트의 되돌리기: 방금 처리한 이벤트를 한 번에 되돌림
+async function undo(eventIds) {
+  if (isProcessing.value) return
+  isProcessing.value = true
+  try {
+    await revertEvents(eventIds)
+    toast.show('되돌렸어요.')
+  } catch (error) {
+    toast.show(error.message, { type: 'warning' })
+  } finally {
+    isProcessing.value = false
+    refreshQuietly()
+  }
+}
 
 onMounted(load)
 </script>
