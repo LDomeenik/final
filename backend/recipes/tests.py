@@ -752,3 +752,129 @@ class RecipeListTests(APITestCase):
         # 회원은 제한하지 않음
         self.client.force_authenticate(user=self.user)
         self.assertEqual(self.get_list().status_code, 200)
+
+
+# 레시피 상세 (REC-03)
+class RecipeDetailTests(APITestCase):
+    def setUp(self):
+        # 비회원 호출 횟수가 다른 테스트에서 넘어오지 않게 초기화
+        cache.clear()
+
+        self.tofu = IngredientGroup.objects.create(group_name="두부", category="두부·콩")
+        self.green_onion = IngredientGroup.objects.create(group_name="대파", category="채소·과일")
+
+        # M = 3: 두부, 대파, 그룹 없는 곤약 / 양념과 물은 빼고 셈
+        self.jorim = create_recipe("public", "1", "두부조림")
+        self.jorim.steps = [
+            {
+                "order": 1,
+                "text": "두부를 썬다.",
+                "image_url": None,
+            }
+        ]
+        self.jorim.tip = "약한 불에서 조려요."
+        self.jorim.save()
+        add_ingredient(self.jorim, "두부", self.tofu)
+        add_ingredient(self.jorim, "다진 대파", self.green_onion)
+        add_ingredient(self.jorim, "곤약")
+        add_ingredient(self.jorim, "간장", is_seasoning=True)
+        add_ingredient(self.jorim, "물")
+
+        self.user = User.objects.create_user(
+            email="dang@example.com", password="x", nickname="dang"
+        )
+
+    def get_detail(self, recipe_id):
+        return self.client.get(reverse("recipe_detail", args=[recipe_id]))
+
+    # 응답에서 재료명별 보유 여부를 꺼냄
+    def get_statuses(self, response):
+        statuses = {}
+        for row in response.data["ingredients"]:
+            statuses[row["ingredient_name"]] = row["owned_status"]
+        return statuses
+
+    # 기본 정보·비회원
+    def test_guest_sees_recipe_without_owned_values(self):
+        response = self.get_detail(self.jorim.recipe_id)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["recipe_name"], "두부조림")
+        self.assertEqual(response.data["tip"], "약한 불에서 조려요.")
+        self.assertEqual(response.data["steps"], self.jorim.steps)
+        self.assertEqual(len(response.data["ingredients"]), 5)
+
+        # 아직 연결 전인 값과 회원에게만 주는 값
+        self.assertIsNone(response.data["author"])
+        self.assertIsNone(response.data["feed_post_id"])
+        self.assertIsNone(response.data["recommendation"])
+        self.assertIsNone(response.data["owned_cnt"])
+        self.assertIsNone(response.data["total_cnt"])
+        self.assertFalse(response.data["can_complete"])
+        self.assertIsNone(response.data["ingredients"][0]["owned_status"])
+
+    def test_missing_recipe_is_404(self):
+        response = self.get_detail(self.jorim.recipe_id + 1)
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.data["error"]["code"], "not_found")
+
+    # 보유 표시와 내 재료 N/M
+    def test_member_sees_owned_status_and_counts(self):
+        add_stock(self.user, self.tofu)
+        # 다 쓴 재료는 보유가 아님
+        add_stock(self.user, self.green_onion, status="used_up")
+        self.client.force_authenticate(user=self.user)
+
+        response = self.get_detail(self.jorim.recipe_id)
+
+        self.assertEqual(response.data["owned_cnt"], 1)
+        self.assertEqual(response.data["total_cnt"], 3)
+        self.assertTrue(response.data["can_complete"])
+        self.assertEqual(
+            self.get_statuses(response),
+            {
+                "두부": "owned",
+                "다진 대파": "missing",
+                "곤약": "missing",
+                "간장": "missing",
+                "물": "unknown",
+            },
+        )
+
+    def test_counts_are_same_as_list(self):
+        add_stock(self.user, self.tofu)
+        self.client.force_authenticate(user=self.user)
+
+        detail = self.get_detail(self.jorim.recipe_id).data
+        card = self.client.get(reverse("recipe_list")).data["results"][0]
+
+        self.assertEqual(detail["owned_cnt"], card["owned_cnt"])
+        self.assertEqual(detail["total_cnt"], card["total_cnt"])
+
+    # 비활성 레시피
+    def test_inactive_recipe_is_shown_but_cannot_complete(self):
+        self.jorim.is_active = False
+        self.jorim.save()
+        self.client.force_authenticate(user=self.user)
+
+        response = self.get_detail(self.jorim.recipe_id)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.data["is_active"])
+        self.assertEqual(response.data["recipe_name"], "두부조림")
+        self.assertFalse(response.data["can_complete"])
+
+    # 호출 제한
+    def test_guest_limit_is_shared_with_list(self):
+        for _ in range(60):
+            self.assertEqual(self.get_detail(self.jorim.recipe_id).status_code, 200)
+
+        # 상세에서 다 쓰면 목록도 막힘
+        response = self.client.get(reverse("recipe_list"))
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.data["error"]["code"], "too_many_requests")
+
+        # 회원은 제한하지 않음
+        self.client.force_authenticate(user=self.user)
+        self.assertEqual(self.get_detail(self.jorim.recipe_id).status_code, 200)
