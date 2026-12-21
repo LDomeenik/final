@@ -16,14 +16,14 @@ class ScoreRule(models.Model):
     - code: 규칙 코드 (expiring_used / used_up / shared_done / discarded / neglected)
     - name: 규칙 이름 (화면 표시용)
     - points: 기본 점수 (감점은 음수)
-    - params: 조건 값 (예: {"max_days_left": 3, "bonus_per_day": 1})
+    - params: 조건 값 (예: {"min_days_after_created": 1, "use_first_ratio": 0.3})
     - is_active: 사용 여부 (False면 점수를 매기지 않음)
     - updated_at: 수정 시각
     """
 
     # 선택지 정의
     class Code(models.TextChoices):
-        EXPIRING_USED = "expiring_used", "임박 재료 소진"
+        EXPIRING_USED = "expiring_used", "선입재고 소진"
         USED_UP = "used_up", "재료 다 씀"
         SHARED_DONE = "shared_done", "나눔 완료"
         DISCARDED = "discarded", "폐기"

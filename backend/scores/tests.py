@@ -2,7 +2,8 @@
 점수 기능 테스트입니다. (SCR-01)
 """
 
-from datetime import date
+from datetime import date, datetime
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import time_machine
@@ -12,6 +13,7 @@ from django.test import TestCase
 from .models import ScoreEvent, ScoreRule, WeeklyScore
 from .services import (
     get_week_start,
+    judge_completion_use,
     no_score,
     record_score,
 )
@@ -134,3 +136,77 @@ class RecordScoreTests(TestCase):
         record_score(self.user, "used_up", 3, "두부 다 씀")
 
         self.assertEqual(no_score(self.user, "사유")["current_score"], 53)
+
+
+# 요리 완료 다 씀 판정 (SCR-01 v2)
+class JudgeCompletionUseTests(TestCase):
+    """
+    DB의 재고 없이 필요한 속성만 가진 가짜 재고로 판정만 확인합니다.
+    규칙은 시드·v2 마이그레이션 값 (선입재고 소진 +3, 재료 다 씀 +2)을 사용합니다.
+    오늘은 2026-12-21, 등록일은 기본 2026-12-19입니다.
+    """
+
+    today = date(2026, 12, 21)
+
+    def make_item(self, created=date(2026, 12, 19)):
+        return SimpleNamespace(
+            ingredient=SimpleNamespace(ingredient_name="두부"),
+            created_at=datetime(created.year, created.month, created.day, 10, tzinfo=KST),
+        )
+
+    def test_먼저_쓸_재료면_선입재고_소진_3점(self):
+        result = judge_completion_use(self.make_item(), True, self.today)
+
+        self.assertEqual((result.rule_code, result.points), ("expiring_used", 3))
+        self.assertEqual(result.reason, "먼저 쓸 재료 두부 소진")
+
+    def test_먼저_쓸_재료가_아니면_다_씀_2점(self):
+        result = judge_completion_use(self.make_item(), False, self.today)
+
+        self.assertEqual((result.rule_code, result.points), ("used_up", 2))
+        self.assertEqual(result.reason, "두부 다 씀")
+
+    def test_등록_당일이면_점수_없음(self):
+        result = judge_completion_use(self.make_item(created=self.today), True, self.today)
+
+        self.assertIsNone(result.rule_code)
+        self.assertEqual(result.reason, "등록 당일 처리는 점수가 없어요")
+
+    def test_등록_다음_날이면_점수(self):
+        result = judge_completion_use(self.make_item(created=date(2026, 12, 20)), False, self.today)
+
+        self.assertEqual(result.rule_code, "used_up")
+
+    def test_겹치면_큰_쪽만(self):
+        # Admin에서 다 씀을 5점으로 올리면 먼저 쓸 재료여도 다 씀(5점)이 큰 쪽
+        ScoreRule.objects.filter(code="used_up").update(points=5)
+
+        result = judge_completion_use(self.make_item(), True, self.today)
+
+        self.assertEqual((result.rule_code, result.points), ("used_up", 5))
+
+    def test_선입재고_규칙이_꺼지면_다_씀으로(self):
+        ScoreRule.objects.filter(code="expiring_used").update(is_active=False)
+
+        result = judge_completion_use(self.make_item(), True, self.today)
+
+        self.assertEqual((result.rule_code, result.points), ("used_up", 2))
+
+    def test_두_규칙이_모두_꺼지면_점수_없음(self):
+        ScoreRule.objects.filter(code__in=["expiring_used", "used_up"]).update(is_active=False)
+
+        result = judge_completion_use(self.make_item(), True, self.today)
+
+        self.assertIsNone(result.rule_code)
+
+
+# 점수 규칙 v2 데이터 (마이그레이션 결과)
+class ScoreRuleV2DataTests(TestCase):
+    def test_선입재고_소진은_이름이_바뀌고_v1_조건_값이_없음(self):
+        rule = ScoreRule.objects.get(code="expiring_used")
+
+        self.assertEqual(rule.name, "선입재고 소진")
+        self.assertEqual(rule.points, 3)
+        self.assertNotIn("max_days_left", rule.params)
+        self.assertNotIn("bonus_per_day", rule.params)
+        self.assertEqual(rule.params["use_first_ratio"], 0.3)
