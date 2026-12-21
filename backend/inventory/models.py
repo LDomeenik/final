@@ -89,11 +89,12 @@ class InventoryEvent(models.Model):
     - item: 재고 (DB 컬럼명: item_id)
     - event_type: 이벤트 유형 (v2: created / consumed / used_up / turned_off / shared / reverted,
       v1 값은 남기되 새로 만들지 않음)
+    - completion: 요리 완료 (DB 컬럼명: completion_id, consumed일 때)
     - reverted_event: 취소 대상 이벤트 (DB 컬럼명: reverted_event_id, reverted일 때)
     - effective_date: 점수·집계 날짜 (한국 시간, reverted는 원래 이벤트의 날짜)
     - created_at: 발생 시각
 
-    (completion_id·post_id는 recipe_completion·post 테이블이 생길 때 추가)
+    (post_id는 post 테이블이 생길 때 추가)
     """
 
     # 선택지 정의 (v2: created / consumed / used_up / turned_off / shared / reverted)
@@ -116,6 +117,13 @@ class InventoryEvent(models.Model):
     item = models.ForeignKey(
         InventoryItem,
         on_delete=models.PROTECT,
+        related_name="events",
+    )
+    completion = models.ForeignKey(
+        "recipes.RecipeCompletion",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
         related_name="events",
     )
     reverted_event = models.ForeignKey(

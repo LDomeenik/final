@@ -171,3 +171,48 @@ class RecipeIngredient(models.Model):
 
     def __str__(self):
         return f"{self.recipe_id} · {self.ingredient_name}"
+
+
+# 요리 완료 (레시피 1개를 요리한 기록 1회, REC-05)
+class RecipeCompletion(models.Model):
+    """
+    요리 완료를 기록하고 재고 차감(consumed 이벤트)·점수의 기준으로 씁니다.
+    피드 자랑 글(COM-02)과 "이번 주 요리한 날 N/4일" 진행이 이 기록을 사용합니다.
+
+    - completion_id: 완료 식별자
+    - user: 사용자 (DB 컬럼명: user_id)
+    - recipe: 완료한 레시피 (DB 컬럼명: recipe_id)
+    - request_key: 중복 제출 방지 키 (프론트가 완료 확인 화면을 열 때 만든 UUID)
+    - use_first_used_cnt: 소진한 먼저 쓸 재료 수 (점수 사유·피드 배지 표시용)
+    - created_at: 완료 시각
+
+    (impression_id는 recommendation_impression 테이블이 생길 때 추가, REC-01)
+    """
+
+    # 필드 정의
+    completion_id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="recipe_completions",
+    )
+    recipe = models.ForeignKey(
+        Recipe,
+        on_delete=models.PROTECT,  # 레시피가 비활성화되어도 완료 기록은 유지
+        related_name="completions",
+    )
+    request_key = models.UUIDField(unique=True)
+    use_first_used_cnt = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "recipe_completion"
+        ordering = ["-created_at"]
+        indexes = [
+            # 이번 주 요리한 날 계산용
+            models.Index(fields=["user", "created_at"], name="idx_completion_user_created"),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} · {self.recipe_id} ({self.created_at:%Y-%m-%d})"
