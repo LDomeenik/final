@@ -541,21 +541,26 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 {
   "capture_id": 88,
   "status": "recognized",
-  "image_url": "/media/captures/88.jpg",
+  "image_url": "http://localhost:8000/media/captures/3f9c….jpg",
   "platform": "coupang",
   "purchase_date": "2026-11-26",
+  "error_message": null,
   "items": [
     {
       "capture_item_id": 501,
       "raw_product_name": "곰곰 무항생제 대란 30구",
       "is_food": true,
-      "predicted_ingredient": { "ingredient_id": 3, "ingredient_name": "계란", "group_id": 3, "group_name": "계란" }
+      "predicted_ingredient": { "ingredient_id": 3, "ingredient_name": "계란", "group_id": 3, "group_name": "계란" },
+      "confirmed_ingredient": null,
+      "is_excluded": false
     },
     {
       "capture_item_id": 502,
       "raw_product_name": "탐사 키친타월 6롤",
       "is_food": false,
-      "predicted_ingredient": null
+      "predicted_ingredient": null,
+      "confirmed_ingredient": null,
+      "is_excluded": false
     }
   ],
   "warnings": []
@@ -563,6 +568,10 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 ```
 
 - v2 제외 필드: `order_total_amount`, `order_discount_amount`, `delivery_fee`, `items[].raw_quantity_text`, `predicted_price`, `predicted_quantity`, `predicted_unit`
+- `image_url`: 전체 주소 (개발 서버는 프론트와 주소가 달라서), 파일 이름은 추측할 수 없는 임의 값
+- `platform`: `coupang` / `kurly` / `emart` / `naver` / `other` / `null`
+- `purchase_date`: 주문일이 보이지 않거나 오늘 이후로 읽히면 `null` → 확인 화면에서 오늘로 시작
+- `predicted_ingredient`: 사용자가 확정한 상품 별칭(product_alias) 정확 일치 → 상품명 속 표준 재료 이름 순으로 예측 (pg_trgm 유사도는 짧은 재료 이름에서 오답이 많아 쓰지 않음), 식재료가 아니면 예측하지 않음
 - `predicted_ingredient`가 `null`이고 `is_food = true`면 확인 화면에서 "재료를 선택해 주세요"
 - `is_food = false`는 확인 화면에서 기본 제외 상태
 - `warnings`
@@ -572,7 +581,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 **Response `201`** (인식 실패, 이미지는 저장됨)
 
 ```json
-{ "capture_id": 89, "status": "failed", "error_message": "인식 시간이 초과됐어요.", "items": [] }
+{ "capture_id": 89, "status": "failed", "error_message": "인식 시간이 초과됐어요. 다시 시도해 주세요.", "items": [], "warnings": [] }
 ```
 
 **Response `409`** (같은 이미지)
@@ -588,7 +597,9 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 ```
 
 - 사용자가 계속을 고르면 같은 파일과 `allow_duplicate=true`로 다시 요청합니다.
-- **Errors**: `400 invalid_file`, `409 duplicate_capture`
+- `error_message`는 화면 문구 (시간 초과 / 그 밖의 실패 두 가지), 자세한 사유는 `capture.error_message`(Admin)에만 남김
+- 파일 형식은 확장자가 아니라 파일 앞부분(매직 넘버)으로 확인
+- **Errors**: `400 invalid_file` (이미지 없음, 형식, 10MB 초과), `409 duplicate_capture`
 
 #### `GET /captures/{capture_id}/`: 캡처 조회 (INV-01, INV-02)
 
@@ -598,7 +609,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 #### `POST /captures/{capture_id}/retry/`: 인식 재시도 (INV-01)
 
-- `status = "failed"`인 캡처만 가능하며, 응답은 `POST /captures/`와 같습니다.
+- `status = "failed"`인 캡처만 가능하며, 저장해 둔 원본 이미지로 다시 인식합니다. 응답은 `POST /captures/`와 같은 형식의 `200`입니다.
 - **Errors**: `409 conflict` (실패 상태가 아님)
 
 #### `POST /captures/{capture_id}/confirm/`: 인식 결과 확정·재고 저장 (INV-02)

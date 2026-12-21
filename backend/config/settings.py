@@ -149,6 +149,10 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 
+# 업로드 파일 (캡처 원본 등, 개발·시연은 backend/media 폴더, 배포 시 외부 저장소로 교체)
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
@@ -206,3 +210,9 @@ LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 # 주소를 따로 둬서 GMS가 끝나면 .env만 바꿔 다른 곳으로 연결
 EMBEDDING_API_KEY = os.getenv("EMBEDDING_API_KEY", "")
 EMBEDDING_BASE_URL = os.getenv("EMBEDDING_BASE_URL", "")
+
+
+# 캡처 인식 비전 LLM (INV-01): 키·주소를 따로 넣지 않으면 임베딩과 같은 GMS(Gemini) 값을 사용
+CAPTURE_LLM_MODEL = os.getenv("CAPTURE_LLM_MODEL") or "gemini-3.5-flash-lite"
+CAPTURE_LLM_API_KEY = os.getenv("CAPTURE_LLM_API_KEY") or EMBEDDING_API_KEY
+CAPTURE_LLM_BASE_URL = os.getenv("CAPTURE_LLM_BASE_URL") or EMBEDDING_BASE_URL

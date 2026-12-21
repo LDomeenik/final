@@ -2,7 +2,7 @@
   내 재료 화면입니다. (INV-04)
   재고를 분류별 칩으로 보여 주고, 최근 14일 안에 다 쓴 재료는 빈 칩으로 보여 줍니다.
   칩을 누르면 메뉴(1건 다 씀·전부 없음), 빈 칩을 누르면 오늘 날짜로 다시 넣고, 처리 직후 토스트에서 되돌립니다.
-  재료 넣기 창의 그룹 검색은 #51, 캡처는 INV-01에서 연결합니다.
+  "캡처로 재료 체크"는 캡처 업로드 화면(INV-01)으로 이동합니다.
 -->
 <template>
   <section class="pb-5">
@@ -15,8 +15,7 @@
         </p>
       </div>
       <div class="d-flex gap-2">
-        <!-- TODO(INV-01): 캡처 업로드 화면 연결 -->
-        <BaseButton variant="outline" disabled>캡처로 재료 체크</BaseButton>
+        <BaseButton variant="outline" :to="{ name: 'capture-upload' }">캡처로 재료 체크</BaseButton>
         <BaseButton @click="isAddOpen = true">+ 재료 넣기</BaseButton>
       </div>
     </div>
@@ -43,7 +42,10 @@
     <div v-else-if="sections.length === 0" class="card">
       <div class="card-body text-center py-5">
         <p class="mb-3">캡처 한 장으로 재료를 등록해 보세요.</p>
-        <BaseButton @click="isAddOpen = true">+ 재료 넣기</BaseButton>
+        <div class="d-flex justify-content-center gap-2">
+          <BaseButton :to="{ name: 'capture-upload' }">캡처로 재료 체크</BaseButton>
+          <BaseButton variant="outline" @click="isAddOpen = true">+ 재료 넣기</BaseButton>
+        </div>
       </div>
     </div>
 

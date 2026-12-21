@@ -1,0 +1,193 @@
+<!--
+  캡처 업로드 화면입니다. (INV-01, 로그인 필요)
+  결제내역 캡처를 고르면 서버가 품목·구매일을 읽고, 성공하면 인식 결과 화면으로 이동합니다.
+  - 인식은 한 요청 안에서 끝남 (최대 20초) → 그동안 "읽는 중" 표시, 버튼 잠금
+  - 같은 이미지로 이미 확정한 캡처가 있으면(409 duplicate_capture) 확인 창 → 계속하면 allow_duplicate로 다시 요청
+  - 인식 실패(status = failed)는 이 화면에서 다시 시도 (저장된 원본으로)
+-->
+<template>
+  <section class="capture-page mx-auto">
+    <h1 class="h4 fw-bolder mb-1">캡처로 재료 체크</h1>
+    <p class="text-body-secondary mb-4">
+      장보기 앱의 결제내역 화면을 캡처해서 올리면 산 재료와 구매일을 읽어 와요.
+    </p>
+
+    <!-- 파일 고르기 + 미리 보기 -->
+    <label
+      for="capture-file"
+      :class="['capture-drop card rounded-4 mb-3', { 'is-disabled': isBusy }]"
+    >
+      <img v-if="previewUrl" :src="previewUrl" alt="고른 캡처" class="capture-preview" />
+      <span v-else class="text-body-secondary text-center p-5">
+        여기를 눌러 캡처를 골라 주세요<br />
+        <small>jpg · png · webp, 10MB 이하</small>
+      </span>
+    </label>
+    <input
+      id="capture-file"
+      ref="fileInput"
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      class="d-none"
+      :disabled="isBusy"
+      @change="onPick"
+    />
+
+    <p class="small text-body-secondary mb-3">
+      캡처는 인식을 위해 외부 AI로 전송되며, 확정 후 7일 뒤 삭제돼요.
+    </p>
+
+    <!-- 실패 안내 -->
+    <div v-if="errorMessage" class="alert alert-warning" role="alert">{{ errorMessage }}</div>
+
+    <div class="d-grid gap-2">
+      <BaseButton v-if="failedCaptureId" :disabled="isBusy" @click="retry">
+        {{ isBusy ? '다시 읽는 중...' : '다시 시도' }}
+      </BaseButton>
+      <BaseButton v-else :disabled="!file || isBusy" @click="upload()">
+        {{ isBusy ? '캡처를 읽는 중이에요... (최대 20초)' : '재료 읽기' }}
+      </BaseButton>
+      <BaseButton variant="outline" :to="{ name: 'fridge' }" :disabled="isBusy">취소</BaseButton>
+    </div>
+
+    <!-- 같은 이미지 확인 창 -->
+    <BaseModal :open="duplicate !== null" title="이미 등록한 캡처 같아요" @close="duplicate = null">
+      <p class="mb-0">
+        {{ duplicateDate }}에 확정한 캡처와 같은 이미지예요. 그래도 진행하면 재료가 한 번 더 들어갈
+        수 있어요.
+      </p>
+      <template #footer>
+        <BaseButton variant="outline" @click="duplicate = null">그만두기</BaseButton>
+        <BaseButton @click="continueDuplicate">그래도 진행</BaseButton>
+      </template>
+    </BaseModal>
+  </section>
+</template>
+
+<script setup>
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { useRouter } from 'vue-router'
+
+import { retryCapture, uploadCapture } from '@/api/captures'
+import BaseButton from '@/components/common/BaseButton.vue'
+import BaseModal from '@/components/common/BaseModal.vue'
+import { formatDate } from '@/utils/format'
+
+const router = useRouter()
+
+// 서버와 같은 기준 (서버도 한 번 더 확인)
+const MAX_BYTES = 10 * 1024 * 1024
+const TYPES = ['image/jpeg', 'image/png', 'image/webp']
+
+const file = ref(null) // 고른 파일
+const previewUrl = ref('') // 미리 보기 주소 (브라우저 안의 임시 주소)
+const isBusy = ref(false) // 인식 요청 중
+const errorMessage = ref('')
+const failedCaptureId = ref(null) // 인식에 실패한 캡처 (다시 시도용)
+const duplicate = ref(null) // 409 duplicate_capture의 detail ({ capture_id, confirmed_at })
+
+const duplicateDate = computed(() =>
+  duplicate.value ? formatDate(duplicate.value.confirmed_at) : '',
+)
+
+// 파일 고르기: 형식·용량을 먼저 확인 (보내기 전에 바로 알려 주기)
+function onPick(event) {
+  const picked = event.target.files[0]
+  event.target.value = '' // 같은 파일을 다시 골라도 change가 일어나게
+  if (!picked) return
+
+  errorMessage.value = ''
+  failedCaptureId.value = null
+  if (!TYPES.includes(picked.type)) {
+    errorMessage.value = 'jpg, png, webp 이미지만 올릴 수 있어요.'
+    return
+  }
+  if (picked.size > MAX_BYTES) {
+    errorMessage.value = '10MB 이하의 이미지만 올릴 수 있어요.'
+    return
+  }
+
+  file.value = picked
+  setPreview(URL.createObjectURL(picked))
+}
+
+// 업로드·인식 (allowDuplicate: 같은 이미지 확인 창에서 "그래도 진행")
+async function upload(allowDuplicate = false) {
+  if (!file.value || isBusy.value) return
+  isBusy.value = true
+  errorMessage.value = ''
+  try {
+    showResult(await uploadCapture(file.value, allowDuplicate))
+  } catch (error) {
+    if (error.code === 'duplicate_capture') {
+      duplicate.value = error.detail
+    } else {
+      errorMessage.value = error.message || '캡처를 올리지 못했어요.'
+    }
+  } finally {
+    isBusy.value = false
+  }
+}
+
+function continueDuplicate() {
+  duplicate.value = null
+  upload(true)
+}
+
+// 다시 시도: 파일을 다시 보내지 않고 서버에 저장된 원본으로
+async function retry() {
+  isBusy.value = true
+  errorMessage.value = ''
+  try {
+    showResult(await retryCapture(failedCaptureId.value))
+  } catch (error) {
+    errorMessage.value = error.message || '다시 시도하지 못했어요.'
+  } finally {
+    isBusy.value = false
+  }
+}
+
+// 인식 결과: 성공이면 결과 화면으로, 실패면 이 화면에서 다시 시도
+function showResult(capture) {
+  if (capture.status === 'failed') {
+    failedCaptureId.value = capture.capture_id
+    errorMessage.value = capture.error_message
+    return
+  }
+  router.replace({ name: 'capture-review', params: { id: capture.capture_id } })
+}
+
+// 미리 보기 주소는 다 쓰면 풀어 줌 (브라우저 메모리)
+function setPreview(url) {
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  previewUrl.value = url
+}
+onBeforeUnmount(() => setPreview(''))
+</script>
+
+<style scoped>
+.capture-page {
+  max-width: 560px;
+}
+
+.capture-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  overflow: hidden;
+  border: 2px dashed var(--bs-border-color);
+  cursor: pointer;
+}
+
+.capture-drop.is-disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.capture-preview {
+  max-width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+}
+</style>

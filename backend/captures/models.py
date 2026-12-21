@@ -17,7 +17,9 @@ class Capture(models.Model):
 
     - capture_id: 캡처 식별자
     - user: 사용자 (DB 컬럼명: user_id)
-    - image_path: 이미지 저장 경로 (외부 스토리지)
+    - image_path: 이미지 저장 경로 (media 폴더 기준, 원본 삭제 후 NULL)
+    - image_hash: 이미지 SHA-256 (같은 이미지 재업로드 확인용)
+    - image_deleted_at: 원본 이미지 삭제 시각 (확정 7일 뒤)
     - platform: 인식된 구매처 (예: coupang, kurly)
     - purchase_date: 인식된 구매일 (인식 실패 시 NULL)
     - status: 처리 상태 (uploaded / recognized / confirmed / failed)
@@ -43,7 +45,9 @@ class Capture(models.Model):
         on_delete=models.PROTECT,
         related_name="captures",
     )
-    image_path = models.CharField(max_length=300)
+    image_path = models.CharField(max_length=300, null=True, blank=True)  # noqa: DJ001
+    image_hash = models.CharField(max_length=64)
+    image_deleted_at = models.DateTimeField(null=True, blank=True)
 
     # 필드 정의: 인식된 주문 정보
     platform = models.CharField(max_length=20, null=True, blank=True)  # noqa: DJ001
@@ -68,6 +72,10 @@ class Capture(models.Model):
     class Meta:
         db_table = "capture"
         ordering = ["-created_at"]
+        indexes = [
+            # 같은 이미지 재업로드 확인용
+            models.Index(fields=["user", "image_hash"], name="idx_capture_user_hash"),
+        ]
 
     def __str__(self):
         return f"{self.capture_id} · {self.user_id} ({self.get_status_display()})"
@@ -84,6 +92,7 @@ class CaptureItem(models.Model):
     - raw_product_name: 인식된 상품명 원문
     - predicted_ingredient: 예측 표준 재료 (DB 컬럼명: predicted_ingredient_id, 정규화 실패 시 NULL)
     - confirmed_ingredient: 확정 표준 재료 (DB 컬럼명: confirmed_ingredient_id)
+    - predicted_is_food: LLM이 판단한 식재료 여부 (확인 화면의 제외 기본값, 평가용)
     - is_excluded: 식재료 아님으로 제외 (기본값: False)
 
     predicted_*는 인식 직후 저장하고 수정하지 않습니다.
@@ -107,6 +116,7 @@ class CaptureItem(models.Model):
         blank=True,
         related_name="predicted_capture_items",
     )
+    predicted_is_food = models.BooleanField(default=True)
 
     # 필드 정의: 사용자 확정값 (confirmed_*)
     confirmed_ingredient = models.ForeignKey(

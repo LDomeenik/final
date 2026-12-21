@@ -49,6 +49,18 @@ const routes = [
       },
       { path: 'fridge', name: 'fridge', component: () => import('@/views/fridge/FridgeView.vue') },
       {
+        // 캡처 업로드·인식 (INV-01)
+        path: 'captures/new',
+        name: 'capture-upload',
+        component: () => import('@/views/capture/CaptureUploadView.vue'),
+      },
+      {
+        // 캡처 인식 결과 (INV-01, 확인·저장은 INV-02)
+        path: 'captures/:id',
+        name: 'capture-review',
+        component: () => import('@/views/capture/CaptureReviewView.vue'),
+      },
+      {
         path: 'community',
         name: 'community',
         component: () => import('@/views/community/CommunityView.vue'),
