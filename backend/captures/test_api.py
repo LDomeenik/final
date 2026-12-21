@@ -7,10 +7,16 @@ import hashlib
 import json
 import shutil
 import tempfile
+from datetime import timedelta
+from io import StringIO
 from unittest import mock
 
+import time_machine
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -18,6 +24,7 @@ from rest_framework.test import APIClient
 
 from .llm import RecognizeError
 from .models import Capture
+from .services import purge_capture_images
 from .tests import make_ingredient
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"fake-png-body"
@@ -238,3 +245,46 @@ class CaptureDetailRetryApiTests(CaptureApiTestBase):
 
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["error"]["code"], "conflict")
+
+
+# 확정 후 7일 지난 원본 삭제 (관리 명령 purge_capture_images)
+class PurgeCaptureImagesTests(CaptureApiTestBase):
+    def make_capture(self, status, confirmed_at=None):
+        path = default_storage.save("captures/purge.png", ContentFile(PNG))
+        return Capture.objects.create(
+            user=self.user,
+            image_path=path,
+            image_hash="p" * 64,
+            status=status,
+            confirmed_at=confirmed_at,
+        )
+
+    def test_확정_후_7일_지난_원본만_지움(self):
+        now = timezone.now()
+        old = self.make_capture(Capture.Status.CONFIRMED, now - timedelta(days=7, minutes=1))
+        recent = self.make_capture(Capture.Status.CONFIRMED, now - timedelta(days=6))
+        unconfirmed = self.make_capture(Capture.Status.RECOGNIZED)
+        old_path = old.image_path
+
+        output = StringIO()
+        with time_machine.travel(now, tick=False):
+            call_command("purge_capture_images", stdout=output)
+
+        self.assertIn("1개", output.getvalue())
+        old.refresh_from_db()
+        self.assertIsNone(old.image_path)
+        self.assertEqual(old.image_deleted_at, now)
+        self.assertFalse(default_storage.exists(old_path))
+        for capture in (recent, unconfirmed):
+            capture.refresh_from_db()
+            self.assertTrue(default_storage.exists(capture.image_path))
+        # 인식 기록은 남김
+        self.assertTrue(Capture.objects.filter(pk=old.pk).exists())
+
+    def test_두_번_실행해도_결과가_같음(self):
+        now = timezone.now()
+        old = self.make_capture(Capture.Status.CONFIRMED, now - timedelta(days=8))
+        default_storage.delete(old.image_path)  # 파일이 이미 없어도
+
+        self.assertEqual(purge_capture_images(now), 1)
+        self.assertEqual(purge_capture_images(now), 0)

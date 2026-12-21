@@ -5,6 +5,7 @@
 import hashlib
 import re
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.files.base import ContentFile
@@ -33,6 +34,9 @@ IMAGE_SIGNATURES = [
     ("image/png", ".png", lambda data: data[:8] == b"\x89PNG\r\n\x1a\n"),
     ("image/webp", ".webp", lambda data: data[:4] == b"RIFF" and data[8:12] == b"WEBP"),
 ]
+
+# 캡처 원본 보관 기간 (확정 후, 기획서 "확정 후 7일 뒤 삭제")
+IMAGE_KEEP_DAYS = timedelta(days=7)
 
 # 재료 이름 찾기용: 브랜드 괄호, 단어 경계 글자
 BRAND = re.compile(r"\[[^\]]*\]")
@@ -256,3 +260,28 @@ def retry_capture(capture, today=None):
         data = file.read()
     mime = next(mime for mime, _, matches in IMAGE_SIGNATURES if matches(data))
     return recognize_capture(capture, data, mime, today=today)
+
+
+# 확정 후 7일 지난 캡처 원본 삭제 (관리 명령 purge_capture_images, BAT-04)
+def purge_capture_images(now=None):
+    """
+    - now: 기준 시각 (None이면 지금, 테스트용)
+    - 반환: 원본을 지운 캡처 수
+    인식 기록(품목·LLM 응답)은 남기고 원본 파일만 지움, 두 번 실행해도 결과가 같음
+    """
+
+    now = now or timezone.now()
+    targets = Capture.objects.filter(
+        status=Capture.Status.CONFIRMED,
+        confirmed_at__lte=now - IMAGE_KEEP_DAYS,
+        image_path__isnull=False,
+    )
+
+    purged = 0
+    for capture in targets:
+        default_storage.delete(capture.image_path)  # 파일이 이미 없어도 에러 없음
+        capture.image_path = None
+        capture.image_deleted_at = now
+        capture.save(update_fields=["image_path", "image_deleted_at"])
+        purged += 1
+    return purged
