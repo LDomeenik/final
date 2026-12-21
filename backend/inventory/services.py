@@ -3,17 +3,16 @@
 뷰와 시리얼라이저는 이 함수들을 불러서 사용합니다.
 """
 
+import math
 from datetime import datetime, time, timedelta
-from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import Count, F, Prefetch, Q
+from django.db.models import Min, Prefetch
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.exceptions import NotFound, ValidationError
 
-from common.exceptions import ConflictError
-from ingredients.models import Ingredient
+from ingredients.models import SEASONING_CATEGORY, Ingredient
+from scores.models import ScoreRule
 
 from .models import InventoryEvent, InventoryItem
 
@@ -37,28 +36,6 @@ def get_storage_days(ingredient, storage):
     return days_by_storage[storage]
 
 
-# 예상 소비기한 계산
-def calculate_expiry_date(ingredient, storage, purchase_date):
-    """
-    구매일과 보관 위치별 기준 일수로 예상 소비기한을 계산합니다.
-
-    - ingredient: 표준 재료 (Ingredient)
-    - storage: 보관 위치 (fridge / freezer / room)
-    - purchase_date: 구매일 (date)
-    - 반환: 예상 소비기한 (date)
-    """
-
-    # 보관 위치별 기준 일수
-    days = get_storage_days(ingredient, storage)
-
-    # 일수가 None이면 처리
-    if days is None:
-        raise ValueError(f"{ingredient}: {storage} 보관 기준 일수가 없습니다.")
-
-    # 구매일 + 일수 반환
-    return purchase_date + timedelta(days=days)
-
-
 # 보관 가능한 위치 목록
 def get_available_storages(ingredient):
     """
@@ -75,22 +52,7 @@ def get_available_storages(ingredient):
     ]
 
 
-# 남은 일수 계산
-def calculate_days_left(expiry_date, today=None):
-    """
-    오늘(한국 시간) 기준 예상 소비기한까지 남은 일수를 돌려줍니다.
-
-    - expiry_date: 예상 소비기한 (date)
-    - today: 기준 날짜 (생략하면 오늘, 테스트에서 고정할 때 사용)
-    - 반환: 남은 일수 (int, 지나면 음수)
-    """
-
-    today = today or timezone.localdate()
-
-    return (expiry_date - today).days
-
-
-# 재고 등록 (재료 직접 추가, 이후 캡처 확정에서도 재사용)
+# 재고 등록 (재료 직접 추가, 이후 캡처 확정·빈 칩 다시 추가에서도 재사용)
 @transaction.atomic
 def create_inventory_items(user, items):
     """
@@ -98,8 +60,7 @@ def create_inventory_items(user, items):
     한 건이라도 실패하면 전체를 저장하지 않습니다 (하나의 트랜잭션).
 
     - user: 재고 주인 (User)
-    - items: serializer가 정리한 목록
-      [{ingredient, quantity, unit, purchase_date, storage, price, (capture_item)}]
+    - items: serializer가 정리한 목록 [{ingredient, purchase_date, (capture_item)}]
     - 반환: 만든 재고 목록 (list[InventoryItem])
     """
 
@@ -108,34 +69,17 @@ def create_inventory_items(user, items):
     created_items = []
 
     for data in items:
-        ingredient = data["ingredient"]
-        storage = data["storage"]
-
-        # 예상 소비기한 = 구매일 + 보관 위치별 일수
-        expiry_date = calculate_expiry_date(ingredient, storage, data["purchase_date"])
-
-        # 재고 생성 (처음 등록할 때는 최초 수량 = 남은 수량)
         item = InventoryItem.objects.create(
             user=user,
-            ingredient=ingredient,
+            ingredient=data["ingredient"],
             capture_item=data.get("capture_item"),  # 직접 추가는 None
             purchase_date=data["purchase_date"],
-            initial_quantity=data["quantity"],
-            remaining_quantity=data["quantity"],
-            unit=data["unit"],
-            purchase_price=data["price"],
-            storage=storage,
-            expected_expiry_date=expiry_date,
         )
 
-        # created 이벤트: 등록 시점 남은 일수는 임박 가점 조건 판단에 사용 (SCR-01)
+        # created 이벤트 (되돌리기·등록 취소의 기준)
         InventoryEvent.objects.create(
             item=item,
             event_type=InventoryEvent.EventType.CREATED,
-            quantity_delta=data["quantity"],
-            storage_after=storage,
-            expiry_after=expiry_date,
-            days_left=calculate_days_left(expiry_date, today),
             effective_date=today,
         )
 
@@ -144,119 +88,19 @@ def create_inventory_items(user, items):
     return created_items
 
 
-# 임박 기준 (남은 일수 이하면 임박, 점수 규칙의 조건 값과 같게 관리)
-EXPIRING_DAYS = 3
-
-# 냉장 보관 재료의 칸 배치 (재료 그룹 분류 → 칸)
-FRIDGE_ZONE_BY_CATEGORY = {
-    "채소·과일": "vegetable",
-    "음료·소스·양념": "door",
-}
-
-
-# 냉장고 그림의 칸
-def get_zone(item):
-    """
-    보관 위치와 재료 그룹 분류로 냉장고 그림의 칸을 정합니다. (DB에 저장하지 않음)
-
-    - item: 재고 (InventoryItem, ingredient__group을 함께 불러온 것)
-    - 반환: freezer / fridge_shelf / vegetable / door / room_shelf
-    """
-    if item.storage == Ingredient.Storage.FREEZER:
-        return "freezer"
-    if item.storage == Ingredient.Storage.ROOM:
-        return "room_shelf"
-    return FRIDGE_ZONE_BY_CATEGORY.get(item.ingredient.group.category, "fridge_shelf")
-
-
-# 소비기한 상태
-def get_expiry_status(item, days_left):
-    """
-    남은 일수로 소비기한 상태를 정합니다.
-
-    - 반환: ok(4일 이상) / expiring(0~3일) / expired(지남)
-      / check_needed(지남 + 확인 요청에 응답 전)
-    """
-    if days_left > EXPIRING_DAYS:
-        return "ok"
-    if days_left >= 0:
-        return "expiring"
-
-    # 기한이 지났고, 확인 요청을 보냈는데 그 뒤로 응답이 없으면 확인 필요
-    requested = item.check_requested_at
-    answered = item.last_checked_at
-    if requested and (answered is None or answered < requested):
-        return "check_needed"
-    return "expired"
-
-
-# 남은 양 단계 (amount 재료)
-def get_quantity_level(remaining, initial):
-    """
-    남은 비율로 화면 단계(많음/반쯤/조금)를 정합니다.
-
-    - 반환: many(0.6 이상) / half(0.3 이상) / little(0.3 미만)
-    """
-    ratio = remaining / initial if initial else 0
-    if ratio >= Decimal("0.6"):
-        return "many"
-    if ratio >= Decimal("0.3"):
-        return "half"
-    return "little"
-
-
-# 냉장고 조회 대상 (로그인한 사용자의 보관 중인 재고, 응답에 쓸 재료·그룹 함께 조회)
-def get_active_items(user, storage=None):
+# 내 재료 조회 대상 (로그인한 사용자의 보관 중인 재고, 응답에 쓸 재료·그룹 함께 조회)
+def get_active_items(user):
     """
     로그인한 사용자의 보관 중인 재고와 응답에 쓸 재료·그룹을 함께 조회합니다.
 
     - user: 재고 주인 (User)
-    - storage: 보관 위치 필터 (fridge / freezer / room, None이면 전체)
-    - 반환: 소비기한 빠른 순 재고 쿼리셋 (QuerySet[InventoryItem])
+    - 반환: 넣은 날짜 오래된 순 → 그룹명 → item_id 순 쿼리셋 (QuerySet[InventoryItem])
     """
 
-    items = InventoryItem.objects.filter(
-        user=user,
-        status=InventoryItem.Status.ACTIVE,
-    ).select_related("ingredient__group")
-
-    if storage:
-        items = items.filter(storage=storage)
-
-    return items.order_by("expected_expiry_date", "item_id")
-
-
-# 냉장고 상단 요약 (임박 재료 수, 확인 필요 수)
-def get_inventory_summary(user, today=None):
-    """
-    보관 중인 재고의 요약 숫자를 DB에서 한 번에 셉니다.
-    기준은 get_expiry_status()와 같습니다.
-
-    - 반환: { "total_count", "expiring_count", "check_needed_count" }
-    """
-
-    today = today or timezone.localdate()
-
-    # 임박: 남은 일수 0 ~ 3일 (expiry.status = expiring)
-    expiring = Q(expected_expiry_date__gte=today) & Q(
-        expected_expiry_date__lte=today + timedelta(days=EXPIRING_DAYS)
-    )
-
-    # 확인 필요: 기한 지남 + 확인 요청을 보냈고 그 뒤로 응답 없음
-    # (expiry.state = check_needed)
-    check_needed = (
-        Q(expected_expiry_date__lt=today)
-        & Q(check_requested_at__isnull=False)
-        & (Q(last_checked_at__isnull=True) | Q(last_checked_at__lt=F("check_requested_at")))
-    )
-
-    return InventoryItem.objects.filter(
-        user=user,
-        status=InventoryItem.Status.ACTIVE,
-    ).aggregate(
-        total_count=Count("item_id"),
-        expiring_count=Count("item_id", filter=expiring),
-        check_needed_count=Count("item_id", filter=check_needed),
+    return (
+        InventoryItem.objects.filter(user=user, status=InventoryItem.Status.ACTIVE)
+        .select_related("ingredient__group")
+        .order_by("purchase_date", "ingredient__group__group_name", "item_id")
     )
 
 
@@ -276,29 +120,6 @@ def get_user_item(user, item_id):
     return get_object_or_404(queryset, pk=item_id, user=user)
 
 
-# 남은 가치 (원)
-def calculate_remaining_value(item):
-    """
-    구매 가격 중 아직 남아 있는 몫을 계산합니다. (데이터 명세: 가격 x 남은 수량 / 처음 수량)
-
-    - item: 재고 (InventoryItem)
-    - 반환: 원 단위 정수 (반올림), 가격 미입력이면 None
-      presence 재료는 수량이 없으므로 구매 가격 전액
-    """
-
-    # 가격이 없을 경우
-    if item.purchase_price is None:
-        return None
-
-    # presence 재료면 (수량이 None)
-    if item.initial_quantity is None:
-        return item.purchase_price
-
-    # 그 외는 비율로 계산 후 원 단위 반올림
-    value = (item.purchase_price * item.remaining_quantity) / item.initial_quantity
-    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-
-
 # 등록 취소 가능 여부 (INV-07: 등록 이후 다른 처리가 없는 재고만)
 def is_cancelable(item):
     """
@@ -310,69 +131,6 @@ def is_cancelable(item):
     """
 
     return item.status == InventoryItem.Status.ACTIVE and len(item.events.all()) == 1
-
-
-# 남은 양이 바뀔 때의 금액 변화 (원)
-def calculate_value_delta(item, before, after):
-    """
-    남은 양이 before → after로 바뀔 때의 금액 변화를 계산합니다.
-    줄어들면 소진 금액(양수), 늘어나면 앞선 기록을 바로잡는 음수입니다.
-
-    - item: 재고 (구매 가격·처음 수량을 가진 것)
-    - before, after: 바뀌기 전·후 남은 수량 (Decimal)
-    - 반환: 원 단위 정수 (반올림), 가격 미입력이면 None
-    """
-    if item.purchase_price is None:
-        return None
-
-    value = (item.purchase_price * (before - after)) / item.initial_quantity
-    return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-
-
-# 사용량 단계 -> 남은 양 대비 비율 (API 명세 REC-05: 100% / 50% / 25%)
-USAGE_RATIOS = {"all": Decimal("1"), "half": Decimal("0.5"), "little": Decimal("0.25")}
-MIN_AMOUNT = Decimal("0.01")  # amount 재료 최소 차감량 (반올림해서 0이 되는 것 방지)
-
-
-# 사용량 -> 차감 수량 (REC-05)
-def calculate_usage_quantity(item, usage_level, count=None):
-    """
-    요리 완료에서 고른 사용량을 실제로 줄일 수량으로 바꿉니다.
-    amount 재료는 남은 양 기준 비율, count 재료는 입력한 개수 그대로입니다.
-
-    - item: 재고 (quantity_mode, remaining_quantity만 사용)
-    - usage_level: all / half / little (amount), count (count)
-    - count: count 재료의 사용 개수 (1 이상 남은 개수 이하)
-    - 반환: 차감 수량 (Decimal, 0 초과 남은 수량 이하)
-    - 예외: presence 재료·방식 불일치·개수 범위 오류 ValidationError (400)
-    """
-    mode = item.ingredient.quantity_mode
-    remaining = item.remaining_quantity
-
-    # presence 재료: 차감 대상 아님
-    if mode == Ingredient.QuantityMode.PRESENCE:
-        raise ValidationError("있음/없음으로 관리하는 재료는 차감할 수 없어요.")
-
-    # count 재료: usage_level은 count만, 개수는 1 이상 남은 개수 이하
-    if mode == Ingredient.QuantityMode.COUNT:
-        if usage_level != "count":
-            raise ValidationError("사용량 형식이 재료와 맞지 않아요.")
-        elif count is None or count < 1:
-            raise ValidationError("사용 개수는 1개 이상이어야 해요.")
-        elif count > remaining:
-            raise ValidationError("남은 개수보다 많이 쓸 수 없어요.")
-
-        return Decimal(count)
-
-    # amount 재료: all / half / little만, 남은 양 x 비율 -> 소수 둘째 자리 반올림, 0이면 MIN_AMOUNT
-    if usage_level not in USAGE_RATIOS:
-        raise ValidationError("사용량 형식이 재료와 맞지 않아요.")
-
-    quantity = (remaining * USAGE_RATIOS[usage_level]).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
-
-    return max(quantity, MIN_AMOUNT)
 
 
 # 처리 취소 가능 시각 (INV-07: 24시간 이내 + 처리한 주가 확정되기 전)
@@ -396,93 +154,7 @@ def calculate_revertible_until(processed_at):
     return until.replace(microsecond=0)
 
 
-# 레시피 차감 (REC-05 요리 완료에서 호출하는 공통 함수)
-@transaction.atomic
-def consume_inventory_items(user, usages, today=None):
-    """
-    차감할 재고를 item_id 순으로 잠근 뒤 사용량만큼 줄이고, 재료마다 consumed 이벤트를 기록합니다.
-    남은 수량이 0이 되면 used_up으로 바꿉니다. 점수는 기록하지 않습니다 (REC-05가 반환값으로 판정).
-
-    잠금 순서: 재고 행(item_id 순) → 주간 점수 행
-    REC-05는 이 함수와 apply_judgement()를 하나의 transaction.atomic 안에서 부릅니다.
-
-    - user: 재고 주인 (User)
-    - usages: [{"item_id": 1203, "usage_level": "count", "count": 1},
-               {"item_id": 1188, "usage_level": "half"}]
-      usage_level: amount 재료 all / half / little (남은 양의 100% / 50% / 25%),
-                   count 재료 count + count(1 이상 남은 개수 이하)
-      none·presence 재료는 넘기지 않음 (REC-05 serializer에서 제외)
-    - today: 기준 날짜 (기본 오늘, 테스트용)
-    - 반환: [(재고, consumed 이벤트), ...] item_id 순
-    - 예외: 같은 재고 중복·사용량 오류·presence 재료 400,
-            내 재고가 아님 404, active가 아님 409
-    """
-    today = today or timezone.localdate()
-
-    # 입력 검사: 비어 있으면 빈 목록, 같은 item_id 중복이면 400
-    if not usages:
-        return []
-
-    item_ids = [usage["item_id"] for usage in usages]
-    if len(set(item_ids)) != len(item_ids):
-        raise ValidationError("같은 재료를 두 번 넣을 수 없어요.")
-
-    # 잠금: 내 재고만, item_id 순 (list()로 평가하는 순간 잠김)
-    # of=("self",): 재고 행만 잠금 (함께 불러온 재료 행까지 잠그면 다른 사용자 요청과 엉킬 수 있음)
-    items = list(
-        InventoryItem.objects.select_for_update(of=("self",))
-        .select_related("ingredient")
-        .filter(user=user, pk__in=item_ids)
-        .order_by("pk")
-    )
-
-    # 개수가 모자라면 남의 재고이거나 없는 재고 -> 404
-    if len(items) != len(item_ids):
-        raise NotFound("재고를 찾을 수 없어요.")
-
-    # item_id -> 사용량
-    usage_by_id = {usage["item_id"]: usage for usage in usages}
-
-    results = []
-    for item in items:
-        # 잠근 뒤 상태 다시 확인 (다른 탭에서 이미 처리했을 수 있음)
-        if item.status != InventoryItem.Status.ACTIVE:
-            raise ConflictError("재고가 바뀌었어요. 다시 확인해 주세요.")
-
-        # 차감 수량 계산, 이벤트의 남은 일수는 차감 시점 기준
-        usage = usage_by_id[item.pk]
-        quantity = calculate_usage_quantity(item, usage["usage_level"], usage.get("count"))
-        before = item.remaining_quantity
-        after = before - quantity
-
-        # 재고 변경: 남은 수량 줄이기, 0이면 used_up
-        item.remaining_quantity = after
-        update_fields = ["remaining_quantity", "updated_at"]
-        if after == 0:
-            item.status = InventoryItem.Status.USED_UP
-            update_fields.append("status")
-        item.save(update_fields=update_fields)
-
-        # 이력 (이벤트 합계 = 현재 수량이 되도록 사용량을 음수로 기록)
-        event = InventoryEvent.objects.create(
-            item=item,
-            event_type=InventoryEvent.EventType.CONSUMED,
-            usage_level=usage["usage_level"],
-            quantity_delta=-quantity,
-            value_delta=calculate_value_delta(item, before, after),
-            days_left=calculate_days_left(item.expected_expiry_date, today),
-            effective_date=today,
-        )
-
-        results.append((item, event))
-
-    return results
-
-
 # ---------- v2 공통 함수: 보유·먼저 쓸 재료 (REC-01·03·04에서 사용) ----------
-
-# 양념 분류 이름 (ingredients 컬럼 정리 PR에서 '소스·양념'으로 바뀜)
-SEASONING_CATEGORY = "음료·소스·양념"
 
 
 # 보유 재료 그룹 (내 재료 N/M, 보유 여부 표시)
@@ -511,7 +183,49 @@ def select_use_first(group_dates, ratio=0.3):
     - 반환: 먼저 쓸 재료 그룹 ID 집합 (set[int])
     """
 
-    raise NotImplementedError("INV-04 v2에서 구현 (동점 규칙 테스트 먼저)")
+    if not group_dates:
+        return set()
+
+    # 칩이 2개 이상인데 모두 같은 날이면 없음 (칩 1개는 그대로 먼저 쓸 재료)
+    if len(group_dates) > 1 and len(set(group_dates.values())) == 1:
+        return set()
+
+    # 뽑을 수: 상위 비율 올림, 최소 1개
+    count = max(1, math.ceil(len(group_dates) * ratio))
+    dates = sorted(group_dates.values())  # 오래된 날짜가 앞
+    boundary = dates[count - 1]
+
+    # 경계 날짜가 다음 칸에도 있으면 경계 날짜는 통째로 뺌
+    if count < len(dates) and dates[count] == boundary:
+        selected = {group_id for group_id, day in group_dates.items() if day < boundary}
+    else:
+        selected = {group_id for group_id, day in group_dates.items() if day <= boundary}
+
+    # 0개가 되면 가장 오래된 날짜 묶음은 넣음
+    if not selected:
+        selected = {group_id for group_id, day in group_dates.items() if day == dates[0]}
+
+    return selected
+
+
+# 먼저 쓸 재료 비율 기본값 (점수 규칙 params에 use_first_ratio가 없을 때)
+DEFAULT_USE_FIRST_RATIO = 0.3
+
+
+# 먼저 쓸 재료 비율 (Admin에서 조정, ADM-04)
+def get_use_first_ratio():
+    """
+    점수 규칙 expiring_used의 params.use_first_ratio를 반환합니다. (없으면 기본값 0.3)
+
+    - 반환: 상위 비율 (float)
+    """
+
+    params = (
+        ScoreRule.objects.filter(code=ScoreRule.Code.EXPIRING_USED)
+        .values_list("params", flat=True)
+        .first()
+    )
+    return (params or {}).get("use_first_ratio", DEFAULT_USE_FIRST_RATIO)
 
 
 # 먼저 쓸 재료 그룹 (추천·요리 완료 점수에서 같은 결과를 써야 함)
@@ -520,9 +234,17 @@ def get_use_first_group_ids(user, today=None):
     먼저 쓸 재료 그룹 ID를 반환합니다. (양념 제외, 없으면 빈 set)
 
     - user: 재고 주인 (User)
-    - today: 기준 날짜 (None이면 오늘, 테스트용)
+    - today: 기준 날짜 (지금 규칙은 날짜 순서만 보므로 쓰지 않음, 함수 형식 유지용)
     - 반환: 재료 그룹 ID 집합 (set[int])
     """
 
-    # TODO(INV-04 v2): 그룹별 MIN(purchase_date) 집계 → select_use_first 호출
-    return set()
+    # 그룹별 active 건 중 가장 오래된 넣은 날짜
+    rows = (
+        InventoryItem.objects.filter(user=user, status=InventoryItem.Status.ACTIVE)
+        .exclude(ingredient__group__category=SEASONING_CATEGORY)
+        .values("ingredient__group_id")
+        .annotate(oldest=Min("purchase_date"))
+        .order_by()
+    )
+    group_dates = {row["ingredient__group_id"]: row["oldest"] for row in rows}
+    return select_use_first(group_dates, get_use_first_ratio())

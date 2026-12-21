@@ -1,5 +1,9 @@
 from django.db import models
 
+# 양념 분류 이름 (먼저 쓸 재료·추천 계산에서 빼고, 내 재료에서는 "계속 있음"으로 표시)
+# 분류 이름이 '소스·양념'으로 바뀌면 여기만 고침 (inventory·recipes가 이 값을 씀)
+SEASONING_CATEGORY = "음료·소스·양념"
+
 
 # fixture에서 재료 그룹을 이름으로 찾음 (DB마다 그룹 번호가 달라서)
 class IngredientGroupManager(models.Manager):
