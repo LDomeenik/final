@@ -2,7 +2,7 @@
 재고 기능 테스트입니다.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -29,6 +29,7 @@ from .services import (
     consume_inventory_items,
     create_inventory_items,
     get_available_storages,
+    select_use_first,
 )
 from .units import convert_to_default_unit
 
@@ -926,3 +927,49 @@ class ConsumeInventoryItemsTests(TestCase):
         self.assertFalse(
             InventoryEvent.objects.filter(event_type=InventoryEvent.EventType.CONSUMED).exists()
         )
+
+
+# 먼저 쓸 재료 규칙 (기능 명세서 INV-04 사례표)
+class SelectUseFirstTests(SimpleTestCase):
+    TODAY = date(2026, 12, 21)
+
+    # [10, 10, 3] → {1: 12-11, 2: 12-11, 3: 12-18} (group_id는 1부터 순서대로)
+    def make_dates(self, days_list):
+        return {
+            index: self.TODAY - timedelta(days=days)
+            for index, days in enumerate(days_list, start=1)
+        }
+
+    # [5] → 칩이 하나면 그게 먼저 쓸 재료
+    def test_single_chip(self):
+        group_dates = self.make_dates([5])
+        self.assertEqual(select_use_first(group_dates), {1})
+
+    # [7, 3] → 뽑을 수 1, 가장 오래된 7일째
+    def test_basic(self):
+        group_dates = self.make_dates([7, 3])
+        self.assertEqual(select_use_first(group_dates), {1})
+
+    # [10, 10, 3] → 경계 동점으로 0개가 되어 가장 오래된 날짜 묶음 포함
+    def test_tie_at_top_includes_oldest(self):
+        group_dates = self.make_dates([10, 10, 3])
+        self.assertEqual(select_use_first(group_dates), {1, 2})
+
+    # [4, 4, 4] → 모두 같은 날이면 없음
+    def test_all_same_day(self):
+        group_dates = self.make_dates([4, 4, 4])
+        self.assertEqual(select_use_first(group_dates), set())
+
+    # 10개 → 뽑을 수 3, 경계(5일째) 동점은 통째로 제외
+    def test_tie_at_boundary_excluded(self):
+        group_dates = self.make_dates([10, 10, 5, 5, 3, 1, 1, 1, 1, 1])
+        self.assertEqual(select_use_first(group_dates), {1, 2})
+
+    # 10개 → 뽑을 수 3, 동점 없음
+    def test_no_tie(self):
+        group_dates = self.make_dates([9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
+        self.assertEqual(select_use_first(group_dates), {1, 2, 3})
+
+    # 칩 없음 (양념만 있는 경우는 호출 전에 빠져서 빈 dict)
+    def test_empty(self):
+        self.assertEqual(select_use_first({}), set())
