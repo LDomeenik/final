@@ -1,0 +1,70 @@
+"""
+레시피 API입니다. (REC-04)
+"""
+
+from django.db.models import F
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.throttling import AnonRateThrottle
+
+from inventory.services import get_owned_group_ids
+
+from .models import Recipe
+from .pagination import RecipePagination
+from .serializers import RecipeListSerializer, RecipeQuerySerializer
+from .services import annotate_owned, search_recipes
+
+
+# 레시피 목록 (첫 화면, 비회원도 볼 수 있음)
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@throttle_classes([AnonRateThrottle])
+def recipe_list(request):
+    """
+    - q: 메뉴명이나 재료가 맞는 레시피만, 메뉴명에 맞은 레시피 먼저
+    - dish_type: 요리 종류가 같은 레시피만
+    - source: public이면 공공, user면 사용자 레시피만
+    - sort: owned_ratio면 보유 비율 높은 순 (비회원은 기본 정렬)
+    - page: 페이지 번호 (12개씩)
+    """
+
+    # query string 검증
+    query = RecipeQuerySerializer(data=request.query_params)
+    query.is_valid(raise_exception=True)
+    q = query.validated_data.get("q")
+    dish_type = query.validated_data.get("dish_type")
+    source = query.validated_data["source"]
+    sort = query.validated_data["sort"]
+
+    # 임베딩·원본 응답처럼 큰 컬럼은 목록에 필요 없어서 카드에 쓰는 컬럼만 조회
+    recipes = (
+        Recipe.objects.filter(is_active=True)
+        .only("recipe_id", "recipe_name", "image_url", "dish_type", "source")
+        .order_by("recipe_id")
+    )
+
+    if dish_type is not None:
+        recipes = recipes.filter(dish_type=dish_type)
+
+    if source != "all":
+        recipes = recipes.filter(source=source)
+
+    if q:
+        recipes = search_recipes(recipes, q)
+
+    # 내 재료 N/M은 로그인한 사용자에게만
+    if request.user.is_authenticated:
+        recipes = annotate_owned(recipes, get_owned_group_ids(request.user))
+        if sort == "owned_ratio":
+            # 비율이 같으면 가진 재료가 많은 레시피 먼저, 셀 재료가 없는 레시피는 맨 뒤
+            recipes = recipes.order_by(
+                F("owned_ratio").desc(nulls_last=True),
+                "-owned_cnt",
+                "recipe_id",
+            )
+
+    # 페이지 나누기 (없는 페이지면 404)
+    paginator = RecipePagination()
+    page = paginator.paginate_queryset(recipes, request)
+    serializer = RecipeListSerializer(page, many=True)
+    return paginator.get_paginated_response(serializer.data)

@@ -217,12 +217,13 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | 대상 | 기준 | 제한 | 클래스 |
 | :--- | --- | --- | --- |
 | ~~비회원 API (`/guest/recipes/`, `/ingredient-groups/`)~~ | — | v2 제외 (두 API 모두 비회원 호출 대상 아님) | — |
-| 비회원 레시피 목록·상세 | IP | 추후 결정 | 추후 결정 |
+| 비회원 레시피 목록·상세 | IP | 분당 60회 (목록·상세 합산) | `AnonRateThrottle` |
 | 요청 문장 추천 (`POST /recommendations/`, trigger=`query`) | 사용자 | 하루 30회 | `ScopedRateThrottle` (scope `recommend_query`) |
 
 ### 0.9 필터
 
-- 목록 API의 Query 필터(`trade_status`, `share_type`, `region_code`, `dish_type`, `source` 등)는 `django-filter`의 FilterSet으로 정의합니다.
+- 레시피 목록(`GET /recipes/`)의 `dish_type`, `source`는 query serializer로 검증하고 view에서 거릅니다. (`django-filter` 안 씀)
+- 그 외 목록 API의 Query 필터(`trade_status`, `share_type`, `region_code` 등)는 `django-filter`의 FilterSet으로 정의합니다.
 
 ---
 
@@ -1154,7 +1155,35 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | `POST /recommendations/` (trigger=`ingredient`) | item_id | 추천 응답과 같음 / 후보 없으면 recipes = [] |
 | `GET /recipes/` | q, dish_type, source=`all`/`public`/`user`, sort=`relevance`/`owned_ratio`, page | recipe_id, recipe_name, image_url, dish_type, source, owned_cnt, total_cnt |
 
-- `GET /recipes/` (v2, P0): 인증 `선택`, 메인(첫 화면)이자 비회원 기본 화면(레시피 목록). 비회원은 `owned_cnt`·`total_cnt`가 `null`이고 `sort=owned_ratio`를 쓸 수 없음 (`400`인지 `relevance`로 바꿀지 추후 결정)
+- `GET /recipes/` (v2, P0): 인증 `선택`, 메인(첫 화면)이자 비회원 기본 화면(레시피 목록)
+  - `q`: 메뉴명 포함 또는 유사도 0.3 이상, 재료명 일치, 재료 그룹명 일치 중 하나면 찾음. 띄어 쓴 검색어는 단어마다 찾아 모두 맞는 레시피만
+  - `sort=relevance`(기본): 메뉴명에 맞은 레시피 먼저, 그 안에서는 메뉴명이 비슷한 순, 검색어가 없으면 `recipe_id` 순
+  - `sort=owned_ratio`: 보유 비율 높은 순, 비율이 같으면 보유 재료가 많은 순, 비회원은 `relevance`로 처리 (`400` 아님)
+  - `total_cnt`: 양념과 물·육수류를 뺀 재료 수 (그룹 없는 재료도 포함, 같은 그룹은 하나로 셈)
+  - `owned_cnt`: 그중 보유한 재료 수, 비회원은 `owned_cnt`·`total_cnt` 모두 `null`
+  - **Errors**: `400 validation_error`, `404 not_found` (없는 페이지), `429 too_many_requests` (비회원)
+
+**Response `200`** (`?dish_type=반찬`)
+
+```json
+{
+  "results": [
+    {
+      "recipe_id": 2,
+      "recipe_name": "새우 두부 계란찜",
+      "image_url": "https://www.foodsafetykorea.go.kr/uploadimg/cook/10_00028_2.png",
+      "dish_type": "반찬",
+      "source": "public",
+      "owned_cnt": 3,
+      "total_cnt": 6
+    }
+  ],
+  "count": 574,
+  "page": 1,
+  "next": 2,
+  "has_next": true
+}
+```
 
 - 오늘의 냉장고 카드(REC-02): v2에서 제외, 메인(첫 화면)은 레시피 목록(REC-04) 중심입니다.
 - 레시피 화면의 "새로 추천 받기" = `trigger=refresh`(LLM 다시 호출)

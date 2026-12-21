@@ -11,7 +11,10 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from django.conf import settings
+from django.contrib.postgres.search import TrigramSimilarity
 from django.db import transaction
+from django.db.models import Case, Count, F, FloatField, Q, Value, When
+from django.db.models.functions import Cast, NullIf
 from pydantic import BaseModel
 
 from ingredients.models import SEASONING_CATEGORY, IngredientGroup
@@ -388,3 +391,63 @@ def embed_text_with_retry(text):
             last_error = error
             time.sleep(RETRY_WAIT_SECONDS)
     raise EmbeddingError(f"{RETRY_COUNT}번 시도했지만 실패했습니다: {last_error}")
+
+
+# 레시피 검색 (메뉴명 + 재료명 + 재료 그룹명)
+def search_recipes(recipes, q):
+    """
+    띄어 쓴 단어마다 찾아 모두 맞는 레시피만 남깁니다.
+
+    - recipes: 검색할 레시피 (QuerySet)
+    - q: 검색어 (예: "돼지고기 김치")
+    - 반환: 메뉴명에 맞은 레시피 먼저, 그 안에서는 메뉴명이 비슷한 순 (QuerySet)
+    """
+    name_match = Q()
+    all_match = Q()
+    for word in q.split():
+        # trigram_similar는 pg_trgm 기본 기준값(유사도 0.3 이상)을 씀
+        in_name = Q(recipe_name__icontains=word) | Q(recipe_name__trigram_similar=word)
+
+        # 재료는 포함 검색이면 "파"에 파프리카까지 걸려서 이름이 같은 것만
+        matched_ingredients = RecipeIngredient.objects.filter(
+            Q(ingredient_name=word) | Q(group__group_name=word)
+        )
+        in_ingredients = Q(recipe_id__in=matched_ingredients.values("recipe_id"))
+
+        name_match &= in_name
+        all_match &= in_name | in_ingredients
+
+    return (
+        recipes.filter(all_match)
+        .annotate(
+            name_rank=Case(When(name_match, then=Value(0)), default=Value(1)),
+            similarity=TrigramSimilarity("recipe_name", q),
+        )
+        .order_by("name_rank", "-similarity", "recipe_id")
+    )
+
+
+# 레시피마다 "내 재료 N/M" 계산
+def annotate_owned(recipes, owned_group_ids):
+    """
+    양념과 물·육수류를 뺀 재료로 보유 수를 셉니다. 같은 그룹이 여러 번 나와도 하나로 셉니다.
+
+    - recipes: 계산할 레시피 (QuerySet)
+    - owned_group_ids: 보유한 재료 그룹 ID 집합 (get_owned_group_ids 결과)
+    - 반환: owned_cnt(N), total_cnt(M), owned_ratio(N/M, M이 0이면 NULL)를 붙인 QuerySet
+    """
+    counted = Q(ingredients__is_seasoning=False) & ~Q(
+        ingredients__ingredient_name__in=NOT_COUNTED_NAMES
+    )
+    owned = counted & Q(ingredients__group_id__in=owned_group_ids)
+    no_group = counted & Q(ingredients__group_id__isnull=True)
+
+    recipes = recipes.annotate(
+        owned_cnt=Count("ingredients__group_id", filter=owned, distinct=True),
+        # 그룹이 있는 재료는 그룹으로, 없는 재료는 이름으로 셈
+        total_cnt=Count("ingredients__group_id", filter=counted, distinct=True)
+        + Count("ingredients__ingredient_name", filter=no_group, distinct=True),
+    )
+    return recipes.annotate(
+        owned_ratio=Cast(F("owned_cnt"), FloatField()) / NullIf(F("total_cnt"), 0),
+    )
