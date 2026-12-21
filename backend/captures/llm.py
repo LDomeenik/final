@@ -62,7 +62,8 @@ def call_vision_llm(image_bytes, mime, today):
             data = json.loads(response.read().decode("utf-8"))
         return data["candidates"][0]["content"]["parts"][0]["text"]
     except HTTPError as error:
-        raise RecognizeError(f"LLM 호출 실패: HTTP {error.code}") from error
+        detail = error.read().decode("utf-8", errors="replace")[:300]
+        raise RecognizeError(f"LLM 호출 실패: HTTP {error.code} {detail}") from error
     except (URLError, TimeoutError) as error:
         raise RecognizeError(f"LLM 호출 실패: {error}") from error
     except (ValueError, KeyError, IndexError) as error:

@@ -213,6 +213,6 @@ EMBEDDING_BASE_URL = os.getenv("EMBEDDING_BASE_URL", "")
 
 
 # 캡처 인식 비전 LLM (INV-01): 키·주소를 따로 넣지 않으면 임베딩과 같은 GMS(Gemini) 값을 사용
-CAPTURE_LLM_MODEL = os.getenv("CAPTURE_LLM_MODEL", "gemini-3.5-flash-lite")
+CAPTURE_LLM_MODEL = os.getenv("CAPTURE_LLM_MODEL") or "gemini-3.5-flash-lite"
 CAPTURE_LLM_API_KEY = os.getenv("CAPTURE_LLM_API_KEY") or EMBEDDING_API_KEY
 CAPTURE_LLM_BASE_URL = os.getenv("CAPTURE_LLM_BASE_URL") or EMBEDDING_BASE_URL
