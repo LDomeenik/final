@@ -560,8 +560,6 @@ def add_stock(user, group, status="active"):
         user=user,
         ingredient=ingredient,
         purchase_date=date(2026, 12, 20),
-        storage="fridge",
-        expected_expiry_date=date(2027, 12, 20),
         status=status,
     )
 
