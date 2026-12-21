@@ -18,3 +18,24 @@ export async function createInventoryItems(items) {
   const { data } = await client.post('/inventory-items/', { items })
   return data
 }
+
+// POST /inventory-items/turn-off/ -> { group_id, turned_off: [{ item_id, event_id }], message, revertible_until }
+// 칩 끄기: 그 그룹의 보관 중인 건 전부 없음 처리
+export async function turnOffGroup(groupId) {
+  const { data } = await client.post('/inventory-items/turn-off/', { group_id: groupId })
+  return data
+}
+
+// POST /inventory-items/use-oldest/ -> { group_id, item_id, event_id, remaining_lot_cnt, message, revertible_until }
+// 1건 다 씀: 그 그룹에서 가장 오래된 건 하나
+export async function useOldestItem(groupId) {
+  const { data } = await client.post('/inventory-items/use-oldest/', { group_id: groupId })
+  return data
+}
+
+// POST /inventory-events/revert/ -> { reverted: [{ event_id, reverted_event_id, item_id, item_status }] }
+// 칩 처리 되돌리기: 이벤트 여러 개를 한 번에 (하나라도 안 되면 전부 실패)
+export async function revertEvents(eventIds) {
+  const { data } = await client.post('/inventory-events/revert/', { event_ids: eventIds })
+  return data
+}

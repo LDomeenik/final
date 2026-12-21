@@ -560,3 +560,332 @@ class GetUseFirstGroupIdsTests(TestCase):
             get_use_first_group_ids(self.user),
             {self.tofu.group_id, self.leek.group_id, self.carrot.group_id},
         )
+
+
+# 재료 추가 group_id (빈 칩 다시 추가·그룹 검색 추가)
+@time_machine.travel("2026-12-21 12:00 +0900", tick=False)
+class InventoryItemCreateByGroupAPITests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(
+            email="group-add@example.com", password="pass1234!", nickname="그룹추가"
+        )
+        cls.milk = make_ingredient("우유", "유제품·계란")
+        # 같은 그룹의 다른 표준 재료 (대표 재료가 아님)
+        cls.low_fat = Ingredient.objects.create(
+            group=cls.milk.group,
+            ingredient_name="저지방우유",
+            default_storage=Ingredient.Storage.FRIDGE,
+            fridge_days=7,
+            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+            quantity_mode=Ingredient.QuantityMode.PRESENCE,
+        )
+        cls.url = reverse("inventory_item_list")
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def test_group_id면_그룹과_같은_이름의_재료로_저장(self):
+        response = self.client.post(
+            self.url, {"items": [{"group_id": self.milk.group_id}]}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 201)
+        [created] = response.json()["created_items"]
+        self.assertEqual(created["ingredient"]["ingredient_id"], self.milk.pk)
+        self.assertEqual(created["purchase_date"], "2026-12-21")
+
+    def test_응답에_등록_이벤트와_되돌리기_시각(self):
+        response = self.client.post(
+            self.url, {"items": [{"group_id": self.milk.group_id}]}, format="json"
+        )
+
+        data = response.json()
+        event = InventoryEvent.objects.get(event_type=InventoryEvent.EventType.CREATED)
+        self.assertEqual(data["created_items"][0]["event_id"], event.event_id)
+        self.assertEqual(data["revertible_until"], "2026-12-22T12:00:00+09:00")
+
+    def test_group_id와_ingredient_id를_둘_다_보내면_400(self):
+        body = {"items": [{"group_id": self.milk.group_id, "ingredient_id": self.milk.pk}]}
+
+        response = self.client.post(self.url, body, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("items.0.group_id", response.json()["error"]["fields"])
+
+    def test_둘_다_없으면_400(self):
+        response = self.client.post(self.url, {"items": [{}]}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("items.0.group_id", response.json()["error"]["fields"])
+
+    def test_없는_그룹이면_400(self):
+        response = self.client.post(self.url, {"items": [{"group_id": 999999}]}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("items.0.group_id", response.json()["error"]["fields"])
+
+
+# 칩 처리 API 공통 준비 (칩 끄기·1건 다 씀·되돌리기)
+class ChipActionTestBase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.user = User.objects.create_user(
+            email="chip@example.com", password="pass1234!", nickname="칩주인"
+        )
+        cls.other = User.objects.create_user(
+            email="chip-other@example.com", password="pass1234!", nickname="다른사람"
+        )
+        cls.tofu = make_ingredient("두부", "가공식품")
+        cls.egg = make_ingredient("계란", "유제품·계란")
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+
+    def make_item(self, ingredient, purchase_date, user=None):
+        # 실제 등록 함수로 (created 이벤트 포함)
+        [item] = create_inventory_items(
+            user or self.user, [{"ingredient": ingredient, "purchase_date": purchase_date}]
+        )
+        return item
+
+
+# 칩 끄기 API (POST /api/v1/inventory-items/turn-off/)
+@time_machine.travel("2026-12-21 12:00 +0900", tick=False)
+class TurnOffAPITests(ChipActionTestBase):
+    url = reverse("inventory_item_turn_off")
+
+    def test_그룹의_active_건을_전부_없음_처리(self):
+        first = self.make_item(self.tofu, date(2026, 12, 10))
+        second = self.make_item(self.tofu, date(2026, 12, 15))
+        egg = self.make_item(self.egg, date(2026, 12, 10))
+
+        response = self.client.post(self.url, {"group_id": self.tofu.group_id}, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual([row["item_id"] for row in data["turned_off"]], [first.pk, second.pk])
+        self.assertEqual(data["message"], "두부 없음 처리")
+        self.assertIsNone(data["score"])
+        self.assertEqual(data["revertible_until"], "2026-12-22T12:00:00+09:00")
+
+        for item in (first, second):
+            item.refresh_from_db()
+            self.assertEqual(item.status, InventoryItem.Status.USED_UP)
+            self.assertEqual(item.events.last().event_type, InventoryEvent.EventType.TURNED_OFF)
+        egg.refresh_from_db()
+        self.assertEqual(egg.status, InventoryItem.Status.ACTIVE)  # 다른 그룹은 그대로
+
+    def test_끄고_나면_빈_칩이_됨(self):
+        self.make_item(self.tofu, date(2026, 12, 10))
+
+        self.client.post(self.url, {"group_id": self.tofu.group_id}, format="json")
+
+        response = self.client.get(reverse("inventory_item_list"))
+        self.assertEqual(
+            [group["group_id"] for group in response.json()["recently_used"]],
+            [self.tofu.group_id],
+        )
+
+    def test_active_건이_없으면_409(self):
+        response = self.client.post(self.url, {"group_id": self.tofu.group_id}, format="json")
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"]["code"], "conflict")
+
+    def test_다른_사람의_재고는_끄지_않음(self):
+        others = self.make_item(self.tofu, date(2026, 12, 10), user=self.other)
+
+        response = self.client.post(self.url, {"group_id": self.tofu.group_id}, format="json")
+
+        self.assertEqual(response.status_code, 409)
+        others.refresh_from_db()
+        self.assertEqual(others.status, InventoryItem.Status.ACTIVE)
+
+    def test_group_id가_없으면_400(self):
+        response = self.client.post(self.url, {}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("group_id", response.json()["error"]["fields"])
+
+    def test_로그인하지_않으면_401(self):
+        self.client.force_authenticate(user=None)
+
+        response = self.client.post(self.url, {"group_id": self.tofu.group_id}, format="json")
+
+        self.assertEqual(response.status_code, 401)
+
+
+# 1건 다 씀 API (POST /api/v1/inventory-items/use-oldest/)
+@time_machine.travel("2026-12-21 12:00 +0900", tick=False)
+class UseOldestAPITests(ChipActionTestBase):
+    url = reverse("inventory_item_use_oldest")
+
+    def test_가장_오래된_건부터_다_씀(self):
+        newer = self.make_item(self.tofu, date(2026, 12, 15))
+        older = self.make_item(self.tofu, date(2026, 12, 10))
+
+        response = self.client.post(self.url, {"group_id": self.tofu.group_id}, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["item_id"], older.pk)
+        self.assertEqual(data["status"], "used_up")
+        self.assertEqual(data["remaining_lot_cnt"], 1)
+        self.assertEqual(data["message"], "두부 1건 다 씀")
+        self.assertIsNone(data["score"])
+
+        older.refresh_from_db()
+        newer.refresh_from_db()
+        self.assertEqual(older.status, InventoryItem.Status.USED_UP)
+        self.assertEqual(newer.status, InventoryItem.Status.ACTIVE)
+        self.assertEqual(older.events.last().event_type, InventoryEvent.EventType.USED_UP)
+
+    def test_같은_날이면_먼저_넣은_건(self):
+        first = self.make_item(self.tofu, date(2026, 12, 10))
+        self.make_item(self.tofu, date(2026, 12, 10))
+
+        response = self.client.post(self.url, {"group_id": self.tofu.group_id}, format="json")
+
+        self.assertEqual(response.json()["item_id"], first.pk)
+
+    def test_마지막_건이면_남은_건수_0(self):
+        self.make_item(self.tofu, date(2026, 12, 10))
+
+        response = self.client.post(self.url, {"group_id": self.tofu.group_id}, format="json")
+
+        self.assertEqual(response.json()["remaining_lot_cnt"], 0)
+
+    def test_active_건이_없으면_409(self):
+        response = self.client.post(self.url, {"group_id": self.tofu.group_id}, format="json")
+
+        self.assertEqual(response.status_code, 409)
+
+
+# 칩 처리 되돌리기 API (POST /api/v1/inventory-events/revert/)
+class RevertEventsAPITests(ChipActionTestBase):
+    url = reverse("inventory_event_revert")
+
+    def turn_off(self, group_id):
+        return self.client.post(
+            reverse("inventory_item_turn_off"), {"group_id": group_id}, format="json"
+        ).json()
+
+    def revert(self, event_ids):
+        return self.client.post(self.url, {"event_ids": event_ids}, format="json")
+
+    def test_칩_끄기를_되돌리면_같은_행이_원래_날짜로_active(self):
+        first = self.make_item(self.tofu, date(2026, 12, 10))
+        second = self.make_item(self.tofu, date(2026, 12, 15))
+        event_ids = [row["event_id"] for row in self.turn_off(self.tofu.group_id)["turned_off"]]
+
+        response = self.revert(event_ids)
+
+        self.assertEqual(response.status_code, 200)
+        reverted = response.json()["reverted"]
+        self.assertEqual([row["event_id"] for row in reverted], event_ids)
+        self.assertEqual({row["item_status"] for row in reverted}, {"active"})
+        for item, day in ((first, date(2026, 12, 10)), (second, date(2026, 12, 15))):
+            item.refresh_from_db()
+            self.assertEqual(item.status, InventoryItem.Status.ACTIVE)
+            self.assertEqual(item.purchase_date, day)
+            last = item.events.last()
+            self.assertEqual(last.event_type, InventoryEvent.EventType.REVERTED)
+            self.assertIn(last.reverted_event_id, event_ids)
+
+    def test_1건_다_씀_되돌리기(self):
+        item = self.make_item(self.tofu, date(2026, 12, 10))
+        data = self.client.post(
+            reverse("inventory_item_use_oldest"), {"group_id": self.tofu.group_id}, format="json"
+        ).json()
+
+        response = self.revert([data["event_id"]])
+
+        self.assertEqual(response.status_code, 200)
+        item.refresh_from_db()
+        self.assertEqual(item.status, InventoryItem.Status.ACTIVE)
+
+    def test_빈_칩_추가를_되돌리면_등록_취소(self):
+        data = self.client.post(
+            reverse("inventory_item_list"),
+            {"items": [{"group_id": self.tofu.group_id}]},
+            format="json",
+        ).json()
+        [created] = data["created_items"]
+
+        response = self.revert([created["event_id"]])
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["reverted"][0]["item_status"], "cancelled")
+        self.assertFalse(InventoryItem.objects.filter(status=InventoryItem.Status.ACTIVE).exists())
+
+    def test_24시간이_지나면_409(self):
+        with time_machine.travel("2026-12-20 10:00 +0900", tick=False):
+            self.make_item(self.tofu, date(2026, 12, 10))
+            event_ids = [row["event_id"] for row in self.turn_off(self.tofu.group_id)["turned_off"]]
+
+        with time_machine.travel("2026-12-21 10:00:01 +0900", tick=False):
+            response = self.revert(event_ids)
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"]["code"], "revert_not_allowed")
+
+    def test_두_번_되돌리면_409(self):
+        self.make_item(self.tofu, date(2026, 12, 10))
+        event_ids = [row["event_id"] for row in self.turn_off(self.tofu.group_id)["turned_off"]]
+        self.revert(event_ids)
+
+        response = self.revert(event_ids)
+
+        self.assertEqual(response.status_code, 409)
+
+    def test_이후에_다른_처리가_있으면_409(self):
+        # 등록 → 칩 끄기 순서에서 등록 이벤트를 되돌리려 하면 거부
+        item = self.make_item(self.tofu, date(2026, 12, 10))
+        created_id = item.events.get(event_type=InventoryEvent.EventType.CREATED).event_id
+        self.turn_off(self.tofu.group_id)
+
+        response = self.revert([created_id])
+
+        self.assertEqual(response.status_code, 409)
+
+    def test_점수가_걸린_처리는_409(self):
+        item = self.make_item(self.tofu, date(2026, 12, 10))
+        item.status = InventoryItem.Status.USED_UP
+        item.save(update_fields=["status"])
+        consumed = InventoryEvent.objects.create(
+            item=item,
+            event_type=InventoryEvent.EventType.CONSUMED,
+            effective_date=date(2026, 12, 21),
+        )
+
+        response = self.revert([consumed.event_id])
+
+        self.assertEqual(response.status_code, 409)
+
+    def test_하나라도_안_되면_전부_되돌리지_않음(self):
+        tofu = self.make_item(self.tofu, date(2026, 12, 10))
+        tofu_events = [row["event_id"] for row in self.turn_off(self.tofu.group_id)["turned_off"]]
+        egg = self.make_item(self.egg, date(2026, 12, 10))
+        egg_created = egg.events.get().event_id
+        self.turn_off(self.egg.group_id)  # 계란 등록 이벤트는 이제 되돌릴 수 없음
+
+        response = self.revert([*tofu_events, egg_created])
+
+        self.assertEqual(response.status_code, 409)
+        tofu.refresh_from_db()
+        self.assertEqual(tofu.status, InventoryItem.Status.USED_UP)  # 두부도 그대로
+
+    def test_다른_사람의_이벤트면_404(self):
+        others = self.make_item(self.tofu, date(2026, 12, 10), user=self.other)
+
+        response = self.revert([others.events.get().event_id])
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_비었거나_중복이면_400(self):
+        self.assertEqual(self.revert([]).status_code, 400)
+        self.assertEqual(self.revert([1, 1]).status_code, 400)

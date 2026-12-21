@@ -10,7 +10,9 @@ from django.db import transaction
 from django.db.models import Max, Min, Prefetch
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from rest_framework.exceptions import NotFound
 
+from common.exceptions import ConflictError, RevertNotAllowed
 from ingredients.models import SEASONING_CATEGORY, Ingredient, IngredientGroup
 from scores.models import ScoreRule
 
@@ -52,6 +54,22 @@ def get_available_storages(ingredient):
     ]
 
 
+# 그룹의 대표 표준 재료 (그룹과 같은 이름, 없으면 ID가 가장 작은 재료)
+def get_representative_ingredient(group):
+    """
+    group_id로 추가할 때 저장할 표준 재료를 고릅니다. (API 명세 INV-03 group_id)
+
+    - group: 재료 그룹 (IngredientGroup)
+    - 반환: 표준 재료 (Ingredient), 그룹에 재료가 없으면 None
+    """
+
+    ingredients = Ingredient.objects.filter(group=group).select_related("group")
+    return (
+        ingredients.filter(ingredient_name=group.group_name).first()
+        or ingredients.order_by("ingredient_id").first()
+    )
+
+
 # 재고 등록 (재료 직접 추가, 이후 캡처 확정·빈 칩 다시 추가에서도 재사용)
 @transaction.atomic
 def create_inventory_items(user, items):
@@ -77,11 +95,12 @@ def create_inventory_items(user, items):
         )
 
         # created 이벤트 (되돌리기·등록 취소의 기준)
-        InventoryEvent.objects.create(
+        event = InventoryEvent.objects.create(
             item=item,
             event_type=InventoryEvent.EventType.CREATED,
             effective_date=today,
         )
+        item.created_event_id = event.event_id  # 응답의 event_id (빈 칩 추가 되돌리기용)
 
         created_items.append(item)
 
@@ -107,11 +126,11 @@ def get_active_items(user):
 # 빈 칩 기준: 최근 며칠 안에 다 쓴 재료 그룹 (기능 명세 INV-04)
 RECENTLY_USED_DAYS = 14
 
-# 없음 처리 이벤트 (요리 완료 / 1건 다 씀 / 칩 끄기, turned_off는 #52에서 선택지에 추가)
+# 없음 처리 이벤트 (요리 완료 / 1건 다 씀 / 칩 끄기)
 FINISH_EVENT_TYPES = [
     InventoryEvent.EventType.CONSUMED,
     InventoryEvent.EventType.USED_UP,
-    "turned_off",
+    InventoryEvent.EventType.TURNED_OFF,
 ]
 
 
@@ -194,6 +213,176 @@ def calculate_revertible_until(processed_at):
 
     until = min(local + timedelta(hours=REVERT_HOURS), week_deadline)
     return until.replace(microsecond=0)
+
+
+# ---------- 칩 처리: 칩 끄기·1건 다 씀·되돌리기 (INV-06) ----------
+
+
+# 칩 처리 되돌리기 가능 시각 (점수 없는 처리: 처리 + 24시간, INV-06)
+def calculate_chip_revertible_until(processed_at):
+    """
+    - processed_at: 처리 시각 (aware datetime)
+    - 반환: 한국 시간 aware datetime (초 단위)
+    """
+    local = timezone.localtime(processed_at)
+    return (local + timedelta(hours=REVERT_HOURS)).replace(microsecond=0)
+
+
+# 칩 끄기 (그 그룹의 내 active 건 전부 없음 처리, 점수 없음)
+@transaction.atomic
+def turn_off_group(user, group, today=None):
+    """
+    재료 그룹의 보관 중인 건을 모두 없음 처리하고 건마다 turned_off 이벤트를 기록합니다.
+
+    - user: 재고 주인 (User)
+    - group: 재료 그룹 (IngredientGroup)
+    - today: 처리 날짜 (None이면 오늘, 테스트용)
+    - 반환: [(재고, 이벤트), ...] item_id 순
+    """
+
+    today = today or timezone.localdate()
+
+    # item_id 순으로 잠금 (같은 그룹을 동시에 끄면 뒤 요청은 앞 요청이 끝난 뒤 빈 목록을 받음)
+    items = list(
+        InventoryItem.objects.select_for_update(of=("self",))
+        .filter(user=user, status=InventoryItem.Status.ACTIVE, ingredient__group=group)
+        .order_by("item_id")
+    )
+    if not items:
+        raise ConflictError("이미 처리된 재료예요.")
+
+    results = []
+    for item in items:
+        item.status = InventoryItem.Status.USED_UP
+        item.save(update_fields=["status", "updated_at"])
+        event = InventoryEvent.objects.create(
+            item=item,
+            event_type=InventoryEvent.EventType.TURNED_OFF,
+            effective_date=today,
+        )
+        results.append((item, event))
+
+    return results
+
+
+# 가장 오래된 1건 다 씀 (칩 메뉴 1건 다 씀, REC-05 요리 완료도 이 함수를 씀)
+@transaction.atomic
+def use_oldest_item(user, group, event_type=InventoryEvent.EventType.USED_UP, today=None):
+    """
+    재료 그룹의 보관 중인 건 중 넣은 날짜 → item_id 순으로 첫 건을 다 씀 처리합니다.
+
+    - user: 재고 주인 (User)
+    - group: 재료 그룹 (IngredientGroup)
+    - event_type: used_up (칩 메뉴) / consumed (요리 완료)
+    - today: 처리 날짜 (None이면 오늘, 테스트용)
+    - 반환: (재고, 이벤트, 남은 active 건수)
+    """
+
+    today = today or timezone.localdate()
+
+    # 첫 건만 잠금 (동시에 같은 건을 고르면 뒤 요청은 잠금이 풀린 뒤 상태가 바뀐 걸 보고 빠짐)
+    item = (
+        InventoryItem.objects.select_for_update(of=("self",))
+        .filter(user=user, status=InventoryItem.Status.ACTIVE, ingredient__group=group)
+        .order_by("purchase_date", "item_id")
+        .first()
+    )
+    if item is None:
+        raise ConflictError("이미 처리된 재료예요.")
+
+    item.status = InventoryItem.Status.USED_UP
+    item.save(update_fields=["status", "updated_at"])
+    event = InventoryEvent.objects.create(item=item, event_type=event_type, effective_date=today)
+
+    remaining = InventoryItem.objects.filter(
+        user=user, status=InventoryItem.Status.ACTIVE, ingredient__group=group
+    ).count()
+    return item, event, remaining
+
+
+# 칩 처리 되돌리기로 되돌릴 수 있는 이벤트와 되돌린 뒤 재고 상태 (P0: 점수 없는 이벤트만)
+REVERT_TARGET_STATUS = {
+    InventoryEvent.EventType.TURNED_OFF: InventoryItem.Status.ACTIVE,
+    InventoryEvent.EventType.USED_UP: InventoryItem.Status.ACTIVE,
+    InventoryEvent.EventType.CREATED: InventoryItem.Status.CANCELLED,  # 빈 칩·직접 추가 취소
+}
+
+# 원래 이벤트가 만든 재고 상태 (되돌리기 직전에 재고가 이 상태여야 함)
+EVENT_RESULT_STATUS = {
+    InventoryEvent.EventType.TURNED_OFF: InventoryItem.Status.USED_UP,
+    InventoryEvent.EventType.USED_UP: InventoryItem.Status.USED_UP,
+    InventoryEvent.EventType.CREATED: InventoryItem.Status.ACTIVE,
+}
+
+
+# 칩 처리 되돌리기 (여러 이벤트를 한 트랜잭션으로, 하나라도 안 되면 전부 실패)
+@transaction.atomic
+def revert_events(user, event_ids, now=None):
+    """
+    칩 끄기·1건 다 씀·빈 칩 추가를 되돌립니다. 같은 재고 행이 원래 넣은 날짜 그대로 돌아옵니다.
+
+    - user: 재고 주인 (User)
+    - event_ids: 되돌릴 이벤트 ID 목록 (중복 없음, serializer가 확인)
+    - now: 기준 시각 (None이면 지금, 테스트용)
+    - 반환: [(원래 이벤트, reverted 이벤트, 재고), ...] event_ids 순
+    """
+
+    now = now or timezone.now()
+
+    # 이벤트 조회: 하나라도 없거나 남의 것이면 404 (남의 이벤트가 있는지 알려 주지 않음)
+    events = {
+        event.event_id: event
+        for event in InventoryEvent.objects.filter(event_id__in=event_ids, item__user=user)
+    }
+    if len(events) != len(event_ids):
+        raise NotFound("되돌릴 처리를 찾을 수 없어요.")
+
+    # 재고 행을 item_id 순으로 잠근 뒤 검사 (동시에 되돌리기·다른 처리가 들어와도 순서대로)
+    item_ids = sorted({event.item_id for event in events.values()})
+    items = {
+        item.item_id: item
+        for item in InventoryItem.objects.select_for_update(of=("self",))
+        .filter(item_id__in=item_ids)
+        .order_by("item_id")
+    }
+
+    # 재고마다 마지막 이벤트 (잠근 뒤에 읽어야 그 사이 다른 처리를 놓치지 않음)
+    latest_event_ids = dict(
+        InventoryEvent.objects.filter(item_id__in=item_ids)
+        .values("item_id")
+        .annotate(latest=Max("event_id"))
+        .values_list("item_id", "latest")
+    )
+
+    # 검사: 하나라도 어기면 전부 실패
+    for event in events.values():
+        item = items[event.item_id]
+        if event.event_type not in REVERT_TARGET_STATUS:
+            raise RevertNotAllowed("점수가 걸린 처리는 되돌릴 수 없어요.")
+        if now - event.created_at > timedelta(hours=REVERT_HOURS):
+            raise RevertNotAllowed("처리한 지 24시간이 지나 되돌릴 수 없어요.")
+        # 이미 되돌렸거나(reverted가 마지막) 이후 다른 처리가 있으면 마지막 이벤트가 아님
+        if latest_event_ids[event.item_id] != event.event_id:
+            raise RevertNotAllowed("이미 되돌렸거나 이후에 다른 처리가 있어요.")
+        if item.status != EVENT_RESULT_STATUS[event.event_type]:
+            raise RevertNotAllowed("이미 되돌렸거나 이후에 다른 처리가 있어요.")
+
+    # 처리: 상태 되돌리기 + reverted 이벤트 (점수·집계는 원래 날짜로)
+    results = []
+    for event_id in event_ids:
+        event = events[event_id]
+        item = items[event.item_id]
+        item.status = REVERT_TARGET_STATUS[event.event_type]
+        item.save(update_fields=["status", "updated_at"])
+        reverted = InventoryEvent.objects.create(
+            item=item,
+            event_type=InventoryEvent.EventType.REVERTED,
+            reverted_event=event,
+            effective_date=event.effective_date,
+        )
+        results.append((event, reverted, item))
+
+    return results
 
 
 # ---------- v2 공통 함수: 보유·먼저 쓸 재료 (REC-01·03·04에서 사용) ----------

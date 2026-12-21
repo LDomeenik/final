@@ -10,6 +10,7 @@ from rest_framework import serializers
 from ingredients.models import Ingredient, IngredientGroup
 
 from .models import InventoryItem
+from .services import get_representative_ingredient
 
 # 한 번에 추가할 수 있는 재료 수 (API 명세 INV-03)
 MAX_ITEMS = 20
@@ -21,14 +22,25 @@ class InventoryItemCreateSerializer(serializers.Serializer):
     재료 1건의 입력을 검증하고, 저장에 필요한 값으로 바꿉니다.
     정의하지 않은 필드(quantity, unit, price, storage 등)는 무시합니다.
 
-    - ingredient_id: 표준 재료 ID (필수, group_id로 추가는 #51)
+    - group_id: 재료 그룹 ID (ingredient_id와 둘 중 하나, 그룹의 대표 표준 재료로 저장)
+    - ingredient_id: 표준 재료 ID (group_id와 둘 중 하나)
     - purchase_date: 넣은 날짜 (생략하면 오늘, 미래 불가)
     """
 
     # 필드 정의: 형식 검사
+    group_id = serializers.PrimaryKeyRelatedField(
+        queryset=IngredientGroup.objects.all(),
+        source="group",
+        required=False,
+        error_messages={
+            "does_not_exist": "목록에 없는 재료예요.",
+            "incorrect_type": "재료 ID가 올바르지 않아요.",
+        },
+    )
     ingredient_id = serializers.PrimaryKeyRelatedField(
         queryset=Ingredient.objects.select_related("group"),
         source="ingredient",  # 검증 후 validated_data에는 "ingredient"(객체)로 들어감
+        required=False,
         error_messages={
             "does_not_exist": "목록에 없는 재료예요.",
             "incorrect_type": "재료 ID가 올바르지 않아요.",
@@ -36,18 +48,31 @@ class InventoryItemCreateSerializer(serializers.Serializer):
     )
     purchase_date = serializers.DateField(required=False)
 
-    # 넣은 날짜: 생략하면 오늘, 미래는 거부
+    # 재료(그룹·표준 재료 중 하나)와 넣은 날짜 검사
     def validate(self, attrs):
+        group = attrs.get("group")
+        ingredient = attrs.get("ingredient")
+
+        if (group is None) == (ingredient is None):
+            raise serializers.ValidationError(
+                {"group_id": "재료 그룹과 표준 재료 중 하나만 보내 주세요."}
+            )
+
+        # group_id로 오면 그룹의 대표 표준 재료로 저장
+        if group is not None:
+            ingredient = get_representative_ingredient(group)
+            if ingredient is None:
+                raise serializers.ValidationError({"group_id": "목록에 없는 재료예요."})
+
         today = timezone.localdate()
         purchase_date = attrs.get("purchase_date") or today
-
         if purchase_date > today:
             raise serializers.ValidationError(
                 {"purchase_date": "넣은 날짜는 오늘 이후로 정할 수 없어요."}
             )
 
         # 서비스 함수가 받을 모양으로 정리
-        return {"ingredient": attrs["ingredient"], "purchase_date": purchase_date}
+        return {"ingredient": ingredient, "purchase_date": purchase_date}
 
 
 # 재료 직접 추가: 여러 건 (1~20건)
@@ -121,3 +146,46 @@ class RecentlyUsedGroupSerializer(serializers.ModelSerializer):
     class Meta:
         model = IngredientGroup
         fields = ["group_id", "group_name", "category", "icon", "last_used_at"]
+
+
+# 재료 추가 응답의 재고 1건 (내 재료 형식 + 등록 이벤트 ID)
+class CreatedInventoryItemSerializer(InventoryItemSerializer):
+    """
+    event_id는 create_inventory_items()가 붙여 둔 등록(created) 이벤트 ID입니다.
+    빈 칩 추가를 되돌릴 때 POST /inventory-events/revert/에 보냅니다.
+    """
+
+    event_id = serializers.IntegerField(source="created_event_id", read_only=True)
+
+    class Meta(InventoryItemSerializer.Meta):
+        fields = [*InventoryItemSerializer.Meta.fields, "event_id"]
+
+
+# 칩 끄기·1건 다 씀 요청 (재료 그룹 하나)
+class GroupActionSerializer(serializers.Serializer):
+    """
+    - group_id: 재료 그룹 ID
+    """
+
+    group_id = serializers.PrimaryKeyRelatedField(
+        queryset=IngredientGroup.objects.all(),
+        source="group",
+        error_messages={
+            "does_not_exist": "목록에 없는 재료예요.",
+            "incorrect_type": "재료 ID가 올바르지 않아요.",
+        },
+    )
+
+
+# 칩 처리 되돌리기 요청
+class RevertEventsSerializer(serializers.Serializer):
+    """
+    - event_ids: 되돌릴 이벤트 ID 목록 (1개 이상, 중복 불가, 칩 끄기면 여러 개)
+    """
+
+    event_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), min_length=1)
+
+    def validate_event_ids(self, value):
+        if len(set(value)) != len(value):
+            raise serializers.ValidationError("같은 처리가 두 번 들어 있어요.")
+        return value
