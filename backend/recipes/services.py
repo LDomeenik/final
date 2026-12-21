@@ -13,7 +13,8 @@ from urllib.request import Request, urlopen
 from django.conf import settings
 from django.contrib.postgres.search import TrigramSimilarity
 from django.db import transaction
-from django.db.models import Case, Q, Value, When
+from django.db.models import Case, Count, F, FloatField, Q, Value, When
+from django.db.models.functions import Cast, NullIf
 from pydantic import BaseModel
 
 from ingredients.models import IngredientGroup
@@ -427,4 +428,30 @@ def search_recipes(recipes, q):
             similarity=TrigramSimilarity("recipe_name", q),
         )
         .order_by("name_rank", "-similarity", "recipe_id")
+    )
+
+
+# 레시피마다 "내 재료 N/M" 계산
+def annotate_owned(recipes, owned_group_ids):
+    """
+    양념과 물·육수류를 뺀 재료로 보유 수를 셉니다. 같은 그룹이 여러 번 나와도 하나로 셉니다.
+
+    - recipes: 계산할 레시피 (QuerySet)
+    - owned_group_ids: 보유한 재료 그룹 ID 집합 (get_owned_group_ids 결과)
+    - 반환: owned_cnt(N), total_cnt(M), owned_ratio(N/M, M이 0이면 NULL)를 붙인 QuerySet
+    """
+    counted = Q(ingredients__is_seasoning=False) & ~Q(
+        ingredients__ingredient_name__in=NOT_COUNTED_NAMES
+    )
+    owned = counted & Q(ingredients__group_id__in=owned_group_ids)
+    no_group = counted & Q(ingredients__group_id__isnull=True)
+
+    recipes = recipes.annotate(
+        owned_cnt=Count("ingredients__group_id", filter=owned, distinct=True),
+        # 그룹이 있는 재료는 그룹으로, 없는 재료는 이름으로 셈
+        total_cnt=Count("ingredients__group_id", filter=counted, distinct=True)
+        + Count("ingredients__ingredient_name", filter=no_group, distinct=True),
+    )
+    return recipes.annotate(
+        owned_ratio=Cast(F("owned_cnt"), FloatField()) / NullIf(F("total_cnt"), 0),
     )
