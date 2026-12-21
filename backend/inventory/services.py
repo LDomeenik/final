@@ -7,11 +7,11 @@ import math
 from datetime import datetime, time, timedelta
 
 from django.db import transaction
-from django.db.models import Min, Prefetch
+from django.db.models import Max, Min, Prefetch
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from ingredients.models import SEASONING_CATEGORY, Ingredient
+from ingredients.models import SEASONING_CATEGORY, Ingredient, IngredientGroup
 from scores.models import ScoreRule
 
 from .models import InventoryEvent, InventoryItem
@@ -101,6 +101,48 @@ def get_active_items(user):
         InventoryItem.objects.filter(user=user, status=InventoryItem.Status.ACTIVE)
         .select_related("ingredient__group")
         .order_by("purchase_date", "ingredient__group__group_name", "item_id")
+    )
+
+
+# 빈 칩 기준: 최근 며칠 안에 다 쓴 재료 그룹 (기능 명세 INV-04)
+RECENTLY_USED_DAYS = 14
+
+# 없음 처리 이벤트 (요리 완료 / 1건 다 씀 / 칩 끄기, turned_off는 #52에서 선택지에 추가)
+FINISH_EVENT_TYPES = [
+    InventoryEvent.EventType.CONSUMED,
+    InventoryEvent.EventType.USED_UP,
+    "turned_off",
+]
+
+
+# 빈 칩 (지금 active 건이 없고 최근 14일 안에 없음 처리된 재료 그룹)
+def get_recently_used_groups(user, today=None):
+    """
+    지금 보관 중인 건이 없고, 최근 14일 안에 마지막 건이 없음 처리된 재료 그룹을 조회합니다.
+
+    - user: 재고 주인 (User)
+    - today: 기준 날짜 (None이면 오늘, 테스트용)
+    - 반환: 마지막 처리 시각 최신순 쿼리셋 (QuerySet[IngredientGroup], last_used_at 포함)
+    """
+
+    today = today or timezone.localdate()
+    since = today - timedelta(days=RECENTLY_USED_DAYS - 1)  # 오늘 포함 14일 (12-21이면 12-08부터)
+
+    # 지금 보관 중인 건이 있는 그룹 (빈 칩이 아니라 일반 칩으로 보임)
+    active_group_ids = InventoryItem.objects.filter(
+        user=user, status=InventoryItem.Status.ACTIVE
+    ).values("ingredient__group_id")
+
+    # 한 filter() 안에 조건을 모아야 같은 이벤트 행에 모든 조건이 걸리고, Max도 그 행들로 계산됨
+    return (
+        IngredientGroup.objects.filter(
+            ingredients__inventory_items__user=user,
+            ingredients__inventory_items__events__event_type__in=FINISH_EVENT_TYPES,
+            ingredients__inventory_items__events__effective_date__gte=since,
+        )
+        .exclude(group_id__in=active_group_ids)
+        .annotate(last_used_at=Max("ingredients__inventory_items__events__created_at"))
+        .order_by("-last_used_at", "group_name")
     )
 
 

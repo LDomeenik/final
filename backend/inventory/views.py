@@ -7,8 +7,17 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .serializers import InventoryItemBulkCreateSerializer, InventoryItemSerializer
-from .services import create_inventory_items, get_active_items
+from .serializers import (
+    InventoryItemBulkCreateSerializer,
+    InventoryItemSerializer,
+    RecentlyUsedGroupSerializer,
+)
+from .services import (
+    create_inventory_items,
+    get_active_items,
+    get_recently_used_groups,
+    get_use_first_group_ids,
+)
 
 
 # 재고 목록 (GET: 내 재료 INV-04 / POST: 재료 직접 추가 INV-03)
@@ -18,9 +27,15 @@ def inventory_item_list(request):
     if request.method == "GET":
         items = list(get_active_items(request.user))
 
+        # 먼저 쓸 재료는 한 번만 계산해서 모든 건이 같은 결과를 씀 (추천·점수와 같은 함수)
+        context = {"use_first_group_ids": get_use_first_group_ids(request.user)}
+
         response_data = {
             "summary": {"total_count": len(items)},
-            "results": InventoryItemSerializer(items, many=True).data,
+            "results": InventoryItemSerializer(items, many=True, context=context).data,
+            "recently_used": RecentlyUsedGroupSerializer(
+                get_recently_used_groups(request.user), many=True
+            ).data,
         }
 
         return Response(response_data)
