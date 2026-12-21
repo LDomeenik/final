@@ -99,3 +99,54 @@ class FeedCardSerializer(serializers.ModelSerializer):
 
     def get_recipe(self, post):
         return get_recipe_summary(post.feed_detail)
+
+
+# 게시글 상세 (GET /posts/{post_id}/, 작성·수정 응답도 같은 모양)
+class PostDetailSerializer(serializers.ModelSerializer):
+    author = AuthorSerializer(read_only=True)
+    images = serializers.SerializerMethodField()
+    is_mine = serializers.SerializerMethodField()
+    feed = serializers.SerializerMethodField()
+
+    # 아직 연결 전이라 항상 0과 false (reaction: COM-08, comment: COM-07)
+    reaction_cnt = serializers.IntegerField(read_only=True, default=0)
+    is_reacted = serializers.BooleanField(read_only=True, default=False)
+    comment_cnt = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = Post
+        fields = [
+            "post_id",
+            "board",
+            "author",
+            "content",
+            "images",
+            "reaction_cnt",
+            "is_reacted",
+            "comment_cnt",
+            "is_mine",
+            "created_at",
+            "feed",
+        ]
+
+    # image_path는 수정 화면에서 남길 사진을 다시 보낼 때 사용
+    def get_images(self, post):
+        images = []
+        for image in post.images.all():
+            images.append(
+                {
+                    "image_path": image.image_path,
+                    "url": get_image_url(image.image_path, self.context["request"]),
+                }
+            )
+        return images
+
+    def get_is_mine(self, post):
+        return post.author_id == self.context["request"].user.id
+
+    def get_feed(self, post):
+        return {
+            "feed_type": post.feed_detail.feed_type,
+            "completion_badge": get_completion_badge(post.feed_detail),
+            "recipe": get_recipe_summary(post.feed_detail),
+        }

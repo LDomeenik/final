@@ -8,4 +8,5 @@ from . import views
 
 urlpatterns = [
     path("posts/feed/", views.feed_list, name="feed_list"),
+    path("posts/<int:post_id>/", views.post_detail, name="post_detail"),
 ]

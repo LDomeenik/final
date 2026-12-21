@@ -6,19 +6,23 @@
   <article class="card overflow-hidden">
     <AuthorLine :author="post.author" :created-at="post.created_at" class="p-3" />
 
-    <!-- 사진이 없으면 같은 크기의 빈칸 -->
-    <img
-      v-if="post.thumbnail_url"
-      :src="post.thumbnail_url"
-      :alt="`${post.author.nickname}님이 올린 요리 사진`"
-      loading="lazy"
-      class="feed-image"
-    />
-    <div v-else class="feed-image"></div>
+    <!-- 사진과 본문을 누르면 상세로 (사진이 없으면 같은 크기의 빈칸) -->
+    <RouterLink :to="detailLink">
+      <img
+        v-if="post.thumbnail_url"
+        :src="post.thumbnail_url"
+        :alt="`${post.author.nickname}님이 올린 요리 사진`"
+        loading="lazy"
+        class="feed-image"
+      />
+      <div v-else class="feed-image"></div>
+    </RouterLink>
 
     <div class="card-body">
       <CompletionBadge :badge="post.completion_badge" class="mb-2" />
-      <p class="feed-content mb-2">{{ post.content_preview }}</p>
+      <RouterLink :to="detailLink" class="feed-content d-block text-body mb-2">
+        {{ post.content_preview }}
+      </RouterLink>
       <RouterLink
         v-if="post.recipe"
         :to="{ name: 'recipe-detail', params: { id: post.recipe.recipe_id } }"
@@ -34,18 +38,26 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
+
 import AuthorLine from './AuthorLine.vue'
 import CompletionBadge from './CompletionBadge.vue'
 
-defineProps({
+const props = defineProps({
   // GET /posts/feed/의 results 한 건
   post: { type: Object, required: true },
 })
+
+const detailLink = computed(() => ({
+  name: 'post-detail',
+  params: { id: props.post.post_id },
+}))
 </script>
 
 <style scoped>
 /* 대표 사진: 정사각형으로 자름 */
 .feed-image {
+  display: block;
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;

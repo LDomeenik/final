@@ -3,6 +3,8 @@
 """
 
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import NotFound, PermissionDenied
 
 from .models import Post
 
@@ -39,3 +41,19 @@ def get_feed(user, feed_type="all"):
     if feed_type != "all":
         posts = posts.filter(feed_detail__feed_type=feed_type)
     return posts
+
+
+# 볼 수 있는 글 하나 (상세·댓글·좋아요 공통)
+def get_visible_post(user, post_id):
+    """
+    - user: 보는 사람
+    - post_id: 게시글 번호
+    - 없는 글과 삭제된 글은 404, 볼 권한이 없는 비공개 글은 403
+    """
+
+    post = get_object_or_404(get_feed_posts(), post_id=post_id)
+    if post.is_deleted:
+        raise NotFound("삭제된 게시글이에요")
+    if not post.author.is_public and post.author != user:
+        raise PermissionDenied("비공개 계정의 게시글이에요")
+    return post

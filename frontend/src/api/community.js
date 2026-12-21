@@ -11,3 +11,9 @@ export async function fetchFeed(params) {
   const { data } = await client.get('/posts/feed/', { params })
   return data
 }
+
+// GET /posts/{id}/ -> 게시글 상세 (삭제된 글 404, 볼 권한이 없는 비공개 글 403)
+export async function fetchPost(id) {
+  const { data } = await client.get(`/posts/${id}/`)
+  return data
+}

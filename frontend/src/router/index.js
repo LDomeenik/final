@@ -66,6 +66,12 @@ const routes = [
         component: () => import('@/views/community/CommunityView.vue'),
       },
       {
+        // 게시글 상세 (COM-04)
+        path: 'community/posts/:id',
+        name: 'post-detail',
+        component: () => import('@/views/community/PostDetailView.vue'),
+      },
+      {
         path: 'ranking',
         name: 'ranking',
         component: () => import('@/views/ranking/RankingView.vue'),
