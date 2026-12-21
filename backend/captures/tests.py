@@ -9,10 +9,17 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 
+from ingredients.models import Ingredient, IngredientGroup, ProductAlias
+
 from .llm import RecognizeError, call_vision_llm
 from .models import Capture
 from .prompts import PROMPT_VERSION
-from .services import normalize_product_name, recognize_capture
+from .services import (
+    match_ingredient_name,
+    normalize_product_name,
+    predict_ingredients,
+    recognize_capture,
+)
 
 
 # 상품명 다듬기 (상품명 끝의 개수 떼기, 띄어쓰기 정리)
@@ -63,6 +70,19 @@ class NormalizeProductNameTests(SimpleTestCase):
         self.check([("1개", "1개")])
 
 
+# 테스트용 표준 재료 (그룹도 같이 만듦, 그룹 이름 = 재료 이름)
+def make_ingredient(name, category="채소·과일"):
+    group = IngredientGroup.objects.create(group_name=name, category=category)
+    return Ingredient.objects.create(
+        group=group,
+        ingredient_name=name,
+        default_storage=Ingredient.Storage.FRIDGE,
+        fridge_days=7,
+        expiry_basis=Ingredient.ExpiryBasis.GENERAL,
+        quantity_mode=Ingredient.QuantityMode.PRESENCE,
+    )
+
+
 # 인식 결과 저장 (LLM은 가짜 응답으로 바꿔서 확인)
 @mock.patch("captures.services.call_vision_llm")
 class RecognizeCaptureTests(TestCase):
@@ -73,6 +93,7 @@ class RecognizeCaptureTests(TestCase):
         cls.user = get_user_model().objects.create_user(
             email="capture@example.com", password="pass1234!", nickname="캡처"
         )
+        cls.egg = make_ingredient("계란", "유제품·계란")
 
     def setUp(self):
         self.capture = Capture.objects.create(
@@ -89,7 +110,7 @@ class RecognizeCaptureTests(TestCase):
             "platform": "coupang",
             "purchase_date": "2026-12-18",
             "items": [
-                {"product_name": "곰곰 신선한 대란, 10구, 1개", "is_food": True},
+                {"product_name": "곰곰 신선한 계란, 10구, 1개", "is_food": True},
                 {"product_name": "키친타월 (130매 X 6롤)", "is_food": False},
             ],
         }
@@ -108,9 +129,17 @@ class RecognizeCaptureTests(TestCase):
         self.assertEqual(capture.llm_model, "gemini-3.5-flash-lite")
         self.assertEqual(capture.llm_response["items"][0]["is_food"], True)
         self.assertIsNone(capture.error_message)
-        items = list(capture.items.values_list("raw_product_name", "predicted_is_food"))
+        items = list(
+            capture.items.values_list(
+                "raw_product_name", "predicted_is_food", "predicted_ingredient"
+            )
+        )
         self.assertEqual(
-            items, [("곰곰 신선한 대란, 10구, 1개", True), ("키친타월 (130매 X 6롤)", False)]
+            items,
+            [
+                ("곰곰 신선한 계란, 10구, 1개", True, self.egg.pk),
+                ("키친타월 (130매 X 6롤)", False, None),  # 식재료가 아니면 예측하지 않음
+            ],
         )
 
     def test_코드_블록으로_감싸도_인식(self, call):
@@ -188,3 +217,78 @@ class CallVisionLlmTests(SimpleTestCase):
     def test_키나_주소가_없으면_RecognizeError(self):
         with self.assertRaises(RecognizeError):
             call_vision_llm(b"image", "image/png", date(2026, 12, 21))
+
+
+# 상품명 → 표준 재료 이름 (이름 포함 규칙, DB 없이)
+class MatchIngredientNameTests(SimpleTestCase):
+    NAMES = [
+        *["무", "밤", "떡", "김", "밥"],
+        *["우유", "식빵", "치즈", "마늘", "대파", "두부"],
+        *["소고기", "소고기등심", "순두부"],
+    ]
+
+    def check(self, cases):
+        for product, expected in cases:
+            with self.subTest(product=product):
+                self.assertEqual(match_ingredient_name(product, self.NAMES), expected)
+
+    def test_상품명에_들어_있는_재료(self):
+        self.check(
+            [
+                ("[KF365] 흙대파 1단 1kg", "대파"),
+                ("곰곰 국내산 창녕 깐마늘, 150g, 1개", "마늘"),
+                ("목우촌 국내산 소고기 등심 구이용 (냉장), 200g", "소고기"),
+            ]
+        )
+
+    def test_긴_이름을_먼저(self):
+        self.check([("한우 소고기등심 300g", "소고기등심"), ("[풀무원] 부드러운 순두부", "순두부")])
+
+    def test_길이가_같으면_뒤에_나온_재료(self):
+        # 한국어 상품명은 대개 끝의 명사가 상품 (꾸밈말 "우유 듬뿍" < "식빵")
+        self.check([("[오늘식빵] 우유 듬뿍 식빵", "식빵"), ("아기치즈 우유맛", "우유")])
+
+    def test_브랜드_괄호는_보지_않음(self):
+        self.check([("[연세우유 x 마켓컬리] 전용목장 900mL", None)])
+
+    def test_한_글자_재료는_따로_떨어진_단어일_때만(self):
+        self.check(
+            [
+                ("[KF365] 무 1통", "무"),
+                ("국내산 세척 무, 1개입", "무"),
+                ("순찐밤, 2개, 밤, 50g", "밤"),
+                ("[KF365] 1+등급 무항생제 대란 20구", None),  # 무항생제
+                ("[풀무원] 백색 김밥 단무지", None),  # 김밥, 단무지
+                ("[칠갑농산] 누들 떡볶이용 밀떡 360g", None),  # 떡볶이, 밀떡
+            ]
+        )
+
+    def test_없으면_None(self):
+        self.check([("[사미헌] 맑은 곰탕", None), ("", None)])
+
+
+# 품목 재료 예측 (상품 별칭 정확 일치 → 이름 포함 규칙)
+class PredictIngredientsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.onion = make_ingredient("양파")
+        cls.leek = make_ingredient("대파")
+
+    def test_이름_포함_규칙(self):
+        predicted = predict_ingredients(["국내산 양파, 300g, 3개", "[사미헌] 맑은 곰탕"])
+
+        self.assertEqual(predicted, [self.onion, None])
+
+    def test_상품_별칭이_있으면_먼저(self):
+        # 사용자가 확정한 매핑이 이름 규칙보다 우선 (다듬은 상품명으로 비교)
+        ProductAlias.objects.create(
+            alias_text="국내산 양파, 300g", ingredient=self.leek, source=ProductAlias.Source.USER
+        )
+
+        predicted = predict_ingredients(["국내산  양파, 300g, 3개"])
+
+        self.assertEqual(predicted, [self.leek])
+
+    def test_쿼리는_2번(self):
+        with self.assertNumQueries(2):  # 별칭 1번 + 재료 이름 1번 (품목 수와 무관)
+            predict_ingredients(["양파", "대파", "곰탕", "양파 1kg"])
