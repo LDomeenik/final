@@ -52,7 +52,7 @@ class DuplicateCapture(APIException):
 
     status_code = status.HTTP_409_CONFLICT
     default_code = "duplicate_capture"
-    default_detail = "이미 등록한 캡처 같아요. 그래도 진행할까요?"
+    default_detail = "이미 등록한 캡처예요. 빠뜨린 재료만 추가로 넣을 수 있어요."
 
     def __init__(self, extra):
         super().__init__()
