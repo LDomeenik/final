@@ -12,8 +12,14 @@ from rest_framework.test import APITestCase
 
 from accounts.models import Region, User
 
-from .management.commands.seed_reference import FORMAL_DAYS, GROUP_CSV, read_csv, to_bool
-from .models import Ingredient, IngredientGroup
+from .management.commands.seed_reference import (
+    FORMAL_DAYS,
+    GROUP_CSV,
+    read_csv,
+    to_bool,
+    to_keep_days,
+)
+from .models import DEFAULT_KEEP_DAYS, Ingredient, IngredientGroup
 
 
 # 응답 results에서 이름만 순서대로 꺼냄
@@ -178,6 +184,12 @@ class SeedReferenceTests(TestCase):
         self.assertIsNone(egg.default_unit)
         self.assertTrue(egg.group.is_featured)
 
+        # 보관 기준 일수: CSV 값 그대로, 양념은 비워 두면 기본값
+        self.assertEqual(egg.group.keep_days, 21)
+        self.assertEqual(IngredientGroup.objects.get(group_name="김치").keep_days, 35)
+        soy = IngredientGroup.objects.get(group_name="간장")
+        self.assertEqual(soy.keep_days, DEFAULT_KEEP_DAYS)
+
     def test_existing_ingredients_are_kept(self):
         # 시드 전에 있던 재료: 그룹과 이름이 같으면 presence로 바뀌고, 다르면 그대로 남음
         milk = IngredientGroup.objects.create(group_name="우유", category="유제품·계란")
@@ -201,9 +213,9 @@ class SeedReferenceTests(TestCase):
         with tempfile.TemporaryDirectory() as folder:
             bad_csv = Path(folder) / "ingredient_groups.csv"
             bad_csv.write_text(
-                "group_name,category,icon,is_featured,default_storage\n"
-                "우유,유제품·계란,,TRUE,fridge\n"
-                "계란,유제품·계란,,TRUE,fride\n",
+                "group_name,category,icon,is_featured,default_storage,keep_days\n"
+                "우유,유제품·계란,,TRUE,fridge,7\n"
+                "계란,유제품·계란,,TRUE,fride,21\n",
                 encoding="utf-8",
             )
             with patch("ingredients.management.commands.seed_reference.GROUP_CSV", bad_csv):
@@ -214,6 +226,12 @@ class SeedReferenceTests(TestCase):
         self.assertEqual(IngredientGroup.objects.count(), 0)
         self.assertEqual(Ingredient.objects.count(), 0)
         self.assertEqual(Region.objects.count(), 0)
+
+    # 보관 기준 일수: 양념이 아닌데 비었거나, 0 이하·글자면 실패
+    def test_wrong_keep_days(self):
+        for value in ["", "0", "-3", "일주일"]:
+            with self.subTest(value=value), self.assertRaises(CommandError):
+                to_keep_days({"group_name": "우유", "category": "유제품·계란", "keep_days": value})
 
     def test_to_bool_rejects_other_values(self):
         self.assertTrue(to_bool("TRUE"))

@@ -156,7 +156,7 @@ const toast = useToastStore()
 
 // 묶음 순서와 제목 (key: API의 section)
 const SECTIONS = [
-  { key: 'use_first', title: '먼저 쓸 재료로 만들어요', note: '넣은 지 오래된 재료를 써요' },
+  { key: 'use_first', title: '먼저 쓸 재료로 만들어요', note: '먼저 쓰면 좋은 재료를 써요' },
   { key: 'ready_now', title: '지금 바로 만들 수 있어요', note: '양념은 빼고 셌어요' },
   { key: 'one_more', title: '하나만 더 있으면', note: '재료 1개만 더 있으면 만들 수 있어요' },
 ]
