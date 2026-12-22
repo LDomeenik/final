@@ -1,6 +1,6 @@
 <!--
   자랑 글 작성·수정 화면입니다. (COM-02, 로그인 필요)
-  - 작성: /community/new (요리 완료 화면에서 오면 ?completion_id=3 으로 완료 기록을 연결)
+  - 작성: /community/new (최근 7일의 요리 완료 기록을 골라 연결, 요리 완료 화면에서 오면 ?completion_id=3 으로 미리 고름)
   - 수정: /community/posts/3/edit (본문·사진만 바꿀 수 있고, 완료 기록 연결은 그대로)
 -->
 <template>
@@ -19,18 +19,31 @@
     <form v-else class="card" @submit.prevent="submit">
       <div class="card-body d-grid gap-4 p-4">
         <!-- 연결할 요리 완료 기록 (작성할 때만) -->
-        <div
-          v-if="completionId"
-          class="completion-note d-flex align-items-center justify-content-between rounded-3 p-3"
-        >
-          <span class="small fw-bold">방금 완료한 요리와 레시피가 글에 함께 표시돼요</span>
-          <BaseButton variant="outline" size="sm" @click="completionId = null">
-            연결 빼기
-          </BaseButton>
+        <div v-if="!isEdit">
+          <label for="post-completion" class="form-label">완료한 요리 (선택)</label>
+          <select
+            id="post-completion"
+            v-model="completionId"
+            class="form-select"
+            :disabled="completions.length === 0"
+            aria-describedby="post-completion-help"
+          >
+            <option :value="null">연결 안 함</option>
+            <option
+              v-for="completion in completions"
+              :key="completion.completion_id"
+              :value="completion.completion_id"
+            >
+              {{ completionLabel(completion) }}
+            </option>
+          </select>
+          <p id="post-completion-help" class="small text-body-secondary mt-1 mb-0" role="status">
+            {{ completionHelp }}
+          </p>
+          <p v-if="fieldErrors.completion_id" class="small text-danger mb-0" role="alert">
+            {{ fieldErrors.completion_id[0] }}
+          </p>
         </div>
-        <p v-if="fieldErrors.completion_id" class="small text-danger mb-0" role="alert">
-          {{ fieldErrors.completion_id[0] }}
-        </p>
 
         <div>
           <p class="form-label">사진</p>
@@ -73,10 +86,11 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { createBrag, fetchPost, updatePost } from '@/api/community'
+import { createBrag, fetchLinkableCompletions, fetchPost, updatePost } from '@/api/community'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ImagePicker from '@/components/community/ImagePicker.vue'
 import { useToastStore } from '@/stores/toast'
+import { formatDateTime } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -88,6 +102,8 @@ const CONTENT_MAX_LENGTH = 2000
 const images = ref([]) // [{ image_path, url }]
 const content = ref('')
 const completionId = ref(null)
+const completions = ref([]) // 고를 수 있는 완료 기록
+const completionState = ref('loading') // loading / ready / failed
 
 const loading = ref(false)
 const loadError = ref('')
@@ -113,6 +129,15 @@ const cancelLink = computed(() => {
   return { name: 'community' }
 })
 
+const completionHelp = computed(() => {
+  if (completionState.value === 'loading') return '완료한 요리를 불러오는 중이에요.'
+  if (completionState.value === 'failed') {
+    return '완료한 요리를 불러오지 못했어요. 연결하지 않고도 글을 올릴 수 있어요.'
+  }
+  if (completions.value.length === 0) return '최근 7일 안에 완료한 요리가 없어요.'
+  return '고르면 레시피와 소진 배지가 글에 함께 표시돼요. 올린 뒤에는 바꿀 수 없어요.'
+})
+
 // 사진 오류는 목록 전체(image_paths)나 한 장(image_paths.0)에 붙어서 옴
 const imageError = computed(() => {
   for (const [field, messages] of Object.entries(fieldErrors.value)) {
@@ -132,10 +157,13 @@ async function prepare() {
   loadError.value = ''
   errorMessage.value = ''
   fieldErrors.value = {}
-  completionId.value = isEdit.value ? null : readCompletionId()
-  if (!isEdit.value) return
-
+  completionId.value = null
   const path = route.fullPath
+  if (!isEdit.value) {
+    loadCompletions(path)
+    return
+  }
+
   loading.value = true
   try {
     const post = await fetchPost(route.params.id)
@@ -153,10 +181,30 @@ async function prepare() {
   }
 }
 
-// 주소의 completion_id (숫자가 아니면 연결하지 않음)
-function readCompletionId() {
-  const id = Number(route.query.completion_id)
-  return Number.isInteger(id) && id > 0 ? id : null
+// 고를 수 있는 완료 기록을 불러오고, 주소의 completion_id가 그 안에 있으면 미리 고름
+async function loadCompletions(path) {
+  completions.value = []
+  completionState.value = 'loading'
+  try {
+    const results = await fetchLinkableCompletions()
+    if (path !== route.fullPath) return
+    completions.value = results
+    completionState.value = 'ready'
+    for (const completion of results) {
+      if (String(completion.completion_id) === route.query.completion_id) {
+        completionId.value = completion.completion_id
+      }
+    }
+  } catch {
+    if (path === route.fullPath) completionState.value = 'failed'
+  }
+}
+
+// 예: 두부조림 · 2026-12-22 18:30 · 먼저 쓸 재료 2개 소진
+function completionLabel(completion) {
+  const label = `${completion.recipe_name} · ${formatDateTime(completion.created_at)}`
+  if (completion.use_first_used_cnt === 0) return label
+  return `${label} · 먼저 쓸 재료 ${completion.use_first_used_cnt}개 소진`
 }
 
 async function submit() {
@@ -198,10 +246,5 @@ async function submit() {
 <style scoped>
 .post-form {
   max-width: 640px;
-}
-
-.completion-note {
-  background: var(--color-primary-soft);
-  color: var(--color-primary-dark);
 }
 </style>

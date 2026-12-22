@@ -291,6 +291,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | REC-08 | PATCH | `/shopping-memos/{memo_id}/` | 장보기 메모 완료 표시·해제 | 필요 | P1 |
 | REC-08 | DELETE | `/shopping-memos/{memo_id}/` | 장보기 메모 삭제 | 필요 | P1 |
 | COM-01 | GET | `/posts/feed/` | 피드 목록 | 필요 | P0 |
+| COM-02 | GET | `/posts/feed/completions/` | 자랑 글에 연결할 완료 기록 | 필요 | P0 |
 | COM-02 | POST | `/posts/feed/brag/` | 자랑 글 작성 | 필요 | P0 |
 | COM-03 | POST | `/posts/feed/recipe/` | 레시피 공유 글 작성 | 필요 | P1 |
 | COM-04 | GET | `/posts/{post_id}/` | 게시글 상세 | 필요 | P0 |
@@ -1236,6 +1237,24 @@ multipart로 `image`와 `purpose`를 보냅니다.
 
 - `images[].image_path`는 수정할 때 남길 사진을 다시 보내는 데 씁니다.
 - 삭제된 글은 작성자에게도 `404` "삭제된 게시글이에요", 볼 권한이 없는 비공개 글은 `403` "비공개 계정의 게시글이에요"
+
+#### `GET /posts/feed/completions/`: 자랑 글에 연결할 완료 기록 (COM-02)
+
+`200`, 최근 7일(지금부터 168시간) 안의 내 완료 기록을 최신순으로 전부 응답합니다. 없으면 `results = []`
+
+```json
+{
+  "results": [
+    {
+      "completion_id": 12,
+      "recipe_id": 956,
+      "recipe_name": "두부 채소 볶음밥",
+      "use_first_used_cnt": 2,
+      "created_at": "2026-12-22T18:30:00+09:00"
+    }
+  ]
+}
+```
 
 #### `POST /posts/feed/brag/`: 자랑 글 작성 (COM-02)
 

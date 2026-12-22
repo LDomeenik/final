@@ -16,6 +16,7 @@ from .serializers import (
     CommentUpdateSerializer,
     FeedCardSerializer,
     FeedQuerySerializer,
+    LinkableCompletionSerializer,
     PostDetailSerializer,
     PostUpdateSerializer,
 )
@@ -28,6 +29,7 @@ from .services import (
     delete_post,
     get_comment_tree,
     get_feed,
+    get_linkable_completions,
     get_my_comment,
     get_my_post,
     get_visible_post,
@@ -49,6 +51,13 @@ def feed_list(request):
     page = paginator.paginate_queryset(posts, request)
     serializer = FeedCardSerializer(page, many=True, context={"request": request})
     return paginator.get_paginated_response(serializer.data)
+
+
+# 자랑 글에 연결할 수 있는 완료 기록 (GET /posts/feed/completions/, 최근 7일이라 나누지 않고 전부)
+@api_view(["GET"])
+def linkable_completion_list(request):
+    completions = get_linkable_completions(request.user)
+    return Response({"results": LinkableCompletionSerializer(completions, many=True).data})
 
 
 # 게시글 상세 응답 (작성·수정한 뒤에도 저장된 값을 다시 읽어 같은 모양으로 응답)
