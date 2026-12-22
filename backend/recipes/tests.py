@@ -409,6 +409,75 @@ def create_recipe_ingredient(recipe, name, sort_order):
     )
 
 
+# 나중에 추가한 재료 그룹에 레시피 재료 연결
+class LinkRecipeGroupsTests(TestCase):
+    def setUp(self):
+        call_command("seed_reference", stdout=StringIO())
+        self.recipe = create_recipe(Recipe.Source.PUBLIC, "1")
+
+    def run_command(self, *args):
+        out = StringIO()
+        call_command("link_recipe_groups", *args, stdout=out)
+        return out.getvalue()
+
+    def test_links_same_name_and_other_name(self):
+        same = create_recipe_ingredient(self.recipe, "어묵", 1)
+        other = create_recipe_ingredient(self.recipe, "슬라이스햄", 2)
+        seasoning = create_recipe_ingredient(self.recipe, "까나리액젓", 3)
+        unknown = create_recipe_ingredient(self.recipe, "물", 4)
+
+        self.run_command()
+
+        for item in [same, other, seasoning, unknown]:
+            item.refresh_from_db()
+        self.assertEqual(same.group.group_name, "어묵")
+        self.assertEqual(other.group.group_name, "햄")
+        self.assertEqual(seasoning.group.group_name, "액젓")
+        self.assertTrue(seasoning.is_seasoning)
+        self.assertIsNone(unknown.group)
+        self.recipe.refresh_from_db()
+        self.assertTrue(self.recipe.is_recommendable)
+
+    def test_second_run_changes_nothing(self):
+        create_recipe_ingredient(self.recipe, "어묵", 1)
+        self.run_command()
+
+        self.assertIn("재료 0줄 연결", self.run_command())
+
+    def test_keeps_linked_manual_and_user_rows(self):
+        linked = create_recipe_ingredient(self.recipe, "바게트", 1)
+        linked.group = IngredientGroup.objects.get(group_name="식빵")
+        linked.save()
+        manual = create_recipe_ingredient(self.recipe, "햄", 2)
+        manual.match_source = RecipeIngredient.MatchSource.MANUAL
+        manual.save()
+        shared = create_recipe(Recipe.Source.USER, None)
+        user_row = create_recipe_ingredient(shared, "햄", 1)
+
+        self.run_command()
+
+        for item in [linked, manual, user_row]:
+            item.refresh_from_db()
+        self.assertEqual(linked.group.group_name, "식빵")
+        self.assertIsNone(manual.group)
+        self.assertIsNone(user_row.group)
+
+    def test_dry_run_saves_nothing(self):
+        item = create_recipe_ingredient(self.recipe, "어묵", 1)
+
+        self.assertIn("재료 1줄 연결", self.run_command("--dry-run"))
+
+        item.refresh_from_db()
+        self.assertIsNone(item.group)
+
+    def test_missing_group_raises(self):
+        Ingredient.objects.filter(ingredient_name="햄").delete()
+        IngredientGroup.objects.filter(group_name="햄").delete()
+
+        with self.assertRaises(CommandError):
+            self.run_command()
+
+
 # 임베딩할 글
 class BuildEmbeddingTextTests(TestCase):
     def test_joins_name_dish_type_and_ingredients(self):
