@@ -834,5 +834,822 @@
       ],
       "created_at": "2026-12-21T20:40:00+09:00"
     }
+  },
+  {
+    "model": "recipes.recipe",
+    "pk": 8001,
+    "fields": {
+      "source": "user",
+      "source_recipe_id": null,
+      "author": [
+        "joonho@fridge.example"
+      ],
+      "recipe_name": "안 터지는 계란말이",
+      "cooking_method": null,
+      "dish_type": "반찬",
+      "steps": [
+        {
+          "order": 1,
+          "text": "대파와 당근을 잘게 다져요. 크면 말 때 터지니 최대한 작게 썰어요.",
+          "image_url": null
+        },
+        {
+          "order": 2,
+          "text": "계란을 풀고 다진 채소와 소금을 넣어 섞어요.",
+          "image_url": null
+        },
+        {
+          "order": 3,
+          "text": "팬에 식용유를 두르고 키친타월로 얇게 펴 바른 뒤 약불로 줄여요.",
+          "image_url": null
+        },
+        {
+          "order": 4,
+          "text": "계란물을 1/3만 붓고 반쯤 익으면 끝에서부터 말아요. 남은 계란물도 두 번에 나눠 이어 말아요.",
+          "image_url": null
+        },
+        {
+          "order": 5,
+          "text": "불을 끄고 1분 두었다가 한 김 식으면 썰어요.",
+          "image_url": null
+        }
+      ],
+      "image_url": "uploads/post/seed/05.jpg",
+      "servings": 2,
+      "tip": null,
+      "raw_payload": null,
+      "is_recommendable": false,
+      "is_active": true,
+      "created_at": "2026-12-21T19:30:00+09:00",
+      "updated_at": "2026-12-21T19:30:00+09:00"
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800001,
+    "fields": {
+      "recipe": 8001,
+      "group": [
+        "계란"
+      ],
+      "section": null,
+      "raw_text": "계란 4개",
+      "ingredient_name": "계란",
+      "amount_text": "4개",
+      "is_seasoning": false,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 1
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800002,
+    "fields": {
+      "recipe": 8001,
+      "group": [
+        "대파"
+      ],
+      "section": null,
+      "raw_text": "대파 1/3대",
+      "ingredient_name": "대파",
+      "amount_text": "1/3대",
+      "is_seasoning": false,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 2
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800003,
+    "fields": {
+      "recipe": 8001,
+      "group": [
+        "당근"
+      ],
+      "section": null,
+      "raw_text": "당근 조금",
+      "ingredient_name": "당근",
+      "amount_text": "조금",
+      "is_seasoning": false,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 3
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800004,
+    "fields": {
+      "recipe": 8001,
+      "group": [
+        "소금"
+      ],
+      "section": null,
+      "raw_text": "소금 두 꼬집",
+      "ingredient_name": "소금",
+      "amount_text": "두 꼬집",
+      "is_seasoning": true,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 4
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800005,
+    "fields": {
+      "recipe": 8001,
+      "group": [
+        "식용유"
+      ],
+      "section": null,
+      "raw_text": "식용유 1큰술",
+      "ingredient_name": "식용유",
+      "amount_text": "1큰술",
+      "is_seasoning": true,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 5
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 8001,
+    "fields": {
+      "author": [
+        "joonho@fridge.example"
+      ],
+      "board": "feed",
+      "content": "지난번 계란말이 방법 물어보신 분이 있어서 적어 봤어요. 핵심은 약불이에요!",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-21T19:30:00+09:00",
+      "updated_at": "2026-12-21T19:30:00+09:00"
+    }
+  },
+  {
+    "model": "community.feeddetail",
+    "pk": 8001,
+    "fields": {
+      "feed_type": "recipe",
+      "completion": null,
+      "recipe": 8001
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 8001,
+    "fields": {
+      "post": 8001,
+      "image_path": "uploads/post/seed/05.jpg",
+      "sort_order": 1,
+      "created_at": "2026-12-21T19:30:00+09:00"
+    }
+  },
+  {
+    "model": "recipes.recipe",
+    "pk": 8002,
+    "fields": {
+      "source": "user",
+      "source_recipe_id": null,
+      "author": [
+        "mina@fridge.example"
+      ],
+      "recipe_name": "일주일 반찬 두부조림",
+      "cooking_method": null,
+      "dish_type": "반찬",
+      "steps": [
+        {
+          "order": 1,
+          "text": "두부를 1cm 두께로 썰고 키친타월로 물기를 닦아요.",
+          "image_url": null
+        },
+        {
+          "order": 2,
+          "text": "팬에 두부를 올려 앞뒤로 노릇하게 구워요.",
+          "image_url": null
+        },
+        {
+          "order": 3,
+          "text": "간장, 고춧가루, 다진 마늘, 설탕에 물 반 컵을 섞어 양념장을 만들어요.",
+          "image_url": null
+        },
+        {
+          "order": 4,
+          "text": "냄비에 채 썬 양파를 깔고 두부와 양념장을 올려 중약불에서 10분 졸여요.",
+          "image_url": null
+        },
+        {
+          "order": 5,
+          "text": "대파와 참기름을 넣고 1분 더 끓이면 끝이에요.",
+          "image_url": null
+        }
+      ],
+      "image_url": "uploads/post/seed/12.jpg",
+      "servings": 2,
+      "tip": null,
+      "raw_payload": null,
+      "is_recommendable": false,
+      "is_active": true,
+      "created_at": "2026-12-22T12:10:00+09:00",
+      "updated_at": "2026-12-22T12:10:00+09:00"
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800006,
+    "fields": {
+      "recipe": 8002,
+      "group": [
+        "두부"
+      ],
+      "section": null,
+      "raw_text": "두부 1모",
+      "ingredient_name": "두부",
+      "amount_text": "1모",
+      "is_seasoning": false,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 1
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800007,
+    "fields": {
+      "recipe": 8002,
+      "group": [
+        "양파"
+      ],
+      "section": null,
+      "raw_text": "양파 1/2개",
+      "ingredient_name": "양파",
+      "amount_text": "1/2개",
+      "is_seasoning": false,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 2
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800008,
+    "fields": {
+      "recipe": 8002,
+      "group": [
+        "대파"
+      ],
+      "section": null,
+      "raw_text": "대파 1/2대",
+      "ingredient_name": "대파",
+      "amount_text": "1/2대",
+      "is_seasoning": false,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 3
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800009,
+    "fields": {
+      "recipe": 8002,
+      "group": [
+        "간장"
+      ],
+      "section": null,
+      "raw_text": "간장 3큰술",
+      "ingredient_name": "간장",
+      "amount_text": "3큰술",
+      "is_seasoning": true,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 4
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800010,
+    "fields": {
+      "recipe": 8002,
+      "group": [
+        "고춧가루"
+      ],
+      "section": null,
+      "raw_text": "고춧가루 1큰술",
+      "ingredient_name": "고춧가루",
+      "amount_text": "1큰술",
+      "is_seasoning": true,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 5
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800011,
+    "fields": {
+      "recipe": 8002,
+      "group": [
+        "마늘"
+      ],
+      "section": null,
+      "raw_text": "마늘 1작은술",
+      "ingredient_name": "마늘",
+      "amount_text": "1작은술",
+      "is_seasoning": false,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 6
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800012,
+    "fields": {
+      "recipe": 8002,
+      "group": [
+        "설탕"
+      ],
+      "section": null,
+      "raw_text": "설탕 1작은술",
+      "ingredient_name": "설탕",
+      "amount_text": "1작은술",
+      "is_seasoning": true,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 7
+    }
+  },
+  {
+    "model": "recipes.recipeingredient",
+    "pk": 800013,
+    "fields": {
+      "recipe": 8002,
+      "group": [
+        "참기름"
+      ],
+      "section": null,
+      "raw_text": "참기름 조금",
+      "ingredient_name": "참기름",
+      "amount_text": "조금",
+      "is_seasoning": true,
+      "is_optional": false,
+      "match_source": "user",
+      "sort_order": 8
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 8002,
+    "fields": {
+      "author": [
+        "mina@fridge.example"
+      ],
+      "board": "feed",
+      "content": "반찬 글에 올렸던 두부조림이에요. 양파는 냉장고에 남은 자투리로도 충분해요.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-22T12:10:00+09:00",
+      "updated_at": "2026-12-22T12:10:00+09:00"
+    }
+  },
+  {
+    "model": "community.feeddetail",
+    "pk": 8002,
+    "fields": {
+      "feed_type": "recipe",
+      "completion": null,
+      "recipe": 8002
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 8002,
+    "fields": {
+      "post": 8002,
+      "image_path": "uploads/post/seed/12.jpg",
+      "sort_order": 1,
+      "created_at": "2026-12-22T12:10:00+09:00"
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 8011,
+    "fields": {
+      "author": [
+        "taeyang@fridge.example"
+      ],
+      "board": "share",
+      "content": "양배추 한 통을 샀는데 혼자 먹기엔 많네요. 반 통 랩으로 싸 두었어요. 볶음이나 쌈으로 드실 분 가져가세요.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-18T10:20:00+09:00",
+      "updated_at": "2026-12-18T10:20:00+09:00"
+    }
+  },
+  {
+    "model": "community.sharedetail",
+    "pk": 8011,
+    "fields": {
+      "title": "양배추 반 통 나눔해요",
+      "share_type": "give",
+      "region": "30200",
+      "trade_status": "done",
+      "item": null,
+      "done_at": "2026-12-19T18:30:00+09:00"
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 8012,
+    "fields": {
+      "author": [
+        "sora@fridge.example"
+      ],
+      "board": "share",
+      "content": "시골에서 감자가 한 상자 왔어요. 5개씩 나눠 드릴게요. 싹 난 건 다 골라냈습니다.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-20T14:05:00+09:00",
+      "updated_at": "2026-12-20T14:05:00+09:00"
+    }
+  },
+  {
+    "model": "community.sharedetail",
+    "pk": 8012,
+    "fields": {
+      "title": "감자 5개 드려요",
+      "share_type": "give",
+      "region": "30200",
+      "trade_status": "reserved",
+      "item": null,
+      "done_at": null
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 8013,
+    "fields": {
+      "author": [
+        "joonho@fridge.example"
+      ],
+      "board": "share",
+      "content": "대파 한 단이 생겼는데 자취방에서는 다 못 써요. 반 단 드리고 양파 2~3개로 바꾸고 싶어요.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-21T18:15:00+09:00",
+      "updated_at": "2026-12-21T18:15:00+09:00"
+    }
+  },
+  {
+    "model": "community.sharedetail",
+    "pk": 8013,
+    "fields": {
+      "title": "대파랑 양파 바꾸실 분",
+      "share_type": "exchange",
+      "region": "30200",
+      "trade_status": "open",
+      "item": null,
+      "done_at": null
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 8014,
+    "fields": {
+      "author": [
+        "mina@fridge.example"
+      ],
+      "board": "share",
+      "content": "1+1로 사서 한 모가 남았어요. 뜯지 않은 새 제품이고 냉장 보관 중이에요. 오늘이나 내일 저녁에 가져가실 분이면 좋겠어요.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-22T11:40:00+09:00",
+      "updated_at": "2026-12-22T11:40:00+09:00"
+    }
+  },
+  {
+    "model": "community.sharedetail",
+    "pk": 8014,
+    "fields": {
+      "title": "두부 1모 나눔해요 (안 뜯었어요)",
+      "share_type": "give",
+      "region": "30200",
+      "trade_status": "open",
+      "item": null,
+      "done_at": null
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 8015,
+    "fields": {
+      "author": [
+        "sora@fridge.example"
+      ],
+      "board": "share",
+      "content": "선물로 받은 사과가 많아서 나눠요. 살짝 흠집 난 것도 있지만 맛은 좋아요. 봉투에 담아 둘게요.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-22T16:30:00+09:00",
+      "updated_at": "2026-12-22T16:30:00+09:00"
+    }
+  },
+  {
+    "model": "community.sharedetail",
+    "pk": 8015,
+    "fields": {
+      "title": "사과 6개 나눔합니다",
+      "share_type": "give",
+      "region": "30200",
+      "trade_status": "open",
+      "item": null,
+      "done_at": null
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 8016,
+    "fields": {
+      "author": [
+        "taeyang@fridge.example"
+      ],
+      "board": "share",
+      "content": "김장 김치가 넉넉해요. 1kg 정도 덜어 드릴 테니 집에서 만든 밑반찬이랑 바꿔요.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-22T20:10:00+09:00",
+      "updated_at": "2026-12-22T20:10:00+09:00"
+    }
+  },
+  {
+    "model": "community.sharedetail",
+    "pk": 8016,
+    "fields": {
+      "title": "김치 한 통, 다른 반찬이랑 교환해요",
+      "share_type": "exchange",
+      "region": "30170",
+      "trade_status": "open",
+      "item": null,
+      "done_at": null
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 8001,
+    "fields": {
+      "post": 8001,
+      "author": [
+        "sora@fridge.example"
+      ],
+      "parent": null,
+      "content": "한 김 식히고 써는 게 중요했네요. 저는 바로 썰다가 다 터졌어요",
+      "is_deleted": false,
+      "created_at": "2026-12-21T20:05:00+09:00",
+      "updated_at": "2026-12-21T20:05:00+09:00"
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 8002,
+    "fields": {
+      "post": 8001,
+      "author": [
+        "joonho@fridge.example"
+      ],
+      "parent": 8001,
+      "content": "저도 세 번 터뜨리고 알았어요ㅋㅋ",
+      "is_deleted": false,
+      "created_at": "2026-12-21T20:12:00+09:00",
+      "updated_at": "2026-12-21T20:12:00+09:00"
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 8003,
+    "fields": {
+      "post": 8002,
+      "author": [
+        "taeyang@fridge.example"
+      ],
+      "parent": null,
+      "content": "주말에 두 배로 만들어 봐야겠어요",
+      "is_deleted": false,
+      "created_at": "2026-12-22T13:00:00+09:00",
+      "updated_at": "2026-12-22T13:00:00+09:00"
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 8004,
+    "fields": {
+      "post": 8012,
+      "author": [
+        "joonho@fridge.example"
+      ],
+      "parent": null,
+      "content": "저 5개 받고 싶어요! 내일 저녁 괜찮으세요?",
+      "is_deleted": false,
+      "created_at": "2026-12-20T15:10:00+09:00",
+      "updated_at": "2026-12-20T15:10:00+09:00"
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 8005,
+    "fields": {
+      "post": 8012,
+      "author": [
+        "sora@fridge.example"
+      ],
+      "parent": 8004,
+      "content": "네, 예약으로 바꿔 둘게요",
+      "is_deleted": false,
+      "created_at": "2026-12-20T15:20:00+09:00",
+      "updated_at": "2026-12-20T15:20:00+09:00"
+    }
+  },
+  {
+    "model": "community.comment",
+    "pk": 8006,
+    "fields": {
+      "post": 8014,
+      "author": [
+        "joonho@fridge.example"
+      ],
+      "parent": null,
+      "content": "혹시 내일 저녁 8시쯤도 가능할까요?",
+      "is_deleted": false,
+      "created_at": "2026-12-22T12:30:00+09:00",
+      "updated_at": "2026-12-22T12:30:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8001,
+    "fields": {
+      "post": 8001,
+      "user": [
+        "mina@fridge.example"
+      ],
+      "created_at": "2026-12-21T21:00:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8002,
+    "fields": {
+      "post": 8001,
+      "user": [
+        "sora@fridge.example"
+      ],
+      "created_at": "2026-12-21T21:00:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8003,
+    "fields": {
+      "post": 8001,
+      "user": [
+        "taeyang@fridge.example"
+      ],
+      "created_at": "2026-12-21T21:00:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8004,
+    "fields": {
+      "post": 8002,
+      "user": [
+        "joonho@fridge.example"
+      ],
+      "created_at": "2026-12-22T13:30:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8005,
+    "fields": {
+      "post": 8002,
+      "user": [
+        "sora@fridge.example"
+      ],
+      "created_at": "2026-12-22T13:30:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8006,
+    "fields": {
+      "post": 8011,
+      "user": [
+        "mina@fridge.example"
+      ],
+      "created_at": "2026-12-18T12:00:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8007,
+    "fields": {
+      "post": 8012,
+      "user": [
+        "joonho@fridge.example"
+      ],
+      "created_at": "2026-12-20T15:00:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8008,
+    "fields": {
+      "post": 8012,
+      "user": [
+        "mina@fridge.example"
+      ],
+      "created_at": "2026-12-20T15:00:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8009,
+    "fields": {
+      "post": 8013,
+      "user": [
+        "sora@fridge.example"
+      ],
+      "created_at": "2026-12-21T19:00:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8010,
+    "fields": {
+      "post": 8014,
+      "user": [
+        "joonho@fridge.example"
+      ],
+      "created_at": "2026-12-22T12:20:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8011,
+    "fields": {
+      "post": 8014,
+      "user": [
+        "taeyang@fridge.example"
+      ],
+      "created_at": "2026-12-22T12:20:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8012,
+    "fields": {
+      "post": 8015,
+      "user": [
+        "mina@fridge.example"
+      ],
+      "created_at": "2026-12-22T18:00:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8013,
+    "fields": {
+      "post": 8015,
+      "user": [
+        "joonho@fridge.example"
+      ],
+      "created_at": "2026-12-22T18:00:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8014,
+    "fields": {
+      "post": 8015,
+      "user": [
+        "taeyang@fridge.example"
+      ],
+      "created_at": "2026-12-22T18:00:00+09:00"
+    }
+  },
+  {
+    "model": "community.postreaction",
+    "pk": 8015,
+    "fields": {
+      "post": 8016,
+      "user": [
+        "mina@fridge.example"
+      ],
+      "created_at": "2026-12-22T21:00:00+09:00"
+    }
   }
 ]

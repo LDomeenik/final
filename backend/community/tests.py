@@ -14,10 +14,12 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from accounts.models import Region
 from common.test_uploads import MediaTestCase
+from ingredients.models import IngredientGroup
 from recipes.models import Recipe, RecipeCompletion
 
-from .models import Comment, FeedDetail, Post, PostImage, PostReaction
+from .models import Comment, FeedDetail, Post, PostImage, PostReaction, ShareDetail
 
 BASE_TIME = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.get_fixed_timezone(540))
 
@@ -222,17 +224,26 @@ class SeedCommunityTests(MediaTestCase):
                 recipe_name=f"레시피 {recipe_id}",
                 is_recommendable=True,
             )
+        # 나눔 글의 지역과 레시피 공유 글의 재료 그룹 (실제로는 seed_reference가 넣음)
+        for code, name in [("30200", "유성구"), ("30170", "서구"), ("11680", "강남구")]:
+            Region.objects.create(region_code=code, sido_name="시도", sigungu_name=name)
+        for name in ["계란", "대파", "당근", "소금", "식용유", "두부", "양파", "간장"]:
+            IngredientGroup.objects.create(group_name=name, category="분류")
+        for name in ["고춧가루", "마늘", "설탕", "참기름"]:
+            IngredientGroup.objects.create(group_name=name, category="분류")
 
     def test_두_번_실행해도_글과_사진이_그대로(self):
         for _ in range(2):
             call_command("seed_community", stdout=StringIO())
 
-        self.assertEqual(Post.objects.count(), 10)
+        self.assertEqual(Post.objects.count(), 18)
         self.assertEqual(get_user_model().objects.count(), 4)
-        self.assertEqual(Comment.objects.count(), 8)
-        self.assertEqual(PostReaction.objects.count(), 20)
+        self.assertEqual(Comment.objects.count(), 14)
+        self.assertEqual(PostReaction.objects.count(), 35)
+        self.assertEqual(ShareDetail.objects.count(), 6)
+        self.assertEqual(Recipe.objects.filter(source=Recipe.Source.USER).count(), 2)
         _, files = default_storage.listdir("uploads/post/seed")
-        self.assertEqual(len(files), PostImage.objects.count())
+        self.assertEqual(len(files), 13)
         for image in PostImage.objects.all():
             self.assertTrue(default_storage.exists(image.image_path), image.image_path)
 
@@ -246,7 +257,7 @@ class SeedCommunityTests(MediaTestCase):
         call_command("seed_community", stdout=StringIO())
 
         self.assertFalse(PostImage.objects.filter(image_id=old.image_id).exists())
-        self.assertEqual(PostImage.objects.count(), 13)
+        self.assertEqual(PostImage.objects.count(), 15)
 
     def test_직접_쓴_글과_사용자는_그대로(self):
         user = get_user_model().objects.create_user(
@@ -259,7 +270,20 @@ class SeedCommunityTests(MediaTestCase):
         post.refresh_from_db()
         self.assertEqual(post.content, "원래 글")
         self.assertEqual(post.author, user)
-        self.assertEqual(Post.objects.count(), 11)
+        self.assertEqual(Post.objects.count(), 19)
+
+    def test_이메일을_주면_예시_나눔_글만_내_지역으로(self):
+        gangnam = Region.objects.get(region_code="11680")
+        user = get_user_model().objects.create_user(
+            email="mine@example.com", password="pass1234!", nickname="나", region=gangnam
+        )
+        post = Post.objects.create(author=user, board=Post.Board.SHARE, content="원래 글")
+        ShareDetail.objects.create(post=post, title="원래 글", share_type="give", region_id="30200")
+
+        call_command("seed_community", email="mine@example.com", stdout=StringIO())
+
+        self.assertEqual(ShareDetail.objects.filter(region=gangnam).count(), 5)
+        self.assertEqual(ShareDetail.objects.get(post=post).region_id, "30200")
 
     def test_예시_사용자는_로그인할_수_없음(self):
         call_command("seed_community", stdout=StringIO())

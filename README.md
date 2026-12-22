@@ -138,7 +138,7 @@ pip install -r requirements.txt
 python manage.py migrate
 python manage.py seed_reference    # 시·군·구, 재료 그룹·표준 재료 기준 데이터 (여러 번 실행해도 중복 없음)
 python manage.py loaddata recipes  # 공공 레시피 1,156건과 재료 매칭 결과 (seed_reference 다음에 실행)
-python manage.py seed_community    # 커뮤니티 예시 사용자·자랑 글·사진·댓글·좋아요 (loaddata recipes 다음에 실행, 여러 번 실행해도 중복 없음)
+python manage.py seed_community    # 커뮤니티 예시 사용자·자랑 글·레시피 공유 글·나눔 글·댓글·좋아요 (loaddata recipes 다음에 실행, 여러 번 실행해도 중복 없음, --email 내이메일을 붙이면 나눔 글을 내 활동 지역에 맞춤)
 python manage.py seed_ranking      # 랭킹 예시 점수 (seed_community 다음에 실행, --email 내이메일을 붙이면 내 활동 지역에 맞춤)
 python manage.py embed_recipes     # 레시피 임베딩 (.env의 EMBEDDING_API_KEY 필요, 없으면 건너뛰어도 서버는 실행됨)
 python manage.py createsuperuser   # 이메일, 닉네임, 비밀번호
