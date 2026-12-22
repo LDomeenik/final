@@ -2,7 +2,8 @@
   캡처 확인 화면의 품목 한 줄입니다. (INV-02)
   체크를 끄면 재고에 넣지 않고, "바꾸기"를 누르면 재료 그룹을 검색해 고칩니다.
   이미 등록된 품목(isRegistered)은 체크된 채로 잠깁니다.
-  줄 값은 v-model(row)로 부모와 함께 씁니다: { id, productName, isIncluded, isRegistered, choice }
+  줄 값은 v-model(row)로 부모와 함께 씁니다: { id, productName, isIncluded, isRegistered, isFrozen, choice }
+  - isFrozen: 얼린 재료인지 (캡처에 냉동 표시가 있으면 켜진 채로 시작)
   - choice: 고른 재료 { ingredientId 또는 groupId, name }, 아직 없으면 null
 -->
 <template>
@@ -40,6 +41,23 @@
           {{ isEditing ? '닫기' : '바꾸기' }}
         </BaseButton>
       </template>
+    </div>
+
+    <!-- 냉동 여부: AI가 읽은 값에서 시작해 직접 고칠 수 있음 -->
+    <div v-if="row.isIncluded && !row.isRegistered" class="form-check mt-1 ms-4 mb-0">
+      <input
+        :id="`capture-item-frozen-${row.id}`"
+        v-model="row.isFrozen"
+        type="checkbox"
+        class="form-check-input"
+        :disabled="disabled"
+      />
+      <label
+        :for="`capture-item-frozen-${row.id}`"
+        class="form-check-label small text-body-secondary"
+      >
+        냉동
+      </label>
     </div>
 
     <p v-if="row.isRegistered" class="small text-body-secondary mt-1 mb-0">이미 등록된 재료예요.</p>

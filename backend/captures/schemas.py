@@ -14,6 +14,7 @@ PLATFORMS = {"coupang", "kurly", "emart", "naver", "other"}
 class RecognizedItem(BaseModel):
     product_name: str = Field(min_length=1, max_length=200)
     is_food: bool
+    is_frozen: bool = False  # 없으면 냉동 표시를 못 본 것으로 (품목 전체를 실패로 만들지 않음)
 
     @field_validator("product_name")
     @classmethod

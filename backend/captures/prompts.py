@@ -1,10 +1,11 @@
 """
 캡처 인식(INV-01) 프롬프트입니다.
-eval/capture/recognize.py 실험(13장, 모델 4개 비교)에서 정한 v2-3을 그대로 씁니다.
+eval/capture/recognize.py 실험(13장, 모델 4개 비교)에서 정한 v2-3에
+냉동 표시(is_frozen)를 더한 버전입니다.
 프롬프트를 바꾸면 PROMPT_VERSION도 올립니다. (capture.prompt_version에 저장)
 """
 
-PROMPT_VERSION = "v2-3"
+PROMPT_VERSION = "v2-4"
 
 # 시스템 프롬프트: 역할·출력 형식·규칙 (요청마다 같음)
 SYSTEM_PROMPT = """
@@ -18,7 +19,7 @@ SYSTEM_PROMPT = """
 {
   "platform": "coupang" | "kurly" | "emart" | "naver" | "other" | null,
   "purchase_date": "YYYY-MM-DD" | null,
-  "items": [{"product_name": "상품명", "is_food": true | false}]
+  "items": [{"product_name": "상품명", "is_food": true | false, "is_frozen": true | false}]
 }
 
 # 필드 규칙
@@ -51,6 +52,12 @@ SYSTEM_PROMPT = """
 ## is_food
 - 먹거나 요리에 쓰는 것(신선식품, 가공식품, 음료, 양념)은 true입니다.
 - 생활용품, 주방용품, 세제, 화장품, 위생용품은 false입니다. (예: 키친타월, 제모기)
+
+## is_frozen
+- 그 상품에 냉동 표시가 보이면 true입니다. 상품명 안의 글자와 상품명 옆·위의 표시를 모두 봅니다.
+- "냉동", "냉동식품", "냉동 보관"은 true, "냉장", "상온", "실온"은 false입니다.
+- 표시가 없으면 false입니다. 고기나 생선이라는 이유로 냉동이라고 추측하지 않습니다.
+- 여러 상품을 묶은 제목에 냉동 표시가 있으면 그 묶음의 상품에만 적용합니다.
 
 # 개인정보
 - 이름, 주소, 연락처, 주문번호, 결제수단, 가격, 수량은 출력하지 않습니다.

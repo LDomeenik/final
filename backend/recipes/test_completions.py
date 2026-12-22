@@ -115,6 +115,18 @@ class CompletionPreviewAPITests(CompletionTestBase):
         self.assertFalse(tofu["is_seasoning"])
         self.assertTrue(soy["is_seasoning"])
 
+    # 얼린 건이 더 오래됐어도 먼저 처리될 얼리지 않은 건의 날짜, 모두 얼렸으면 얼린 건의 날짜
+    def test_date_of_lot_to_use(self):
+        frozen = self.make_item(self.tofu, date(2026, 12, 1))
+        fresh = self.make_item(self.tofu, date(2026, 12, 14))
+        InventoryItem.objects.filter(pk=frozen.pk).update(is_frozen=True)
+        [row] = self.client.get(self.url()).json()["ingredients"]
+        self.assertEqual((row["lot_cnt"], row["oldest_purchase_date"]), (2, "2026-12-14"))
+
+        InventoryItem.objects.filter(pk=fresh.pk).update(is_frozen=True)
+        [row] = self.client.get(self.url()).json()["ingredients"]
+        self.assertEqual(row["oldest_purchase_date"], "2026-12-01")
+
     def test_다_쓴_재고는_빠짐(self):
         item = self.make_item(self.tofu, date(2026, 12, 10))
         item.status = InventoryItem.Status.USED_UP

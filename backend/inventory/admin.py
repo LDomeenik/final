@@ -33,8 +33,8 @@ class InventoryItemAdmin(admin.ModelAdmin):
     """
 
     # 목록 화면 설정
-    list_display = ("item_id", "user", "ingredient", "purchase_date", "status")
-    list_filter = ("status",)
+    list_display = ("item_id", "user", "ingredient", "purchase_date", "is_frozen", "status")
+    list_filter = ("status", "is_frozen")
     search_fields = ("ingredient__ingredient_name", "user__email", "user__nickname")
     list_select_related = ("user", "ingredient")
     autocomplete_fields = ("ingredient",)

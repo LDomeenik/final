@@ -1,7 +1,7 @@
 <!--
   캡처 확인 화면입니다. (INV-01·02, 로그인 필요)
   AI가 읽은 품목을 확인·수정한 뒤 저장하면 내 재료에 들어갑니다.
-  - 구매일 수정, 품목마다 넣기/제외, 재료 바꾸기 → "재료 N개 넣기"로 한 번에 저장 (confirm)
+  - 구매일 수정, 품목마다 넣기/제외, 냉동 여부, 재료 바꾸기 → "재료 N개 넣기"로 한 번에 저장 (confirm)
   - 같은 주문으로 보이면(possible_duplicate_order) 방금 넣은 재료를 취소할지 물어봄
   - 이미 저장한 캡처는 등록된 품목을 잠그고, 빠뜨린 품목만 골라 추가 (add-items)
   - 새로고침해도 GET /captures/{id}/로 다시 그림
@@ -150,7 +150,7 @@ const capture = ref(null)
 
 // 사용자가 고치는 값 (저장할 때 한 번에 보냄)
 const purchaseDate = ref('')
-const rows = ref([]) // [{ id, productName, isIncluded, isRegistered, choice }]
+const rows = ref([]) // [{ id, productName, isIncluded, isRegistered, isFrozen, choice }]
 
 // 화면 상태
 const isLoading = ref(true)
@@ -212,6 +212,7 @@ function setCapture(data) {
       productName: item.raw_product_name,
       isIncluded: data.status === 'confirmed' ? item.is_registered : item.is_food,
       isRegistered: item.is_registered,
+      isFrozen: item.is_frozen,
       choice: ingredient && {
         ingredientId: ingredient.ingredient_id,
         name: ingredient.group_name,
@@ -236,6 +237,7 @@ function toPayload(row) {
   const { ingredientId, groupId } = row.choice
   return {
     capture_item_id: row.id,
+    is_frozen: row.isFrozen,
     ...(groupId ? { group_id: groupId } : { ingredient_id: ingredientId }),
   }
 }
