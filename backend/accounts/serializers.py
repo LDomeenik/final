@@ -158,3 +158,31 @@ class MeUpdateSerializer(serializers.Serializer):
         if not attrs:
             raise serializers.ValidationError("바꿀 값을 보내 주세요.")
         return attrs
+
+
+# 비밀번호 변경 입력 검증 (POST /users/me/password/)
+class PasswordChangeSerializer(serializers.Serializer):
+    """PasswordChangeSerializer(내 계정, data=...)로 사용합니다."""
+
+    current_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True)
+    new_password_confirm = serializers.CharField(write_only=True)
+
+    def validate_current_password(self, value):
+        if not self.instance.check_password(value):
+            raise serializers.ValidationError("현재 비밀번호가 맞지 않아요.")
+        return value
+
+    def validate(self, attrs):
+        if attrs["new_password"] != attrs["new_password_confirm"]:
+            raise serializers.ValidationError(
+                {"new_password_confirm": "비밀번호가 일치하지 않아요."}
+            )
+
+        # 회원가입과 같은 규칙 (8자 이상, 흔한 비밀번호·이메일·닉네임과 비슷한 비밀번호 제외)
+        try:
+            validate_password(attrs["new_password"], user=self.instance)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({"new_password": error.messages})
+
+        return attrs
