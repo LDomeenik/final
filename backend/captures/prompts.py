@@ -1,14 +1,15 @@
 """
 캡처 인식(INV-01) 프롬프트입니다.
 eval/capture/recognize.py 실험(13장, 모델 4개 비교)에서 정한 v2-3에
-냉동 표시(is_frozen)를 더한 버전입니다.
+냉동 표시(is_frozen, v2-4)와 재료 그룹 고르기(group, v2-5~6)를 더한 버전입니다.
+재료 그룹 목록은 DB에서 읽어 넣으므로, 그룹이 늘어도 이 파일은 고치지 않습니다.
 프롬프트를 바꾸면 PROMPT_VERSION도 올립니다. (capture.prompt_version에 저장)
 """
 
-PROMPT_VERSION = "v2-4"
+PROMPT_VERSION = "v2-6"
 
-# 시스템 프롬프트: 역할·출력 형식·규칙 (요청마다 같음)
-SYSTEM_PROMPT = """
+# 시스템 프롬프트 틀: 역할·출력 형식·규칙 ({groups} 자리에 재료 그룹 목록이 들어감)
+SYSTEM_PROMPT_TEMPLATE = """
 # 역할
 - 당신은 온라인 장보기 결제내역 캡처에서 구매 정보를 읽어 JSON으로 옮기는 인식기입니다.
 - 읽은 결과는 사용자가 확인 화면에서 검토한 뒤 냉장고 재료로 등록됩니다.
@@ -19,7 +20,14 @@ SYSTEM_PROMPT = """
 {
   "platform": "coupang" | "kurly" | "emart" | "naver" | "other" | null,
   "purchase_date": "YYYY-MM-DD" | null,
-  "items": [{"product_name": "상품명", "is_food": true | false, "is_frozen": true | false}]
+  "items": [
+    {
+      "product_name": "상품명",
+      "is_food": true | false,
+      "is_frozen": true | false,
+      "group": "재료 그룹 이름" | null
+    }
+  ]
 }
 
 # 필드 규칙
@@ -59,9 +67,48 @@ SYSTEM_PROMPT = """
 - 표시가 없으면 false입니다. 고기나 생선이라는 이유로 냉동이라고 추측하지 않습니다.
 - 여러 상품을 묶은 제목에 냉동 표시가 있으면 그 묶음의 상품에만 적용합니다.
 
+## group
+- 이 상품을 요리 재료로 볼 때 해당하는 재료 그룹입니다.
+  아래 "재료 그룹 목록"에 있는 이름을 글자 그대로 씁니다.
+  상품명에 적힌 이름과 조금 달라도 목록의 이름을 씁니다.
+  (예: 상품명이 "숙주나물"이고 목록에 "숙주"가 있으면 "숙주나물"이 아니라 "숙주")
+- 상품명에 어떤 재료 이름이 들어 있는지가 아니라, 상품 자체가 무엇인지 보고 고릅니다.
+  맛, 속재료, 원료, 브랜드 이름은 상품이 아닙니다.
+- 부위, 품종, 등급, 손질 방법만 다른 상품은 그 재료로 묶습니다.
+  목록에 부위 이름이 따로 있으면 그 이름을, 없으면 상위 재료를 씁니다.
+- 양념에 재운 생고기(두루치기, 불고기)는 그 고기로 봅니다.
+- 과자, 디저트, 음료, 국·탕·전·면 요리 같은 즉석식품처럼 요리 재료로 쓰지 않는 완제품은 null입니다.
+- 목록에 맞는 이름이 없으면 null입니다. 목록에 없는 이름을 만들지 않습니다.
+- is_food가 false이면 null입니다.
+- 예시 (화살표 뒤의 이름도 목록에 있을 때만 쓰고, 없으면 null)
+  - "우유 모닝빵" → "빵" (우유는 원료)
+  - "물만두 (고기&버섯)" → "만두" (고기와 버섯은 속재료)
+  - "한우 살치살 구이용" → "소고기" (부위)
+  - "무항생제 대란 20구" → "계란" (크기)
+  - "닭가슴살 소시지" → "소시지" (닭가슴살은 원료)
+  - "새우깡", "두부과자" → null (과자)
+  - "바나나맛우유" → null (음료)
+
+# 재료 그룹 목록
+{groups}
+
 # 개인정보
 - 이름, 주소, 연락처, 주문번호, 결제수단, 가격, 수량은 출력하지 않습니다.
 """.strip()
+
+
+# 시스템 프롬프트 만들기
+def build_system_prompt(groups):
+    """
+    - groups: 재료 그룹 목록 [(분류, 그룹 이름), ...]
+    - 반환: 목록을 "- 분류: 이름, 이름" 줄로 넣은 시스템 프롬프트
+    """
+
+    names_by_category = {}
+    for category, name in groups:
+        names_by_category.setdefault(category, []).append(name)
+    lines = [f"- {category}: {', '.join(names)}" for category, names in names_by_category.items()]
+    return SYSTEM_PROMPT_TEMPLATE.replace("{groups}", "\n".join(lines))
 
 
 # 사용자 메시지: 요청마다 바뀌는 값 (오늘 날짜)

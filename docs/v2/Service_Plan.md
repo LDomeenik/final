@@ -521,7 +521,7 @@ Image Input → Recognition → Normalization → Inventory → Recommendation(R
   - 응답은 Pydantic 스키마로 검증하며, 개인정보(이름·주소·연락처) 필드는 스키마에 두지 않음
 - **Normalization**
   - "곰곰 무항생제 대란 30구"와 같은 다양한 상품명을 재료 그룹(계란)으로 매핑
-  - 상품명 사전(product_alias) 정확 일치 → PostgreSQL pg_trgm 유사도 → LLM 제안 순으로 매핑
+  - 상품명 사전(product_alias) 정확 일치 → 비전 LLM이 고른 재료 그룹 순으로 매핑
   - 그룹 매칭: 칩 하나 = 재료 그룹 하나이며, 그룹마다 같은 이름의 표준 재료(있음/없음 관리)를 하나씩 자동 생성해 두어 그룹을 정하면 표준 재료가 정해짐
   - 직접 추가와 확인 화면의 재료 변경은 재료 그룹 검색(pg_trgm 유사도)으로 처리
 - **Inventory**
@@ -609,7 +609,7 @@ MVP는 로컬 환경에서 시연하며, 파일 저장과 배치는 배포 시 �
   - 테스트: Django TestCase, 날짜·주 경계는 time-machine으로 시각 고정, 동시성은 TransactionTestCase
 - **Database**
   - PostgreSQL + pgvector (로컬은 docker-compose), pgvector-python으로 Django ORM 연동
-  - pg_trgm(django.contrib.postgres)으로 재료 그룹 검색·상품명 유사도 매칭
+  - pg_trgm(django.contrib.postgres)으로 재료 그룹 검색
   - 이미지 저장소: 개발·시연은 Django media 폴더, 배포 시 외부 저장소로 교체
   - 주요 테이블: 회원·지역, 재료 그룹·표준 재료, 레시피(임베딩 포함)·레시피 재료, 캡처·인식 결과, 재고·재고 이벤트,
     추천 요청·노출·완료, 게시글(공통·피드·나눔)·이미지·댓글·반응, 팔로우, 점수 규칙·점수 이벤트·주간 점수·뱃지, 알림
@@ -618,7 +618,7 @@ MVP는 로컬 환경에서 시연하며, 파일 저장과 배치는 배포 시 �
   - 비전 LLM API: 캡처 이미지 인식 + 구조화 + 정규화 (2~3개 모델 비교 후 선정)
   - 텍스트 LLM API: RAG 레시피 선택·추천 이유 생성, 공공 레시피 재료 분리·매칭 (구조화 출력)
   - 임베딩 API: 레시피 임베딩, 요청 문장 임베딩과 후보 검색
-  - 재료 정규화: 규칙(사전) + pg_trgm 유사도 기반 → 임베딩 유사도 기반으로 고도화
+  - 재료 정규화: 사용자가 확정한 상품명 사전 + 비전 LLM의 재료 그룹 선택 → 임베딩 유사도 기반으로 고도화
 - **Data**
   - 공공 레시피 데이터: 식품안전나라 조리식품 레시피 DB (COOKRCP01 API, 인증키 발급 필요, 약 1,150건)
   - 재료 그룹·표준 재료 기준 데이터: 재료 그룹 100~150개를 직접 구축, seed_data CSV(ingredient_groups.csv)로 관리

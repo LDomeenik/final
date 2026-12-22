@@ -200,19 +200,21 @@ onMounted(async () => {
 })
 
 // 서버 응답 → 고칠 수 있는 값
-// - 처음 확인: 식재료가 아닌 품목은 체크를 끈 채로 시작
+// - 처음 확인: 식재료가 아니거나 맞는 재료를 찾지 못한 품목(과자·즉석식품 등)은 체크를 끈 채로 시작
 // - 저장한 캡처: 등록된 품목만 체크(잠김), 빠뜨린 품목은 체크를 끈 채로 시작
 function setCapture(data) {
   capture.value = data
   purchaseDate.value = data.purchase_date ?? today
   rows.value = data.items.map((item) => {
     const ingredient = item.confirmed_ingredient ?? item.predicted_ingredient
+    const isStartIncluded = item.is_food && ingredient !== null
     return {
       id: item.capture_item_id,
       productName: item.raw_product_name,
-      isIncluded: data.status === 'confirmed' ? item.is_registered : item.is_food,
+      isIncluded: data.status === 'confirmed' ? item.is_registered : isStartIncluded,
       isRegistered: item.is_registered,
       isFrozen: item.is_frozen,
+      isUnmatched: item.is_food && ingredient === null,
       choice: ingredient && {
         ingredientId: ingredient.ingredient_id,
         name: ingredient.group_name,

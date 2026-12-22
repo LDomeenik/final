@@ -15,6 +15,7 @@ class RecognizedItem(BaseModel):
     product_name: str = Field(min_length=1, max_length=200)
     is_food: bool
     is_frozen: bool = False  # 없으면 냉동 표시를 못 본 것으로 (품목 전체를 실패로 만들지 않음)
+    group: str | None = None  # LLM이 고른 재료 그룹 이름 (목록에 있는지는 services.py에서 확인)
 
     @field_validator("product_name")
     @classmethod
@@ -23,6 +24,14 @@ class RecognizedItem(BaseModel):
         if not value:
             raise ValueError("상품명이 비어 있어요.")
         return value
+
+    # 글자가 아니거나 비어 있으면 고르지 않은 것으로 (품목 전체를 실패로 만들지 않음)
+    @field_validator("group", mode="before")
+    @classmethod
+    def clean_group(cls, value):
+        if not isinstance(value, str):
+            return None
+        return value.strip() or None
 
 
 class RecognizedCapture(BaseModel):

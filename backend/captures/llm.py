@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 from django.conf import settings
 
-from .prompts import SYSTEM_PROMPT, build_user_text
+from .prompts import build_user_text
 
 # 업로드 요청 안에서 동기로 처리하므로 서버 시간 제한(20초)보다 짧게
 TIMEOUT_SECONDS = 15
@@ -21,11 +21,12 @@ class RecognizeError(Exception):
 
 
 # 이미지 1장 → LLM 응답 글자
-def call_vision_llm(image_bytes, mime, today):
+def call_vision_llm(image_bytes, mime, today, system_prompt):
     """
     - image_bytes: 이미지 파일 내용 (bytes)
     - mime: image/jpeg · image/png · image/webp
     - today: 오늘 날짜 (연도 없는 주문일 처리용)
+    - system_prompt: 재료 그룹 목록까지 넣은 시스템 프롬프트
     - 반환: 응답 글자 (JSON이어야 하지만 검증은 하지 않음)
     """
 
@@ -46,7 +47,7 @@ def call_vision_llm(image_bytes, mime, today):
                 ]
             }
         ],
-        "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0},
     }
     request = Request(

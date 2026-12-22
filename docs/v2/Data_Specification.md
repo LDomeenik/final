@@ -340,7 +340,7 @@ Indexes:
 
 적재 규칙:
 	- alias_text는 공백 정리 및 소문자 처리 후 저장
-	- 정규화 순서: alias_text 정확 일치 → pg_trgm 유사도(임계값 이상 상위 1개) → LLM 제안
+	- 정규화 순서: alias_text 정확 일치 → LLM이 고른 재료 그룹의 대표 재료 (pg_trgm 유사도와 상품명 글자 비교는 완제품을 생재료로 잘못 골라 쓰지 않음)
 	- source로 매핑 출처를 구분 (seed: 초기 구축 / llm: LLM 제안 / user: 사용자 확정)
 	- 동일 상품명이 다시 확정되면 confirmed_count를 증가
 	- v2: 표준 재료가 그룹마다 하나이므로 상품명은 그룹의 대표 표준 재료로 매핑
@@ -605,7 +605,7 @@ Foreign Key:
 | **capture_item_id** | BIGSERIAL | N | PK | 인식 품목 식별자 | |
 | **capture_id** | BIGINT | N | FK | 캡처 | |
 | **raw_product_name** | VARCHAR(200) | N | | 인식된 상품명 원문 | |
-| **predicted_ingredient_id** | BIGINT | Y | FK | 예측 표준 재료 | 정규화 실패 시 NULL |
+| **predicted_ingredient_id** | BIGINT | Y | FK | 예측 표준 재료 | 맞는 재료를 찾지 못하면 NULL, 확인 화면에서 제외로 시작 |
 | **predicted_is_food** | BOOLEAN | N | | LLM이 판단한 식재료 여부 | 기본값 TRUE, FALSE면 확인 화면에서 제외로 시작 |
 | **predicted_is_frozen** | BOOLEAN | N | | 캡처에 냉동 표시가 있었는지 | 기본값 FALSE, 상품명에 "냉동"이 있어도 TRUE, 확인 화면의 "냉동" 기본값 |
 | **confirmed_ingredient_id** | BIGINT | Y | FK | 확정 표준 재료 | |
@@ -619,7 +619,7 @@ Foreign Key:
 | :--- | --- | --- |
 | **normalization_accuracy** | 재료 정규화 정확도 | predicted_ingredient_id = confirmed_ingredient_id 비율 (제외 품목 제외) |
 | **exclusion_rate** | 비식재료 오인식 비율 | is_excluded = TRUE 비율 |
-| **food_judgement_accuracy** | 식재료 판단 정확도 | predicted_is_food = NOT is_excluded 비율 |
+| **food_judgement_accuracy** | 식재료 판단 정확도 | predicted_is_food = NOT is_excluded 비율 (식품이지만 재료를 찾지 못해 제외한 품목은 빼고 계산) |
 
 ---
 

@@ -579,8 +579,8 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 - `image_url`: 전체 주소 (개발 서버는 프론트와 주소가 달라서), 파일 이름은 추측할 수 없는 임의 값
 - `platform`: `coupang` / `kurly` / `emart` / `naver` / `other` / `null`
 - `purchase_date`: 주문일이 보이지 않거나 오늘 이후로 읽히면 `null` → 확인 화면에서 오늘로 시작
-- `predicted_ingredient`: 사용자가 확정한 상품 별칭(product_alias) 정확 일치 → 상품명 속 표준 재료 이름 순으로 예측 (pg_trgm 유사도는 짧은 재료 이름에서 오답이 많아 쓰지 않음), 식재료가 아니면 예측하지 않음
-- `predicted_ingredient`가 `null`이고 `is_food = true`면 확인 화면에서 "재료를 선택해 주세요"
+- `predicted_ingredient`: 사용자가 확정한 상품 별칭(product_alias) 정확 일치 → LLM이 상품명을 읽으면서 고른 재료 그룹의 대표 재료 순으로 예측. LLM이 고르지 않았거나 목록에 없는 이름이면 `null`, 식재료가 아니면 예측하지 않음
+- `predicted_ingredient`가 `null`이고 `is_food = true`면(과자·음료·즉석식품, 그룹이 없는 재료) 확인 화면에서 제외로 시작하고 "맞는 재료를 찾지 못했어요" 안내, 체크하면 재료를 골라야 저장
 - `is_food = false`는 확인 화면에서 기본 제외 상태
 - `is_frozen`: 캡처에 냉동 표시가 보이거나 상품명에 "냉동"이 있으면 `true` (냉장·상온·표시 없음은 `false`), 확인 화면의 "냉동" 체크 기본값
 - `warnings`
