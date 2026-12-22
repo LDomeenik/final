@@ -44,7 +44,7 @@
         <RouterLink
           to="/notifications"
           class="bell position-relative d-flex align-items-center justify-content-center text-body"
-          :aria-label="`알림 ${unreadCount}개`"
+          :aria-label="`안 읽은 알림 ${unreadCount}개`"
         >
           <svg
             width="23"
@@ -63,7 +63,7 @@
             v-if="unreadCount > 0"
             class="bell-badge position-absolute d-flex align-items-center justify-content-center rounded-pill bg-danger text-white fw-bold"
           >
-            {{ unreadCount }}
+            {{ unreadCount > 99 ? '99+' : unreadCount }}
           </span>
         </RouterLink>
         <RouterLink
@@ -93,12 +93,14 @@
 </template>
 
 <script setup>
-import { computed, onMounted } from 'vue'
+import { storeToRefs } from 'pinia'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { loadMe } from '@/api/auth'
 import { getRefresh } from '@/api/token'
 import { useAuthStore } from '@/stores/auth'
+import { useNotificationStore } from '@/stores/notification'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -124,8 +126,12 @@ const isLoggedIn = computed(() => {
   return getRefresh() !== null
 })
 
-// TODO(NOTI-02): 안 읽은 알림 수를 API 값으로 연결
-const unreadCount = 0
+// 안 읽은 알림 수: 화면을 옮길 때와 30초마다 확인 (NOTI-02)
+const notification = useNotificationStore()
+const { unreadCount } = storeToRefs(notification)
+watch(() => route.path, notification.refresh, { immediate: true })
+const timer = setInterval(notification.refresh, 30 * 1000)
+onBeforeUnmount(() => clearInterval(timer))
 
 // 프로필 원에 보여줄 닉네임 첫 글자 (사용자 정보가 없으면 빈칸)
 const profileInitial = computed(() => {

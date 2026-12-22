@@ -9,6 +9,9 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from notifications.models import Notification
+from notifications.services import create_notification
+
 from .models import Follow, User
 
 # 팔로우하지 않은 상태 (행이 없음)
@@ -105,11 +108,29 @@ def follow_user(user, user_id):
         status = Follow.Status.ACCEPTED
         accepted_at = timezone.now()
 
-    follow, _ = Follow.objects.get_or_create(
+    follow, created = Follow.objects.get_or_create(
         follower=user,
         following=target,
         defaults={"status": status, "accepted_at": accepted_at},
     )
+    if created and target.is_public:
+        create_notification(
+            target,
+            Notification.NotifType.FOLLOW,
+            f"{user.nickname}님이 나를 팔로우해요",
+            actor=user,
+            target_type="user",
+            target_id=user.id,
+        )
+    elif created:
+        create_notification(
+            target,
+            Notification.NotifType.FOLLOW_REQUEST,
+            f"{user.nickname}님이 팔로우를 요청했어요",
+            actor=user,
+            target_type="follow_request",
+            target_id=user.id,
+        )
     return follow, target
 
 
@@ -127,7 +148,20 @@ def remove_follower(user, follower_id):
     ).delete()
 
 
+# 팔로우 승인 알림 (요청한 사람에게)
+def notify_accepted(user, follower):
+    create_notification(
+        follower,
+        Notification.NotifType.FOLLOW_ACCEPTED,
+        f"{user.nickname}님이 팔로우 요청을 승인했어요",
+        actor=user,
+        target_type="user",
+        target_id=user.id,
+    )
+
+
 # 받은 요청 승인
+@transaction.atomic
 def accept_follow_request(user, follower_id):
     # 조건에 맞는 행만 한 번에 바꿔서, 그 사이 취소된 요청은 승인되지 않음
     updated = Follow.objects.filter(
@@ -135,6 +169,7 @@ def accept_follow_request(user, follower_id):
     ).update(status=Follow.Status.ACCEPTED, accepted_at=timezone.now())
     if updated == 0:
         raise NotFound("이미 처리했거나 취소된 요청이에요.")
+    notify_accepted(user, User.objects.get(id=follower_id))
 
 
 # 받은 요청 거절 (행을 지워서 다시 요청할 수 있음)
@@ -161,6 +196,16 @@ def change_visibility(user, is_public):
 
     if not is_public:
         return 0
-    return Follow.objects.filter(following=user, status=Follow.Status.REQUESTED).update(
-        status=Follow.Status.ACCEPTED, accepted_at=timezone.now()
+
+    # 승인할 요청을 먼저 잠가서, 그 사이 취소된 요청에는 알림을 보내지 않음
+    follows = list(
+        Follow.objects.select_for_update(of=("self",))
+        .filter(following=user, status=Follow.Status.REQUESTED)
+        .select_related("follower")
     )
+    for follow in follows:
+        follow.status = Follow.Status.ACCEPTED
+        follow.accepted_at = timezone.now()
+        follow.save(update_fields=["status", "accepted_at"])
+        notify_accepted(user, follow.follower)
+    return len(follows)
