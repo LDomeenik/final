@@ -5,7 +5,10 @@
 -->
 <template>
   <section class="feed mx-auto">
-    <h1 class="h4 fw-bolder mb-3">커뮤니티</h1>
+    <div class="d-flex align-items-center justify-content-between mb-3">
+      <h1 class="h4 fw-bolder mb-0">커뮤니티</h1>
+      <BaseButton size="sm" :to="{ name: 'post-new' }">글쓰기</BaseButton>
+    </div>
 
     <!-- 글 종류 탭 -->
     <div class="d-flex gap-2 mb-3" role="group" aria-label="글 종류">

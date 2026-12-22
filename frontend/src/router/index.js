@@ -66,6 +66,24 @@ const routes = [
         component: () => import('@/views/community/CommunityView.vue'),
       },
       {
+        // 자랑 글 작성 (COM-02, ?completion_id=로 요리 완료 기록 연결)
+        path: 'community/new',
+        name: 'post-new',
+        component: () => import('@/views/community/PostFormView.vue'),
+      },
+      {
+        // 자랑 글 수정 (COM-02)
+        path: 'community/posts/:id/edit',
+        name: 'post-edit',
+        component: () => import('@/views/community/PostFormView.vue'),
+      },
+      {
+        // 게시글 상세 (COM-04)
+        path: 'community/posts/:id',
+        name: 'post-detail',
+        component: () => import('@/views/community/PostDetailView.vue'),
+      },
+      {
         path: 'ranking',
         name: 'ranking',
         component: () => import('@/views/ranking/RankingView.vue'),

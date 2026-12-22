@@ -2,9 +2,20 @@
 커뮤니티 조회·저장 로직입니다.
 """
 
-from django.db.models import Q
+from datetime import timedelta
 
-from .models import Post
+from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework.exceptions import NotFound, PermissionDenied
+
+from recipes.models import RecipeCompletion
+
+from .models import FeedDetail, Post, PostImage
+
+# 자랑 글에 연결할 수 있는 완료 기록 기간
+COMPLETION_LINK_PERIOD = timedelta(days=7)
 
 # 레시피의 큰 컬럼 (글에는 이름만 필요해서 조회하지 않음)
 RECIPE_LARGE_COLUMNS = [
@@ -39,3 +50,97 @@ def get_feed(user, feed_type="all"):
     if feed_type != "all":
         posts = posts.filter(feed_detail__feed_type=feed_type)
     return posts
+
+
+# 볼 수 있는 글 하나 (상세·댓글·좋아요 공통)
+def get_visible_post(user, post_id):
+    """
+    - user: 보는 사람
+    - post_id: 게시글 번호
+    - 없는 글과 삭제된 글은 404, 볼 권한이 없는 비공개 글은 403
+    """
+
+    post = get_object_or_404(get_feed_posts(), post_id=post_id)
+    if post.is_deleted:
+        raise NotFound("삭제된 게시글이에요")
+    if not post.author.is_public and post.author != user:
+        raise PermissionDenied("비공개 계정의 게시글이에요")
+    return post
+
+
+# 자랑 글에 연결할 수 있는 완료 기록 (최근 7일 안의 내 기록)
+def get_linkable_completions(user):
+    since = timezone.now() - COMPLETION_LINK_PERIOD
+    return RecipeCompletion.objects.filter(user=user, created_at__gte=since)
+
+
+# 사진 경로를 받은 순서대로 저장 (1번이 대표 사진)
+def save_post_images(post, image_paths):
+    images = []
+    for order, path in enumerate(image_paths, start=1):
+        images.append(PostImage(post=post, image_path=path, sort_order=order))
+    PostImage.objects.bulk_create(images)
+
+
+# 자랑 글 작성 (POST /posts/feed/brag/)
+@transaction.atomic
+def create_brag_post(user, content, image_paths, completion=None):
+    """
+    - completion: 연결할 완료 기록 (없으면 None), 있으면 그 레시피도 함께 연결
+    - 반환: 만든 글
+    글·피드 정보·사진 중 하나라도 실패하면 모두 저장하지 않습니다.
+    """
+
+    recipe = None
+    if completion is not None:
+        recipe = completion.recipe
+
+    post = Post.objects.create(author=user, board=Post.Board.FEED, content=content)
+    FeedDetail.objects.create(
+        post=post,
+        feed_type=FeedDetail.FeedType.BRAG,
+        completion=completion,
+        recipe=recipe,
+    )
+    save_post_images(post, image_paths)
+    return post
+
+
+# 내 글 하나 (수정·삭제용)
+def get_my_post(user, post_id):
+    """
+    - 없는 글·삭제된 글은 404, 남의 글은 403
+    """
+
+    post = get_visible_post(user, post_id)
+    if post.author != user:
+        raise PermissionDenied("내가 쓴 글만 수정하거나 삭제할 수 있어요.")
+    return post
+
+
+# 글 수정 (PATCH /posts/{post_id}/)
+@transaction.atomic
+def update_post(post, content=None, image_paths=None):
+    """
+    - content, image_paths: 바꿀 값 (None이면 그대로)
+    - image_paths는 남길 사진까지 포함한 전체 목록 (순서도 이 목록대로 바뀜)
+
+    빠진 사진의 파일은 지우지 않습니다. (쓰지 않는 이미지는 정리 배치로 삭제, API 명세 0.6)
+    """
+
+    # 같은 글을 동시에 수정해도 사진 순서가 겹치지 않게 글을 잠금
+    locked = Post.objects.select_for_update().get(pk=post.pk)
+    if content is not None:
+        locked.content = content
+    locked.save(update_fields=["content", "updated_at"])
+
+    if image_paths is not None:
+        locked.images.all().delete()
+        save_post_images(locked, image_paths)
+
+
+# 글 삭제 (DELETE /posts/{post_id}/, 행은 남기고 표시만)
+def delete_post(post):
+    post.is_deleted = True
+    post.deleted_at = timezone.now()
+    post.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
