@@ -9,8 +9,12 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
+from django.db import transaction
+
+from community.models import PostImage
 
 # 저장소에 있는 예시 사진과, 업로드 폴더(media)에서 쓰는 위치 (fixture의 image_path와 같아야 함)
+# 사진 출처와 라이선스: fixtures/IMAGE_CREDITS.md
 IMAGE_DIR = Path(__file__).resolve().parents[2] / "fixtures" / "images"
 MEDIA_DIR = "uploads/post/seed"
 
@@ -27,7 +31,10 @@ class Command(BaseCommand):
     help = "커뮤니티 예시 데이터(사용자·자랑 글·사진·댓글·좋아요)를 넣습니다."
 
     def handle(self, *args, **options):
-        call_command("loaddata", "community", verbosity=0)
+        with transaction.atomic():
+            # 사진 수나 순서가 바뀌면 예전 행이 남거나 겹치므로 예시 사진 행만 먼저 지움
+            PostImage.objects.filter(image_path__startswith=f"{MEDIA_DIR}/").delete()
+            call_command("loaddata", "community", verbosity=0)
 
         copied = 0
         for source in sorted(IMAGE_DIR.iterdir()):

@@ -201,7 +201,7 @@ final/
 │   ├── recipes/            # 레시피·레시피 재료, 수집·재료 분리·임베딩 명령, 레시피 fixture
 │   ├── captures/           # 결제내역 캡처·인식 품목
 │   ├── scores/             # 점수 규칙·점수 이벤트·주간 점수
-│   ├── community/          # 커뮤니티 게시글·피드·댓글·좋아요, 예시 데이터 fixture (seed_community)
+│   ├── community/          # 커뮤니티 게시글·피드·댓글·좋아요, 예시 데이터 fixture (seed_community, 사진 출처: fixtures/IMAGE_CREDITS.md)
 │   ├── requirements.txt
 │   └── pyproject.toml      # ruff 설정
 ├── frontend/               # Vue 3 (Vite, Router, Pinia)
