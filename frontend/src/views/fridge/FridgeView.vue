@@ -25,7 +25,8 @@
     <p class="small text-body-secondary mb-3">
       <span class="legend-dot legend-dot--filled"></span> 있음
       <span class="legend-dot ms-2"></span> 최근 다 씀 · 넣은 지 오래된 순으로 보여 줘요 · ×2는 같은
-      재료를 두 번 넣었다는 뜻
+      재료를 두 번 넣었다는 뜻<br />
+      먼저 쓸 재료는 넣은 날짜와 재료마다 다른 보관 기간을 함께 보고 골라요.
     </p>
 
     <!-- 불러오는 중 -->

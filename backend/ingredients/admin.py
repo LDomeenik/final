@@ -11,7 +11,7 @@ class IngredientGroupAdmin(admin.ModelAdmin):
     """
 
     # 목록 화면 설정
-    list_display = ("group_id", "group_name", "category", "icon", "is_featured")
+    list_display = ("group_id", "group_name", "category", "keep_days", "icon", "is_featured")
     list_filter = ("category", "is_featured")
     search_fields = ("group_name",)
 

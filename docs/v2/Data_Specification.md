@@ -261,6 +261,7 @@ Indexes:
 | **group_name** | VARCHAR(50) | N | UQ | 그룹명 | 예: 우유 |
 | **category** | VARCHAR(30) | N | | 상위 분류 | 채소·과일 / 육류 / 수산물 / 유제품·계란 / 가공식품 / 곡류·가루 / 소스·양념 |
 | **icon** | VARCHAR(30) | Y | | 재료 그림 키 | 예: tofu, milk |
+| **keep_days** | SMALLINT | N | | 보관 기준 일수 | 기본값 14, 먼저 쓸 재료 순서에만 사용 (소비기한 아님) |
 | **created_at** | TIMESTAMPTZ | N | | 생성 시각 | |
 
 - **삭제한 컬럼 (v2)**: is_featured (비회원 시작 화면 제외)
@@ -272,6 +273,14 @@ Indexes:
 | **group_name** | 그룹명 | |
 | **category** | 상위 분류 | 위 7개 중 하나 |
 | **icon** | 재료 그림 키 | 없으면 빈 값 |
+| **keep_days** | 보관 기준 일수 | 1 이상, 양념은 빈 값. 값을 바꿀 때는 이 CSV를 고침 (Admin에서만 고치면 seed_reference를 다시 실행할 때 돌아감) |
+
+- **keep_days를 정한 기준 (2026-12-22)**
+	- 뜻: 사 와서 기본 보관 위치에 평소처럼 뒀을 때 맛과 상태가 보통 유지되는 기간
+	- 포장 제품은 뜯은 뒤, 낱개로 쓰는 재료는 자르지 않은 상태 기준, 기간이 범위면 짧은 쪽, 6개월이 넘으면 180일로 통일
+	- 양념을 뺀 143개 중 73개는 외부 자료의 같거나 비슷한 항목을 참고하고, 70개는 비슷한 재료를 보고 팀이 정함
+	  (자료를 참고한 것 중 대파 7일, 버섯 5종 5일은 자료보다 길게 조정)
+	- 참고 자료: 네브래스카 대학 식품 보관 표(food.unl.edu/food-storage), 플로리다 대학 신선식품 보관 표, 식약처 소비기한 참고값(김치)
 
 - **삭제한 열 (v2)**: is_featured, default_storage
 
@@ -646,10 +655,11 @@ v2: 재고는 선입재고(넣은 날짜 = purchase_date)와 있음/없음만 �
 
 **먼저 쓸 재료 규칙**
 
-- 양념을 뺀 칩을 그룹별 가장 오래된 넣은 날짜(active 건 기준, 일 단위) 순으로 세우고 상위 30%(올림, 최소 1개)를 고름
-- 경계에 걸친 날짜는 통째로 뺌 (30%를 넘지 않게), 그 결과가 0개면 가장 오래된 날짜 묶음은 넣음, 모든 칩이 같은 날이면 먼저 쓸 재료 없음
+- 양념을 뺀 칩을 그룹별 기준일(active 건 중 가장 오래된 넣은 날짜 + ingredient_group.keep_days)이 빠른 순으로 세우고 상위 30%(올림, 최소 1개)를 고름
+- 기준일은 저장하지 않고 매번 계산하며, 화면·API에 내보내지 않음 (keep_days를 고치면 바로 반영)
+- 경계에 걸친 날짜는 통째로 뺌 (30%를 넘지 않게), 그 결과가 0개면 기준일이 가장 빠른 묶음은 넣음, 모든 칩의 기준일이 같으면 먼저 쓸 재료 없음
 - 비율은 score_rule(expiring_used).params.use_first_ratio (기본 0.3), Admin에서 조정
-- 함수 (inventory/services.py): `select_use_first(group_dates, ratio)` (DB 없는 순수 함수), `get_use_first_group_ids(user)` (그룹별 가장 오래된 날짜 집계 후 앞 함수 호출), 보유 그룹 `get_owned_group_ids(user)`
+- 함수 (inventory/services.py): `select_use_first(group_dates, ratio)` (DB 없는 순수 함수), `get_use_first_group_ids(user)` (그룹별 기준일 계산 후 앞 함수 호출), 보유 그룹 `get_owned_group_ids(user)`
 - 추천(REC-01)과 점수(SCR-01)가 같은 함수를 쓰며, 요리 완료는 재고를 잠근 직후 처리 전에 한 번만 계산 (완료 시점 기준)
 
 | 입력 (그룹별 N일째) | 뽑을 수 | 결과 | 이유 |

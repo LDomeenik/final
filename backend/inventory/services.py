@@ -412,9 +412,9 @@ def get_owned_group_ids(user):
 # 먼저 쓸 재료 규칙 (DB 없는 순수 함수)
 def select_use_first(group_dates, ratio=0.3):
     """
-    그룹별 가장 오래된 넣은 날짜로 먼저 쓸 재료 그룹을 고릅니다. (양념은 호출 전에 제외)
+    그룹별 기준일로 먼저 쓸 재료 그룹을 고릅니다. (양념은 호출 전에 제외)
 
-    - group_dates: {group_id: 가장 오래된 넣은 날짜} (dict[int, date])
+    - group_dates: {group_id: 기준일} (dict[int, date]), 빠를수록 먼저
     - ratio: 상위 비율 (score_rule expiring_used의 use_first_ratio)
     - 반환: 먼저 쓸 재료 그룹 ID 집합 (set[int])
     """
@@ -472,15 +472,23 @@ def get_use_first_group_ids(user, today=None):
     - user: 재고 주인 (User)
     - today: 기준 날짜 (지금 규칙은 날짜 순서만 보므로 쓰지 않음, 함수 형식 유지용)
     - 반환: 재료 그룹 ID 집합 (set[int])
+
+    넣은 날짜만 보면 오래가는 김치가 늦게 산 우유보다 항상 먼저 뽑혀서,
+    기준일(가장 오래된 넣은 날짜 + 그룹의 보관 기준 일수)이 빠른 순으로 고름
+    기준일은 순서를 정할 때만 쓰고 화면이나 API에 내보내지 않음 (소비기한이 아님)
     """
 
-    # 그룹별 active 건 중 가장 오래된 넣은 날짜
+    # 그룹별 active 건 중 가장 오래된 넣은 날짜와 보관 기준 일수
     rows = (
         InventoryItem.objects.filter(user=user, status=InventoryItem.Status.ACTIVE)
         .exclude(ingredient__group__category=SEASONING_CATEGORY)
-        .values("ingredient__group_id")
+        .values("ingredient__group_id", "ingredient__group__keep_days")
         .annotate(oldest=Min("purchase_date"))
         .order_by()
     )
-    group_dates = {row["ingredient__group_id"]: row["oldest"] for row in rows}
-    return select_use_first(group_dates, get_use_first_ratio())
+    base_dates = {
+        row["ingredient__group_id"]: row["oldest"]
+        + timedelta(days=row["ingredient__group__keep_days"])
+        for row in rows
+    }
+    return select_use_first(base_dates, get_use_first_ratio())

@@ -13,7 +13,7 @@ from pydantic import BaseModel, ValidationError
 from .services import LLM_MODEL
 
 # 프롬프트 버전 (recommendation_request.prompt_version)
-PROMPT_VERSION = "rec_v1"
+PROMPT_VERSION = "rec_v2"
 
 QUERY_PROMPT_VERSION = "rec_query_v1"
 
@@ -27,7 +27,8 @@ LLM_READ_SECONDS = 12
 RECOMMEND_SYSTEM_PROMPT = """냉장고 재료로 만들 레시피를 후보 중에서 골라 추천합니다.
 
 입력
-- use_first: 넣은 지 오래되어 먼저 써야 하는 재료
+- use_first: 먼저 쓰면 좋은 재료 (넣은 날짜와 재료별 보관 기간으로 고름)
+  오늘 산 재료일 수도 있으니 오래됐다거나 상한다고 쓰지 않습니다.
 - sections: 묶음별 후보 레시피
   - use_first: 먼저 쓸 재료를 쓰는 레시피
   - ready_now: 지금 있는 재료로 바로 만들 수 있는 레시피

@@ -513,7 +513,7 @@ class RecommendationLlmTests(RecommendationTestBase):
         saved = RecommendationRequest.objects.get(request_id=data["request_id"])
         self.assertEqual(saved.status, "success")
         self.assertEqual(saved.llm_model, "claude-haiku-5-5")
-        self.assertEqual(saved.prompt_version, "rec_v1")
+        self.assertEqual(saved.prompt_version, "rec_v2")
         self.assertEqual(saved.llm_response, {"recipes": []})
         self.assertEqual(saved.llm_ms, 1234)
         self.assertEqual(saved.input_tokens, 2000)

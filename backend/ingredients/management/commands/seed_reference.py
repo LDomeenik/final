@@ -5,7 +5,12 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from accounts.models import Region
-from ingredients.models import Ingredient, IngredientGroup
+from ingredients.models import (
+    DEFAULT_KEEP_DAYS,
+    SEASONING_CATEGORY,
+    Ingredient,
+    IngredientGroup,
+)
 
 SEED_DIR = Path(__file__).resolve().parents[2] / "seed_data"
 
@@ -15,6 +20,7 @@ SEED_DIR = Path(__file__).resolve().parents[2] / "seed_data"
 REGION_CSV = SEED_DIR / "regions.csv"
 
 # 재료 그룹 시드 (표준 재료는 그룹마다 같은 이름으로 자동 생성)
+# keep_days는 이 CSV가 기준 (Admin에서만 고치면 다시 실행할 때 CSV 값으로 돌아감)
 GROUP_CSV = SEED_DIR / "ingredient_groups.csv"
 
 # v2는 소비기한을 쓰지 않아서 기본 보관 위치 일수에 넣는 형식값
@@ -51,6 +57,16 @@ def check_choice(value, choices, column):
     if value not in choices:
         raise CommandError(f"{column}에 쓸 수 없는 값입니다: {value!r}")
     return value
+
+
+def to_keep_days(row):
+    """보관 기준 일수를 정수로 바꿉니다. 양념은 먼저 쓸 재료에서 빠지므로 비워 둘 수 있습니다."""
+    value = row["keep_days"]
+    if value == "" and row["category"] == SEASONING_CATEGORY:
+        return DEFAULT_KEEP_DAYS
+    if not value.isdecimal() or int(value) < 1:
+        raise CommandError(f"{row['group_name']}의 keep_days는 1 이상의 숫자여야 합니다: {value!r}")
+    return int(value)
 
 
 # 시·군·구, 재료 그룹, 표준 재료 시드 적재
@@ -91,6 +107,7 @@ class Command(BaseCommand):
                     "category": row["category"],
                     "icon": blank_to_none(row["icon"]),
                     "is_featured": to_bool(row["is_featured"]),
+                    "keep_days": to_keep_days(row),
                 },
             )
 
