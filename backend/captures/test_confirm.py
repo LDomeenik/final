@@ -166,6 +166,17 @@ class ConfirmCaptureTests(ConfirmTestBase):
         self.capture.refresh_from_db()
         self.assertEqual(self.capture.status, Capture.Status.CONFIRMED)
 
+    # 0. 냉동 여부: 화면에서 보내지 않으면 인식한 값, 보내면 고른 값
+    def test_frozen_uses_prediction_or_choice(self):
+        CaptureItem.objects.filter(capture=self.capture).update(predicted_is_frozen=True)
+        rows = self.rows()
+        rows[0]["is_frozen"] = False
+
+        onion, zucchini = confirm_capture(self.capture, ORDER_DATE, rows)
+
+        self.assertFalse(onion.is_frozen)
+        self.assertTrue(zucchini.is_frozen)
+
 
 # 별칭 누적 (record_alias): (지금 재료, 횟수) + 확정한 재료 → (재료, 횟수)
 class RecordAliasTests(ConfirmTestBase):

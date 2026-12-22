@@ -606,6 +606,7 @@ Foreign Key:
 | **raw_product_name** | VARCHAR(200) | N | | 인식된 상품명 원문 | |
 | **predicted_ingredient_id** | BIGINT | Y | FK | 예측 표준 재료 | 정규화 실패 시 NULL |
 | **predicted_is_food** | BOOLEAN | N | | LLM이 판단한 식재료 여부 | 기본값 TRUE, FALSE면 확인 화면에서 제외로 시작 |
+| **predicted_is_frozen** | BOOLEAN | N | | 캡처에 냉동 표시가 있었는지 | 기본값 FALSE, 상품명에 "냉동"이 있어도 TRUE, 확인 화면의 "냉동" 기본값 |
 | **confirmed_ingredient_id** | BIGINT | Y | FK | 확정 표준 재료 | |
 | **is_excluded** | BOOLEAN | N | | 식재료 아님으로 제외 | 기본값 FALSE |
 
@@ -643,10 +644,11 @@ v2: 재고는 선입재고(넣은 날짜 = purchase_date)와 있음/없음만 �
 | 같은 재료 재구매 | 구매 건을 별도 행으로 저장 (양념 포함) |
 | 화면 표시 | 재료 그룹별 칩 하나 + active 건 중 가장 오래된 purchase_date("N일째" 표기) + ×N (N = active 건 수), 색 강조 없이 순서로만 구분 |
 | 칩 정렬 | 분류 묶음 안에서 N일째 큰 순 (= 남은 건 중 가장 오래된 purchase_date가 오래된 순), 같으면 가나다순. 양념은 날짜 표시 없이 가나다순 |
-| 칩 메뉴 | 칩을 누르면 항상 메뉴: ×1 "다 썼어요(없음 처리)" → 칩 끄기 / ×2 이상 "가장 오래된 1건만 다 씀" → 1건 다 씀, "전부 없음" → 칩 끄기 |
+| 칩 메뉴 | 칩을 누르면 항상 메뉴: ×1 "다 썼어요(없음 처리)" → 칩 끄기 / ×2 이상 "가장 오래된 1건만 다 씀" → 1건 다 씀, "전부 없음" → 칩 끄기 / "얼려 뒀어요"·"녹였어요" → 얼림 표시 (양념 제외) |
+| 얼림 표시 | 그 재료 그룹의 active 건 모두 is_frozen 변경, 이벤트·점수 없음, 칩에 "냉동"(일부만 얼렸으면 "냉동 1건") 표시. 캡처 저장 때는 확인 화면에서 고른 냉동 여부로 시작 |
 | 칩 끄기 | 그 재료 그룹의 active 건 모두 used_up, 이벤트 turned_off, 점수 없음 (버린 경우도 포함되므로) |
-| 1건 다 씀 | 그 그룹의 가장 오래된 active 건(purchase_date → item_id 순) 하나만 used_up, 이벤트 used_up, 점수 없음 |
-| 요리 완료 "다 씀" | 체크한 재료 그룹의 가장 오래된 active 건 하나만 used_up, 이벤트 consumed (1건 다 씀과 같은 함수), 남은 건이 있으면 "1건 더 있음" 표시 |
+| 1건 다 씀 | 그 그룹의 active 건 중 첫 건(is_frozen FALSE 먼저 → purchase_date → item_id 순) 하나만 used_up, 이벤트 used_up, 점수 없음 |
+| 요리 완료 "다 씀" | 체크한 재료 그룹의 active 건 하나만 used_up, 이벤트 consumed (1건 다 씀과 같은 함수), 남은 건이 있으면 "1건 더 있음" 표시 |
 | 빈 칩 | active 건이 없고 최근 14일 안에 마지막 건이 없음 처리된 그룹을 흐리게 표시, 누르면 오늘 날짜로 새 행 추가 |
 | 되돌리기 (P0) | 칩 끄기·1건 다 씀·빈 칩 추가 직후 24시간 안에 되돌림, 같은 행이 원래 날짜 그대로 active로 돌아옴 (빈 칩 추가는 cancelled) |
 | 버림 | 별도 처리 없이 칩 끄기로 없음 처리 (discarded는 v2에서 새로 만들지 않음, 감점 없음) |
@@ -655,7 +657,8 @@ v2: 재고는 선입재고(넣은 날짜 = purchase_date)와 있음/없음만 �
 
 **먼저 쓸 재료 규칙**
 
-- 양념을 뺀 칩을 그룹별 기준일(active 건 중 가장 오래된 넣은 날짜 + ingredient_group.keep_days)이 빠른 순으로 세우고 상위 30%(올림, 최소 1개)를 고름
+- 양념을 뺀 칩을 그룹별 기준일(active 건의 넣은 날짜 + ingredient_group.keep_days, 여러 건이면 가장 빠른 날짜)이 빠른 순으로 세우고 상위 30%(올림, 최소 1개)를 고름
+- 얼린 건(is_frozen)은 keep_days 대신 90일로 계산 (keep_days가 90보다 길면 그대로, inventory/services.py의 `FROZEN_KEEP_DAYS`)
 - 기준일은 저장하지 않고 매번 계산하며, 화면·API에 내보내지 않음 (keep_days를 고치면 바로 반영)
 - 경계에 걸친 날짜는 통째로 뺌 (30%를 넘지 않게), 그 결과가 0개면 기준일이 가장 빠른 묶음은 넣음, 모든 칩의 기준일이 같으면 먼저 쓸 재료 없음
 - 비율은 score_rule(expiring_used).params.use_first_ratio (기본 0.3), Admin에서 조정
@@ -719,6 +722,7 @@ Indexes:
 | **ingredient_id** | BIGINT | N | FK | 표준 재료 | 그룹의 대표 표준 재료 |
 | **capture_item_id** | BIGINT | Y | FK | 원본 인식 품목 | 직접 추가 시 NULL |
 | **purchase_date** | DATE | N | | 넣은 날짜 | 미래 날짜 불가, 선입 기준 |
+| **is_frozen** | BOOLEAN | N | | 얼림 여부 | 기본값 FALSE, 먼저 쓸 재료 순서와 칩의 "냉동" 표시에 사용 |
 | **status** | VARCHAR(10) | N | | 재고 상태 | active / used_up / shared / cancelled (discarded는 새로 만들지 않음) |
 | **created_at** | TIMESTAMPTZ | N | | 등록 시각 | 가점 조건(등록 다음 날부터) 판단 |
 | **updated_at** | TIMESTAMPTZ | N | | 수정 시각 | |
@@ -948,7 +952,7 @@ Unique: request_key
 적재 규칙:
 	- 완료 확인 화면에서 레시피 재료 중 내 재료 그룹만 표시 (양념은 "계속 있음"으로 표시만, 체크 불가)
 	- request_key: 프론트가 완료 확인 화면을 열 때 만든 UUID, 같은 키로 다시 요청하면 새로 만들지 않고 처음 결과를 응답 (중복 제출 방지)
-	- 다 쓴 재료만 체크, 체크한 그룹의 가장 오래된 건 1개에 inventory_event(consumed)를 생성하고 completion_id로 연결 (체크 안 한 재료는 그대로)
+	- 다 쓴 재료만 체크, 체크한 그룹의 첫 건(얼리지 않은 건 먼저, 오래된 순) 1개에 inventory_event(consumed)를 생성하고 completion_id로 연결 (체크 안 한 재료는 그대로)
 	- 차감할 재고는 item_id 순으로 select_for_update로 잠근 뒤 처리
 	- 먼저 쓸 재료는 재고를 잠근 직후 처리 전에 한 번만 계산하고, 소진한 먼저 쓸 재료 수를 use_first_used_cnt에 저장 (피드 배지·점수 사유 표시용)
 	- 추천을 거치지 않고 검색·피드에서 완료한 경우 impression_id는 NULL (내 노출이 아니거나 레시피가 다른 번호도 NULL)
@@ -1610,8 +1614,9 @@ users ─< notification
 - **재료 매칭 경로**: inventory_item → ingredient → ingredient_group ← recipe_ingredient
 - **자동 추천 경로**: inventory_item(먼저 쓸 재료·보유) → ingredient_group 겹침 점수(recipe_ingredient) → recommendation_request(candidates) → recommendation_impression
 - **요청 문장 추천 경로**: query_text 임베딩 ↔ recipe.embedding 유사도 + 재료 겹침 점수 → recommendation_request(query_text, candidates) → recommendation_impression
-- **요리 완료 경로**: recipe_completion(request_key) → (다 쓴 재료 체크) → 그룹별 가장 오래된 inventory_item 1건(purchase_date 순, 행 잠금) → inventory_event(consumed) → status = used_up
-- **칩 처리 경로 (v2)**: 칩 메뉴 → inventory_item(그룹의 active 건 전부 / 가장 오래된 1건, 행 잠금) → inventory_event(turned_off / used_up) → 되돌리기 시 inventory_event(reverted)
+- **요리 완료 경로**: recipe_completion(request_key) → (다 쓴 재료 체크) → 그룹별 첫 inventory_item 1건(is_frozen FALSE 먼저 → purchase_date 순, 행 잠금) → inventory_event(consumed) → status = used_up
+- **칩 처리 경로 (v2)**: 칩 메뉴 → inventory_item(그룹의 active 건 전부 / 첫 1건(얼리지 않은 건 먼저), 행 잠금) → inventory_event(turned_off / used_up) → 되돌리기 시 inventory_event(reverted)
+- **얼림 표시 경로 (v2)**: 칩 메뉴 → inventory_item(그룹의 active 건 전부, 행 잠금).is_frozen (이벤트 없음)
 - **선입 표시 경로 (v2)**: inventory_item(active) → ingredient → ingredient_group(칩) → MIN(purchase_date) + 건 수
 - **등록 취소 경로**: inventory_event(created) → inventory_event(reverted) → inventory_item(status = cancelled)
 - **점수 경로**: inventory_event(consumed) / share_detail(done) → score_event(score_rule 적용) → weekly_score → user_badge
