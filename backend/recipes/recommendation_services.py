@@ -434,6 +434,18 @@ def create_recommendation(user, trigger):
     return recommendation, impressions
 
 
+# 추천에서 들어온 노출 찾기 (상세의 추천 이유, 요리 완료 연결에 같이 씀)
+def find_impression(user, impression_id, recipe):
+    """
+    - impression_id: 화면이 보낸 노출 번호
+    - recipe: 지금 보고 있는 레시피 (Recipe)
+    - 반환: 내 노출이고 레시피도 같으면 그 노출, 아니면 None
+    """
+    return RecommendationImpression.objects.filter(
+        impression_id=impression_id, user=user, recipe=recipe
+    ).first()
+
+
 # 추천 응답 (API 명세의 POST /recommendations/ 응답 모양)
 def build_recommendation_result(recommendation, impressions):
     recipes = []

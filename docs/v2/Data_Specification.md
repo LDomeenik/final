@@ -834,7 +834,7 @@ Indexes:
 
 적재 규칙:
 	- trigger로 요청 경로를 구분
-		· home: 레시피 화면·홈 자동 추천
+		· home: 내 재료 화면의 "이 재료로 추천받기"
 		· refresh: 새로 추천 받기 (캐시 사용 안 함, 이전 노출 레시피 후순위)
 		· ingredient: 특정 재료로 추천
 		· query: 한 문장 요청 추천 (query_text 필수)
@@ -941,7 +941,7 @@ Unique: request_key
 	- 다 쓴 재료만 체크, 체크한 그룹의 가장 오래된 건 1개에 inventory_event(consumed)를 생성하고 completion_id로 연결 (체크 안 한 재료는 그대로)
 	- 차감할 재고는 item_id 순으로 select_for_update로 잠근 뒤 처리
 	- 먼저 쓸 재료는 재고를 잠근 직후 처리 전에 한 번만 계산하고, 소진한 먼저 쓸 재료 수를 use_first_used_cnt에 저장 (피드 배지·점수 사유 표시용)
-	- 추천을 거치지 않고 검색·피드에서 완료한 경우 impression_id는 NULL
+	- 추천을 거치지 않고 검색·피드에서 완료한 경우 impression_id는 NULL (내 노출이 아니거나 레시피가 다른 번호도 NULL)
 	- v2: 다 쓴 재료는 장보기 메모(shopping_memo, 12장)에 자동 추가 (같은 재료가 미완료로 이미 있으면 다시 추가하지 않음)
 	- v2: 완료 후 점수와 "이번 주 요리한 날 N/4일" 뱃지 진행을 표시하고 "피드에 자랑하기"로 feed_detail(brag)에 연결
 	  (챌린지는 별도 규칙·테이블 없이 이 뱃지 진행 표시로 합침, 요리한 날은 이번 주 완료 기록의 날짜 수로 세며 하루 여러 번 요리해도 1일)

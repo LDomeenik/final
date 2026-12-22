@@ -86,7 +86,7 @@ def count_cooked_days(user, today=None):
 
 # 요리 완료 처리 (하나의 트랜잭션, 같은 request_key면 처음 기록을 돌려줌)
 @transaction.atomic
-def complete_recipe(user, recipe, group_ids, request_key, today=None):
+def complete_recipe(user, recipe, group_ids, request_key, today=None, impression=None):
     """
     다 쓴 재료 그룹마다 가장 오래된 건 하나를 없음 처리(consumed)하고 점수를 반영합니다.
 
@@ -95,6 +95,7 @@ def complete_recipe(user, recipe, group_ids, request_key, today=None):
     - group_ids: 다 쓴 재료 그룹 ID 목록 (중복 없음, 비어 있으면 완료 기록만)
     - request_key: 중복 제출 방지 키 (UUID)
     - today: 처리 날짜 (None이면 오늘, 테스트용)
+    - impression: 추천에서 들어온 경우 그 추천 노출 (find_impression으로 확인한 것, 아니면 None)
     - 반환: (완료 기록, 처음 만든 요청인지 bool)
     """
 
@@ -109,7 +110,7 @@ def complete_recipe(user, recipe, group_ids, request_key, today=None):
     try:
         with transaction.atomic():
             completion = RecipeCompletion.objects.create(
-                user=user, recipe=recipe, request_key=request_key
+                user=user, recipe=recipe, request_key=request_key, impression=impression
             )
     except IntegrityError:
         existing = RecipeCompletion.objects.get(request_key=request_key)

@@ -14,7 +14,7 @@ class RecipeCompletionCreateSerializer(serializers.Serializer):
     - recipe_id: 완료한 레시피 (삭제된 레시피는 불가)
     - used_up_group_ids: 다 쓴 재료 그룹 ID 목록 (중복 불가, 비면 confirm_without_inventory 필요)
     - confirm_without_inventory: 재고 처리 없이 완료 기록만 저장할지 확인
-    - impression_id: 추천 노출 (REC-01 전까지는 받아도 저장하지 않음)
+    - impression_id: 추천에서 들어온 경우 추천 노출 번호 (맞지 않는 번호면 저장하지 않음)
     """
 
     request_key = serializers.UUIDField()

@@ -3,6 +3,7 @@
   재고를 분류별 칩으로 보여 주고, 최근 14일 안에 다 쓴 재료는 빈 칩으로 보여 줍니다.
   칩을 누르면 메뉴(1건 다 씀·전부 없음), 빈 칩을 누르면 오늘 날짜로 다시 넣고, 처리 직후 토스트에서 되돌립니다.
   "캡처로 재료 체크"는 캡처 업로드 화면(INV-01)으로 이동합니다.
+  "이 재료로 추천받기"는 추천 모달(REC-01)을 엽니다. 열림 여부는 주소(?recommend=1)에 두어, 상세에서 뒤로 오면 다시 열립니다.
 -->
 <template>
   <section class="pb-5">
@@ -73,8 +74,7 @@
           </span>
         </template>
       </p>
-      <!-- TODO(REC-01): 추천 결과 화면 연결 -->
-      <BaseButton disabled>이 재료로 추천받기</BaseButton>
+      <BaseButton @click="openRecommend">이 재료로 추천받기</BaseButton>
     </div>
 
     <AddItemsModal :open="isAddOpen" @close="isAddOpen = false" @saved="onItemsSaved" />
@@ -86,11 +86,21 @@
       @use-oldest="useOldest"
       @turn-off="turnOff"
     />
+    <BaseModal
+      :open="isRecommendOpen"
+      title="내 재료로 만드는 추천 레시피"
+      width="960px"
+      scrollable
+      @close="closeRecommend"
+    >
+      <RecommendSection @close="closeRecommend" />
+    </BaseModal>
   </section>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import {
   createInventoryItems,
@@ -100,13 +110,19 @@ import {
   useOldestItem,
 } from '@/api/inventory'
 import BaseButton from '@/components/common/BaseButton.vue'
+import BaseModal from '@/components/common/BaseModal.vue'
 import AddItemsModal from '@/components/fridge/AddItemsModal.vue'
 import ChipMenuModal from '@/components/fridge/ChipMenuModal.vue'
+import RecommendSection from '@/components/recipe/RecommendSection.vue'
+import { useRecommendationStore } from '@/stores/recommendation'
 import ChipSection from '@/components/fridge/ChipSection.vue'
 import { useToastStore } from '@/stores/toast'
 import { buildChips, buildEmptyChips, buildSections } from '@/utils/chips'
 import { todayString, withJosa } from '@/utils/format'
 
+const route = useRoute()
+const router = useRouter()
+const recommendation = useRecommendationStore()
 const toast = useToastStore()
 
 // 서버 응답 (구매 건 목록, 빈 칩 그룹)
@@ -120,6 +136,7 @@ const isAddOpen = ref(false)
 const isMenuOpen = ref(false)
 const menuChip = ref(null) // 메뉴를 연 칩 (닫을 때 지우지 않아야 닫히는 동안 제목이 남음)
 const isProcessing = ref(false) // 칩 처리·되돌리기 중 (두 번 누르기 방지)
+const isRecommendOpen = computed(() => route.query.recommend === '1')
 
 // 칩·분류 묶음 (N일째는 브라우저의 오늘 날짜 기준)
 const chips = computed(() => buildChips(items.value, todayString()))
@@ -156,6 +173,16 @@ function onItemsSaved(createdItems) {
   isAddOpen.value = false
   toast.show(`재료 ${createdItems.length}개를 넣었어요.`, { type: 'success' })
   refreshQuietly()
+}
+
+// 이 재료로 추천받기: 그사이 재료가 바뀌었을 수 있어서 보관한 추천을 비우고 새로 받음
+function openRecommend() {
+  recommendation.clear()
+  router.replace({ query: { recommend: '1' } })
+}
+
+function closeRecommend() {
+  router.replace({ query: {} })
 }
 
 // 칩을 누르면: 빈 칩은 바로 다시 넣고, 있음 칩은 메뉴

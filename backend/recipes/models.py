@@ -186,9 +186,8 @@ class RecipeCompletion(models.Model):
     - recipe: 완료한 레시피 (DB 컬럼명: recipe_id)
     - request_key: 중복 제출 방지 키 (프론트가 완료 확인 화면을 열 때 만든 UUID)
     - use_first_used_cnt: 소진한 먼저 쓸 재료 수 (점수 사유·피드 배지 표시용)
+    - impression: 추천에서 들어와 요리한 경우 그 추천 노출 (DB 컬럼명: impression_id, 아니면 NULL)
     - created_at: 완료 시각
-
-    (impression_id는 recommendation_impression 테이블이 생길 때 추가, REC-01)
     """
 
     # 필드 정의
@@ -205,6 +204,13 @@ class RecipeCompletion(models.Model):
     )
     request_key = models.UUIDField(unique=True)
     use_first_used_cnt = models.PositiveSmallIntegerField(default=0)
+    impression = models.ForeignKey(
+        "RecommendationImpression",  # 아래에서 정의하는 모델이라 이름으로 적음
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="completions",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     # 데이터베이스 정의

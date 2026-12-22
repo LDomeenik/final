@@ -890,7 +890,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 | trigger | 용도 | 비고 |
 | :--- | --- | --- |
-| `home` | 레시피 화면·홈 자동 추천 | 같은 날 같은 재고 조합·같은 시간대면 캐시 사용 |
+| `home` | 내 재료 화면의 "이 재료로 추천받기" | 같은 날 같은 재고 조합·같은 시간대면 캐시 사용 |
 | `refresh` | 새로 추천 받기 | 캐시 사용 안 함, 이전 노출 레시피 후순위 |
 | `query` | 한 문장 요청 추천 | `query` 필수 (1~100자), 캐시 사용 안 함, 사용자당 하루 30회 |
 | `welcome` | 오늘의 냉장고 카드 | v2 제외 (REC-02 제외) |
@@ -958,14 +958,15 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 #### `POST /recommendations/impressions/{impression_id}/click/`: 추천 클릭 기록 (REC-03)
 
-- 추천 카드에서 상세로 이동할 때 프론트가 따로 호출합니다. (`is_clicked = TRUE`, 상세 조회는 데이터를 바꾸지 않음)
-- **Response `204`**
+- 상세 화면이 응답에서 `recommendation`을 받은 직후 프론트가 따로 호출합니다. (`is_clicked = TRUE`, 상세 조회는 데이터를 바꾸지 않음)
+- **Response `204`** (여러 번 호출해도 같음)
+- **Errors**: `404 not_found` (없거나 남의 노출)
 
 #### `GET /recipes/{recipe_id}/`: 레시피 상세 (REC-03)
 
 - **인증**: 선택 (비회원 열람 가능, v2에서 비회원이 볼 수 있는 화면은 레시피 목록·상세뿐)
 - **Query**
-  - `impression_id` (선택): 추천에서 들어온 경우 → 응답에 추천 이유 포함
+  - `impression_id` (선택): 추천에서 들어온 경우 → 응답의 `recommendation`에 추천 이유 포함. 비회원, 남의 노출, 다른 레시피의 노출, 숫자가 아닌 값이면 `null`이고 상세는 그대로 응답
   - `groups`: v2 제외 (비회원 시작 화면 제외)
 
 **Response `200`**
@@ -1015,7 +1016,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 #### `GET /recipes/{recipe_id}/completion-preview/`: 완료 확인 화면 데이터 (REC-05)
 
 - "요리 완료"를 누를 때 호출합니다. (누르는 시점의 재고 기준) 프론트는 이때 `request_key`(UUID)를 만들어 둡니다.
-- **Query**: `impression_id` (선택)
+- **Query**: `impression_id` (선택). 내 노출이고 레시피도 같으면 그 번호를 응답에 돌려주고, 아니면 `null`
 - v2: 레시피 재료 중 **내 재료(칩)만** 보여주고, 사용자는 다 쓴 재료만 체크합니다. (사용량 입력·구매 건 선택 없음)
 
 **Response `200`**
@@ -1064,6 +1065,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | :--- | --- |
 | request_key | 필수, 완료 확인 화면을 열 때 프론트가 만든 UUID. 같은 키로 다시 보내면 새로 만들지 않고 처음 결과를 `200`으로 응답 |
 | used_up_group_ids (v2) | 다 쓴 재료 그룹 ID 목록, 중복 불가. 그룹마다 **가장 오래된 active 건 하나만** 없음 처리 (선입선출, 새로 산 건 유지). 체크 안 한 재료는 그대로 |
+| impression_id | 선택, 추천에서 들어온 경우 완료 확인 화면 응답의 값. 내 노출이 아니거나 레시피가 다르면 `NULL`로 저장하고 완료는 그대로 처리 |
 | confirm_without_inventory | `used_up_group_ids`가 비었으면 `true`로 보내야 완료 기록만 저장 (아니면 `400`) |
 
 - v2 제외 필드: `servings`, `usages[]` (`usage_level`, `count`, `item_id`)
@@ -1407,7 +1409,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 ```
 
 - 오늘의 냉장고 카드(REC-02): v2에서 제외, 메인(첫 화면)은 레시피 목록(REC-04) 중심입니다.
-- 레시피 화면의 "새로 추천 받기" = `trigger=refresh`(LLM 다시 호출)
+- 추천 모달의 "새로 추천 받기" = `trigger=refresh`(LLM 다시 호출)
 
 ### 3.5 점수·뱃지·랭킹 (SCR-02·03·04, RPT 제외)
 

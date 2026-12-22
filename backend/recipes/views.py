@@ -13,6 +13,7 @@ from inventory.services import get_owned_group_ids
 
 from .models import Recipe
 from .pagination import RecipePagination
+from .recommendation_services import find_impression
 from .serializers import RecipeDetailSerializer, RecipeListSerializer, RecipeQuerySerializer
 from .services import annotate_owned, search_recipes, set_owned_status
 
@@ -79,6 +80,7 @@ def recipe_list(request):
 def recipe_detail(request, recipe_id):
     """
     - recipe_id: 레시피 번호 (없는 번호면 404)
+    - impression_id: 추천 노출 번호 (query string, 추천에서 들어온 경우만)
     비활성 레시피도 is_active=false로 내용과 함께 응답합니다. (화면에서 "삭제된 레시피예요")
     """
 
@@ -100,6 +102,16 @@ def recipe_detail(request, recipe_id):
     if request.user.is_authenticated:
         set_owned_status(recipe.ingredients.all(), owned_group_ids)
         recipe.can_complete = recipe.is_active
+
+        # 추천에서 들어왔으면 추천 이유를 붙임 (번호가 잘못돼도 상세는 그대로 보여 줌)
+        impression_id = request.query_params.get("impression_id", "")
+        if impression_id.isdecimal():
+            impression = find_impression(request.user, impression_id, recipe)
+            if impression is not None:
+                recipe.recommendation = {
+                    "impression_id": impression.impression_id,
+                    "reason": impression.reason,
+                }
 
     serializer = RecipeDetailSerializer(recipe)
     return Response(serializer.data)
