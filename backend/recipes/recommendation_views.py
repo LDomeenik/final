@@ -20,7 +20,9 @@ def recommendation_create(request):
     serializer.is_valid(raise_exception=True)
 
     recommendation, impressions = create_recommendation(
-        request.user, serializer.validated_data["trigger"]
+        request.user,
+        serializer.validated_data["trigger"],
+        serializer.validated_data["query"],
     )
     return Response(build_recommendation_result(recommendation, impressions))
 

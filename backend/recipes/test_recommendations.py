@@ -4,7 +4,7 @@
 """
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -12,6 +12,7 @@ import anthropic
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from ingredients.models import SEASONING_CATEGORY, Ingredient, IngredientGroup
@@ -26,13 +27,15 @@ from .models import (
 )
 from .recommendation_llm import (
     PickedRecipe,
+    QueryPick,
     RecommendationPick,
     Substitute,
     make_client,
     request_picks,
     validate_picks,
 )
-from .recommendation_services import get_meal_slot, search_candidates
+from .recommendation_services import QUERY_DAILY_LIMIT, get_meal_slot, search_candidates
+from .services import EmbeddingError
 
 
 # 테스트용 재료 그룹
@@ -327,7 +330,7 @@ class RecommendationCreateTests(RecommendationTestBase):
         self.assertEqual(data["recipes"], [])
 
     def test_모르는_trigger는_400(self):
-        response = self.client.post(self.url, {"trigger": "query"}, format="json")
+        response = self.client.post(self.url, {"trigger": "welcome"}, format="json")
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(RecommendationRequest.objects.count(), 0)
@@ -449,6 +452,7 @@ def make_pick(recipe, section, reason="추천 이유예요.", substitutes=()):
 def make_log(picks=None, error=None):
     return {
         "picks": picks,
+        "is_off_topic": False,
         "response": {"recipes": []},
         "error": error,
         "llm_ms": 1234,
@@ -620,16 +624,215 @@ class RecommendationLlmTests(RecommendationTestBase):
         self.mock.assert_not_called()
 
 
+# 한 문장 요청 (임베딩과 LLM을 가짜로 바꿔 실제 호출 없음)
+@override_settings(LLM_API_KEY="test-key")
+class RecommendationQueryTests(RecommendationTestBase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        # 요청 문장과 방향이 같은 레시피(유사도 1)는 부족 재료가 2개인 불고기뿐
+        cls.query_vector = [1.0] + [0.0] * 1535
+        cls.other_vector = [0.0, 1.0] + [0.0] * 1534
+        Recipe.objects.update(embedding=cls.other_vector)
+        cls.bulgogi.embedding = cls.query_vector
+        cls.bulgogi.save()
+
+    # vector가 None이면 임베딩 실패
+    def post(self, log, query="고기 요리", vector="default"):
+        if vector == "default":
+            vector = self.query_vector
+        error = None
+        if vector is None:
+            error = EmbeddingError("실패")
+
+        path = "recipes.recommendation_services"
+        with (
+            patch(f"{path}.embed_text", return_value=vector, side_effect=error) as embed,
+            patch(f"{path}.request_picks", return_value=log) as llm,
+        ):
+            response = self.client.post(
+                self.url, {"trigger": "query", "query": query}, format="json"
+            )
+        self.embed = embed
+        self.llm = llm
+        return response
+
+    def names(self, response):
+        names = []
+        for card in response.json()["recipes"]:
+            names.append(card["recipe"]["recipe_name"])
+        return names
+
+    def test_부족_재료가_2개여도_요청에_맞으면_추천(self):
+        log = make_log([make_pick(self.bulgogi, "query", "고기 요리라 잘 맞아요.")])
+
+        response = self.post(log, query="  고기 요리  ")
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(data["basis"], "query")
+        self.assertEqual(data["query"], "고기 요리")
+        # LLM이 고른 1개만 (검색 순서로 채우지 않음)
+        self.assertEqual(self.names(response), ["불고기"])
+        card = data["recipes"][0]
+        self.assertEqual(card["section"], "query")
+        self.assertEqual(len(card["missing_groups"]), 2)
+
+        saved = RecommendationRequest.objects.get(request_id=data["request_id"])
+        self.assertEqual(saved.query_text, "고기 요리")
+        self.assertEqual(saved.retrieval_version, "hybrid_v1")
+        self.assertEqual(saved.prompt_version, "rec_query_v1")
+        self.assertEqual(saved.candidates[0]["recipe_id"], self.bulgogi.recipe_id)
+        self.assertEqual(saved.candidates[0]["similarity"], 1.0)
+        self.assertEqual(saved.candidates[0]["score"], 1.033)
+
+    def test_요청_문장은_데이터로만_넘김(self):
+        self.post(make_log([]))
+
+        llm_input = self.llm.call_args.args[0]
+        self.assertEqual(llm_input["request"], "고기 요리")
+        self.assertEqual(list(llm_input["sections"]), ["query"])
+
+    def test_요리와_관계없으면_off_topic이고_노출_없음(self):
+        log = make_log([])
+        log["is_off_topic"] = True
+
+        response = self.post(log, query="오늘 날씨 어때")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "off_topic")
+        self.assertEqual(response.json()["recipes"], [])
+        self.assertEqual(RecommendationImpression.objects.count(), 0)
+        self.assertEqual(RecommendationRequest.objects.get().status, "off_topic")
+
+    def test_LLM이_실패하면_요청과_비슷한_순서로_6개(self):
+        log = make_log(None)
+        log["error"] = "APITimeoutError"
+
+        response = self.post(log)
+
+        self.assertEqual(response.json()["status"], "fallback")
+        names = self.names(response)
+        self.assertEqual(names[0], "불고기")
+        self.assertEqual(len(names), 6)
+        self.assertEqual(response.json()["recipes"][0]["reason"], "요청과 비슷한 레시피예요.")
+
+    def test_재고가_없어도_요청_문장으로_추천(self):
+        InventoryItem.objects.filter(user=self.user).update(status="used_up")
+        log = make_log([make_pick(self.bulgogi, "query", "고기 요리라 잘 맞아요.")])
+
+        response = self.post(log)
+
+        self.assertEqual(response.json()["basis"], "query")
+        self.assertEqual(self.names(response), ["불고기"])
+        self.assertEqual(response.json()["recipes"][0]["owned_cnt"], 0)
+
+    def test_임베딩이_실패하면_재료_겹침_후보에서_LLM이_고름(self):
+        log = make_log([make_pick(self.egg_fry, "query", "계란 요리예요.")])
+
+        response = self.post(log, vector=None)
+
+        self.assertEqual(response.json()["status"], "success")
+        self.assertEqual(self.names(response), ["계란프라이"])
+        saved = RecommendationRequest.objects.get()
+        self.assertEqual(saved.validation_errors, [{"type": "embedding_error"}])
+
+    def test_임베딩과_LLM이_모두_실패하면_502(self):
+        log = make_log(None)
+        log["error"] = "APITimeoutError"
+
+        response = self.post(log, vector=None)
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json()["error"]["code"], "external_api_error")
+        self.assertEqual(RecommendationRequest.objects.count(), 0)
+
+    def test_임베딩이_실패하고_재고도_없으면_LLM을_부르지_않고_502(self):
+        InventoryItem.objects.filter(user=self.user).update(status="used_up")
+
+        response = self.post(make_log([]), vector=None)
+
+        self.assertEqual(response.status_code, 502)
+        self.llm.assert_not_called()
+
+    def test_같은_문장을_다시_요청하면_보여_준_레시피는_뒤로(self):
+        log = make_log([make_pick(self.bulgogi, "query", "고기 요리라 잘 맞아요.")])
+        self.post(log)
+
+        self.post(log)
+        candidates = RecommendationRequest.objects.first().candidates
+        self.assertEqual(candidates[-1]["recipe_id"], self.bulgogi.recipe_id)
+
+        # 다른 문장이면 뒤로 미루지 않음
+        self.post(log, query="구워 먹는 요리")
+        candidates = RecommendationRequest.objects.first().candidates
+        self.assertEqual(candidates[0]["recipe_id"], self.bulgogi.recipe_id)
+
+    def test_문장이_없거나_비었거나_100자를_넘으면_400(self):
+        bodies = [
+            {"trigger": "query"},
+            {"trigger": "query", "query": "   "},
+            {"trigger": "query", "query": "가" * 101},
+        ]
+        for body in bodies:
+            response = self.client.post(self.url, body, format="json")
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("query", response.json()["error"]["fields"])
+
+        self.assertEqual(self.post(make_log([]), query="가" * 100).status_code, 200)
+
+    def test_하루_30회를_넘으면_429이고_자동_추천은_계속_됨(self):
+        for _ in range(QUERY_DAILY_LIMIT - 1):
+            RecommendationRequest.objects.create(
+                user=self.user,
+                trigger="query",
+                query_text="고기 요리",
+                input_snapshot={},
+                inventory_hash="",
+                retrieval_version="hybrid_v1",
+                status="success",
+            )
+        self.assertEqual(self.post(make_log([])).status_code, 200)
+
+        response = self.post(make_log([]))
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()["error"]["message"], "오늘 요청 추천을 모두 사용했어요")
+        self.embed.assert_not_called()
+        self.llm.assert_not_called()
+
+        # 자동 추천은 횟수와 상관없음
+        with patch("recipes.recommendation_services.request_picks", return_value=make_log([])):
+            response = self.client.post(self.url, {"trigger": "home"}, format="json")
+        self.assertEqual(response.status_code, 200)
+
+        # 어제 기록은 세지 않음
+        yesterday = timezone.now() - timedelta(days=1)
+        first = RecommendationRequest.objects.filter(trigger="query").last()
+        RecommendationRequest.objects.filter(pk=first.pk).update(created_at=yesterday)
+        self.assertEqual(self.post(make_log([])).status_code, 200)
+
+    @override_settings(LLM_API_KEY="")
+    def test_자동_추천은_요청_문장을_쓰지_않음(self):
+        response = self.client.post(
+            self.url, {"trigger": "home", "query": "고기 요리"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json()["query"])
+
+
 # LLM 호출 1회 (make_client를 가짜로 바꿔 실제 호출 없음)
 class RequestPicksTests(SimpleTestCase):
-    def call(self, response=None, error=None):
+    def call(self, response=None, error=None, llm_input=None):
         client = Mock()
         if error is not None:
             client.messages.parse.side_effect = error
         else:
             client.messages.parse.return_value = response
         with patch("recipes.recommendation_llm.make_client", return_value=client):
-            result = request_picks({"sections": {}})
+            result = request_picks(llm_input or {"sections": {}})
         self.kwargs = client.messages.parse.call_args.kwargs
         return result
 
@@ -651,6 +854,18 @@ class RequestPicksTests(SimpleTestCase):
         self.assertEqual(result["output_tokens"], 500)
         self.assertIsNotNone(result["llm_ms"])
         self.assertEqual(self.kwargs["thinking"], {"type": "disabled"})
+
+    def test_요청_문장이_있으면_요청용_프롬프트를_쓰고_관계없는_요청을_알림(self):
+        response = self.make_response()
+        response.parsed_output = QueryPick(is_food_request=False, recipes=[])
+
+        result = self.call(response, llm_input={"sections": {}, "request": "안녕"})
+
+        self.assertTrue(result["is_off_topic"])
+        self.assertIs(self.kwargs["output_format"], QueryPick)
+        # 요청 문장은 시스템 프롬프트가 아니라 입력 JSON에만 있음
+        self.assertNotIn("안녕", self.kwargs["system"])
+        self.assertIn("안녕", self.kwargs["messages"][0]["content"])
 
     def test_시간_초과(self):
         result = self.call(error=anthropic.APITimeoutError(request=None))
