@@ -1328,7 +1328,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 
 - 이미 누른 글에 `POST`, 안 누른 글에 `DELETE`를 보내도 `200`과 현재 상태를 응답합니다.
 - 삭제된 글 `404`, 볼 권한이 없는 비공개 글 `403`
-- 알림은 NOTI-01(P1)에서 추가하고, 지금은 코드에 자리만 표시했습니다.
+- 처음 눌렀을 때만 글 작성자에게 알림을 만듭니다. (NOTI-01)
 
 #### `GET /posts/{post_id}/comments/`: 댓글 목록 (COM-07)
 
@@ -1518,8 +1518,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
 
 | API | 요청 | 응답 |
 | :--- | --- | --- |
-| `GET /notifications/unread-count/` | — | unread_count (페이지 이동 시 + 30초마다 호출) |
-| `GET /notifications/` | cursor (최근 30일) | notification_id, notif_type, message, actor{id, nickname, profile_image_url}, target{type, id, exists}, is_read, created_at |
+| `GET /notifications/unread-count/` | — | unread_count (최근 30일, 페이지 이동 시 + 30초마다 호출) |
+| `GET /notifications/` | cursor (최근 30일) | notification_id, notif_type, message, actor{id, nickname, profile_image_url}(시스템 알림은 `null`), target{type=`post`/`user`/`follow_request`, id, exists(삭제된 글이면 false)}, is_read, created_at |
 | `POST /notifications/{notification_id}/read/` | — | `204` |
 | `POST /notifications/read-all/` | — | `204` |
 

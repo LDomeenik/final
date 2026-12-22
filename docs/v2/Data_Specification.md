@@ -1514,7 +1514,8 @@ Indexes:
 		· 커뮤니티: comment, reply, reaction, follow(공개 계정 팔로우), follow_request(비공개 계정 팔로우 요청),
 		  follow_accepted(내 요청 승인), trade_status
 		· 점수: badge_earned
-	- 커뮤니티 알림은 dedup_key = {notif_type}:{actor_id}:{target_id}로 같은 사람 × 같은 대상 × 같은 종류는 1회만 생성
+	- 커뮤니티 알림은 dedup_key = {notif_type}:{actor_id}:{recipient_id}:{target_id}:{구분 값}으로 같은 사람 × 같은 대상 × 같은 종류는 1회만 생성
+	  (거래 상태 알림은 여러 사람이 받으므로 recipient_id 포함, 구분 값은 댓글·답글이면 comment_id, 거래 상태면 trade_status, 그 외는 빈 값)
 	- 배치 알림은 dedup_key = {notif_type}:{recipient_id}:{대상 id}:{날짜}로 배치 재실행 시 중복 방지
 	- 자기 자신의 행동에는 알림을 만들지 않음
 	- 데이터는 삭제하지 않고, 알림 목록에는 최근 30일만 표시
@@ -1527,7 +1528,7 @@ Indexes:
 | **recipient_id** | BIGINT | N | FK | 받는 사용자 | |
 | **notif_type** | VARCHAR(20) | N | | 알림 종류 | 적재 규칙 참고 |
 | **actor_id** | BIGINT | Y | FK | 행동한 사용자 | 시스템 알림은 NULL |
-| **target_type** | VARCHAR(20) | Y | | 이동 대상 종류 | post, comment, inventory, badge, report, follow_request 등 (v2: report 미사용) |
+| **target_type** | VARCHAR(20) | Y | | 이동 대상 종류 | post, user, follow_request (뱃지는 SCR-03에서 추가) |
 | **target_id** | BIGINT | Y | | 이동 대상 식별자 | |
 | **message** | VARCHAR(200) | N | | 표시 문구 | |
 | **dedup_key** | VARCHAR(100) | Y | UQ | 중복 방지 키 | 커뮤니티·배치 알림 |

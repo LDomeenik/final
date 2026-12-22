@@ -6,12 +6,15 @@
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Case, F, When
+from django.db.models import Case, F, Q, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
+from accounts.models import User
 from common.exceptions import ConflictError
 from inventory.models import InventoryEvent, InventoryItem
+from notifications.models import Notification
+from notifications.services import create_notification
 from scores.models import ScoreRule
 from scores.services import get_rule, record_score
 
@@ -127,6 +130,7 @@ def change_trade_status(post, trade_status):
     if detail.trade_status == ShareDetail.TradeStatus.DONE:
         raise ConflictError("거래가 끝난 글은 상태를 바꿀 수 없어요.")
 
+    is_changed = detail.trade_status != trade_status
     detail.trade_status = trade_status
     if trade_status == ShareDetail.TradeStatus.DONE:
         detail.done_at = timezone.now()
@@ -140,13 +144,30 @@ def change_trade_status(post, trade_status):
         if trade_status == ShareDetail.TradeStatus.DONE and is_active:
             score = finish_shared_item(item)
 
-    # TODO(NOTI-01): 이 글에 관심·댓글을 남긴 사용자에게 거래 상태 알림
+    if is_changed:
+        notify_trade_status(post, detail)
+
     return {
         "trade_status": detail.trade_status,
         "item_status": item.status if item else None,
         "score": score,
         "badges_earned": [],  # 뱃지는 SCR-03 (P1)
     }
+
+
+# 거래 상태 알림 (이 글에 관심이나 댓글을 남긴 사용자에게, 상태마다 한 번씩)
+def notify_trade_status(post, detail):
+    interested = Q(post_reactions__post=post) | Q(comments__post=post, comments__is_deleted=False)
+    for user in User.objects.filter(interested).distinct():
+        create_notification(
+            user,
+            Notification.NotifType.TRADE_STATUS,
+            f"'{detail.title}' 글이 {detail.get_trade_status_display()} 상태로 바뀌었어요",
+            actor=post.author,
+            target_type="post",
+            target_id=post.post_id,
+            extra_key=detail.trade_status,
+        )
 
 
 # 나눔 완료한 재고 없음 처리와 점수 (잠근 재고를 받음)

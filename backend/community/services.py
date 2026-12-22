@@ -13,6 +13,8 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 
 from accounts.follow_services import can_view_user, get_following_ids, visible_author_condition
 from common.exceptions import ConflictError
+from notifications.models import Notification
+from notifications.services import create_notification
 from recipes.models import Recipe, RecipeCompletion
 from recipes.services import visible_recipe_condition
 
@@ -193,9 +195,21 @@ def delete_post(post):
 
 
 # 좋아요 누르기 (POST /posts/{post_id}/reaction/, 이미 눌렀으면 그대로)
+@transaction.atomic
 def add_reaction(user, post):
-    PostReaction.objects.get_or_create(post=post, user=user)
-    # TODO(NOTI-01): 처음 눌렀을 때만(get_or_create의 created) 작성자에게 알림, 내 글이면 제외
+    _, created = PostReaction.objects.get_or_create(post=post, user=user)
+    if not created:
+        return
+
+    action = "좋아요를" if post.board == Post.Board.FEED else "관심을"
+    create_notification(
+        post.author,
+        Notification.NotifType.REACTION,
+        f"{user.nickname}님이 내 글에 {action} 눌렀어요",
+        actor=user,
+        target_type="post",
+        target_id=post.post_id,
+    )
 
 
 # 좋아요 취소 (DELETE /posts/{post_id}/reaction/, 안 눌렀으면 그대로)
@@ -233,6 +247,7 @@ def check_commentable(user, post_id):
 
 
 # 댓글·답글 작성 (POST /posts/{post_id}/comments/)
+@transaction.atomic
 def create_comment(user, post, content, parent_id=None):
     """
     - parent_id: 답글을 달 댓글 번호 (같은 글의 삭제되지 않은 최상위 댓글만, 아니면 400)
@@ -246,8 +261,35 @@ def create_comment(user, post, content, parent_id=None):
         if parent is None:
             raise ValidationError({"parent_id": ["답글을 달 수 없는 댓글이에요."]})
 
-    # TODO(NOTI-01): 글 작성자에게 댓글 알림, 부모 댓글 작성자에게 답글 알림 (본인이면 제외)
-    return Comment.objects.create(post=post, author=user, parent=parent, content=content)
+    comment = Comment.objects.create(post=post, author=user, parent=parent, content=content)
+    notify_comment(comment)
+    return comment
+
+
+# 댓글 알림 (부모 댓글 작성자에게 답글 알림, 글 작성자에게 댓글 알림)
+def notify_comment(comment):
+    """
+    두 사람이 같으면 답글 알림만 보냅니다. (댓글 하나에 알림 두 개가 가지 않게)
+    """
+
+    post_author = comment.post.author
+    recipients = [(post_author, Notification.NotifType.COMMENT, "내 글에 댓글을")]
+    if comment.parent is not None:
+        parent_author = comment.parent.author
+        if parent_author == post_author:
+            recipients = []
+        recipients.append((parent_author, Notification.NotifType.REPLY, "내 댓글에 답글을"))
+
+    for recipient, notif_type, action in recipients:
+        create_notification(
+            recipient,
+            notif_type,
+            f"{comment.author.nickname}님이 {action} 남겼어요",
+            actor=comment.author,
+            target_type="post",
+            target_id=comment.post_id,
+            extra_key=comment.comment_id,
+        )
 
 
 # 내 댓글 하나 (수정·삭제용)
