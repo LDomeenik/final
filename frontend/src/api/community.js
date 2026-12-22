@@ -18,6 +18,13 @@ export async function fetchPost(id) {
   return data
 }
 
+// GET /posts/feed/completions/ -> 자랑 글에 연결할 수 있는 최근 7일의 내 요리 완료 기록 (최신순)
+// [{ completion_id, recipe_id, recipe_name, use_first_used_cnt, created_at }]
+export async function fetchLinkableCompletions() {
+  const { data } = await client.get('/posts/feed/completions/')
+  return data.results
+}
+
 // POST /posts/feed/brag/ -> 201 게시글 상세
 // body: { content, image_paths, completion_id } (image_paths는 uploadImage가 준 경로 1~5개, completion_id는 선택)
 export async function createBrag(body) {

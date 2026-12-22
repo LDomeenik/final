@@ -5,6 +5,7 @@
 from rest_framework import serializers
 
 from common.uploads import get_image_url, is_own_image
+from recipes.models import RecipeCompletion
 
 from .models import Comment, FeedDetail, Post
 from .services import get_linkable_completions
@@ -196,6 +197,15 @@ class PostUpdateSerializer(serializers.Serializer):
             if path not in current_paths and not is_own_image(user, path, "post"):
                 raise serializers.ValidationError("사진을 다시 올려 주세요.")
         return paths
+
+
+# 자랑 글에 연결할 완료 기록 한 줄 (GET /posts/feed/completions/)
+class LinkableCompletionSerializer(serializers.ModelSerializer):
+    recipe_name = serializers.CharField(source="recipe.recipe_name", read_only=True)
+
+    class Meta:
+        model = RecipeCompletion
+        fields = ["completion_id", "recipe_id", "recipe_name", "use_first_used_cnt", "created_at"]
 
 
 # 자랑 글 작성 요청 (POST /posts/feed/brag/)

@@ -113,6 +113,48 @@ class BragTestBase(MediaTestCase, CommunityTestBase):
         return list(images.values_list("image_path", flat=True))
 
 
+# 자랑 글에 연결할 완료 기록 고르기 (GET /posts/feed/completions/)
+class LinkableCompletionTests(CommunityTestBase):
+    def get_list(self):
+        return self.client.get(reverse("linkable_completion_list"))
+
+    def test_최근_7일의_내_기록만_최신순으로(self):
+        old = self.make_completion()
+        RecipeCompletion.objects.filter(pk=old.pk).update(
+            created_at=timezone.now() - timedelta(days=7, minutes=1)
+        )
+        self.make_completion(self.other)
+        first = self.make_completion(use_first_used_cnt=0)
+        RecipeCompletion.objects.filter(pk=first.pk).update(
+            created_at=timezone.now() - timedelta(days=6)
+        )
+        second = self.make_completion(use_first_used_cnt=2)
+
+        response = self.get_list()
+
+        self.assertEqual(response.status_code, 200)
+        results = response.data["results"]
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results[0]["completion_id"], second.completion_id)
+        self.assertEqual(results[0]["recipe_id"], self.recipe.recipe_id)
+        self.assertEqual(results[0]["recipe_name"], "두부조림")
+        self.assertEqual(results[0]["use_first_used_cnt"], 2)
+        self.assertEqual(results[1]["completion_id"], first.completion_id)
+
+    def test_기록이_없으면_빈_목록(self):
+        self.assertEqual(self.get_list().data, {"results": []})
+
+    def test_기록이_늘어도_쿼리는_한_번(self):
+        for _ in range(3):
+            self.make_completion()
+        with self.assertNumQueries(1):
+            self.get_list()
+
+    def test_비회원은_401(self):
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.get_list().status_code, 401)
+
+
 class BragCreateTests(BragTestBase):
     def create(self, **changes):
         data = {"content": "두부조림 완성", "image_paths": [self.make_image()]}

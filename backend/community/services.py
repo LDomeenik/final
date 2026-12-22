@@ -96,7 +96,12 @@ def get_visible_post(user, post_id):
 # 자랑 글에 연결할 수 있는 완료 기록 (최근 7일 안의 내 기록)
 def get_linkable_completions(user):
     since = timezone.now() - COMPLETION_LINK_PERIOD
-    return RecipeCompletion.objects.filter(user=user, created_at__gte=since)
+    return (
+        RecipeCompletion.objects.filter(user=user, created_at__gte=since)
+        .select_related("recipe")
+        .only("user", "use_first_used_cnt", "created_at", "recipe__recipe_name")
+        .order_by("-created_at", "-completion_id")
+    )
 
 
 # 사진 경로를 받은 순서대로 저장 (1번이 대표 사진)
