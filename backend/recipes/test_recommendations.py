@@ -1,13 +1,16 @@
 """
 레시피 추천(REC-01) 테스트입니다.
-세 묶음 나누기, 뒤로 미루기, 저장과 응답, 시간대를 확인합니다.
+세 묶음 나누기, 뒤로 미루기, 저장과 응답, 시간대, LLM 선택과 검증을 확인합니다.
 """
 
 import uuid
 from datetime import date, datetime
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
+import anthropic
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
@@ -20,6 +23,14 @@ from .models import (
     RecipeIngredient,
     RecommendationImpression,
     RecommendationRequest,
+)
+from .recommendation_llm import (
+    PickedRecipe,
+    RecommendationPick,
+    Substitute,
+    make_client,
+    request_picks,
+    validate_picks,
 )
 from .recommendation_services import get_meal_slot, search_candidates
 
@@ -71,6 +82,8 @@ def make_recipe(name, groups, extra_names=()):
 
 
 # 공통 준비: 두부(오래됨)·양파·계란 보유, 간장은 양념
+# 키를 비워 두어 테스트가 실제 LLM을 부르지 않게 함
+@override_settings(LLM_API_KEY="")
 class RecommendationTestBase(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -346,3 +359,318 @@ class GetMealSlotTests(TestCase):
         for hour, expected in cases:
             with self.subTest(hour=hour):
                 self.assertEqual(get_meal_slot(datetime(2026, 12, 21, hour, 30)), expected)
+
+
+# 가짜 LLM이 고른 레시피 한 건
+def make_pick(recipe, section, reason="추천 이유예요.", substitutes=()):
+    return PickedRecipe(
+        recipe_id=recipe.recipe_id,
+        section=section,
+        reason=reason,
+        substitutes=list(substitutes),
+    )
+
+
+# 가짜 request_picks 결과 (picks가 None이면 실패)
+def make_log(picks=None, error=None):
+    return {
+        "picks": picks,
+        "response": {"recipes": []},
+        "error": error,
+        "llm_ms": 1234,
+        "input_tokens": 2000,
+        "output_tokens": 500,
+    }
+
+
+# POST /recommendations/ 의 LLM 단계 (request_picks를 가짜로 바꿔 실제 호출 없음)
+@override_settings(LLM_API_KEY="test-key")
+class RecommendationLlmTests(RecommendationTestBase):
+    def post(self, log):
+        with patch("recipes.recommendation_services.request_picks", return_value=log) as mock:
+            response = self.client.post(self.url, {"trigger": "home"}, format="json")
+        self.mock = mock
+        return response.json()
+
+    def cards(self, data, section):
+        rows = []
+        for card in data["recipes"]:
+            if card["section"] == section:
+                rows.append((card["rank"], card["recipe"]["recipe_name"], card["reason"]))
+        return rows
+
+    def test_LLM이_고른_순서와_이유로_응답하고_기록을_저장(self):
+        substitute = Substitute(missing="곤약", suggestion="두부로 대신할 수 있어요.")
+        picks = [
+            make_pick(self.tofu_soup, "use_first", "두부를 먼저 쓸 수 있어요."),
+            make_pick(self.egg_fry, "ready_now", "계란 하나로 바로 돼요."),
+            make_pick(self.egg_roll, "ready_now", "계란과 양파로 만들어요."),
+            make_pick(self.onion_salad, "one_more", "양파로 가볍게 만들어요.", [substitute]),
+        ]
+
+        data = self.post(make_log(picks))
+
+        self.assertEqual(data["status"], "success")
+        # LLM이 덜 고른 묶음은 검색 순서로 채우고 기본 문구를 씀
+        self.assertEqual(
+            self.cards(data, "use_first"),
+            [
+                (1, "두부당근국", "두부를 먼저 쓸 수 있어요."),
+                (2, "두부조림", "먼저 쓸 재료를 쓸 수 있는 레시피예요."),
+            ],
+        )
+        self.assertEqual(
+            self.cards(data, "ready_now"),
+            [
+                (1, "계란프라이", "계란 하나로 바로 돼요."),
+                (2, "계란말이", "계란과 양파로 만들어요."),
+            ],
+        )
+        self.assertEqual(
+            data["recipes"][4]["substitutes"],
+            [{"missing": "곤약", "suggestion": "두부로 대신할 수 있어요."}],
+        )
+        self.assertEqual(data["recipes"][0]["substitutes"], [])
+
+        saved = RecommendationRequest.objects.get(request_id=data["request_id"])
+        self.assertEqual(saved.status, "success")
+        self.assertEqual(saved.llm_model, "claude-haiku-5-5")
+        self.assertEqual(saved.prompt_version, "rec_v1")
+        self.assertEqual(saved.llm_response, {"recipes": []})
+        self.assertEqual(saved.llm_ms, 1234)
+        self.assertEqual(saved.input_tokens, 2000)
+        self.assertEqual(saved.output_tokens, 500)
+        self.assertIsNone(saved.validation_errors)
+
+        impression = RecommendationImpression.objects.get(request=saved, recipe=self.tofu_soup)
+        self.assertEqual(impression.rank, 1)
+        self.assertEqual(impression.reason, "두부를 먼저 쓸 수 있어요.")
+
+    def test_LLM에는_이름만_넘김(self):
+        self.post(make_log([]))
+
+        llm_input = self.mock.call_args.args[0]
+        self.assertEqual(llm_input["use_first"], ["두부"])
+        self.assertEqual(
+            llm_input["sections"]["use_first"][1],
+            {
+                "recipe_id": self.tofu_soup.recipe_id,
+                "name": "두부당근국",
+                "dish_type": None,
+                "used": ["두부"],
+                "missing": ["당근"],
+            },
+        )
+
+    def test_후보_밖_레시피와_묶음을_옮긴_항목은_제외하고_기록(self):
+        picks = [
+            make_pick(self.bulgogi, "ready_now"),
+            make_pick(self.egg_roll, "use_first"),
+            make_pick(self.egg_fry, "ready_now", "계란 하나로 바로 돼요."),
+        ]
+
+        data = self.post(make_log(picks))
+
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(
+            self.cards(data, "ready_now"),
+            [
+                (1, "계란프라이", "계란 하나로 바로 돼요."),
+                (2, "계란말이", "지금 있는 재료로 바로 만들 수 있어요."),
+            ],
+        )
+        names = []
+        for card in data["recipes"]:
+            names.append(card["recipe"]["recipe_name"])
+        self.assertNotIn("불고기", names)
+
+        saved = RecommendationRequest.objects.get(request_id=data["request_id"])
+        self.assertEqual(
+            saved.validation_errors,
+            [
+                {
+                    "type": "unknown_recipe",
+                    "recipe_id": self.bulgogi.recipe_id,
+                    "section": "ready_now",
+                },
+                {
+                    "type": "wrong_section",
+                    "recipe_id": self.egg_roll.recipe_id,
+                    "section": "use_first",
+                },
+            ],
+        )
+
+    def test_유효한_항목이_없으면_검색_결과로_대체(self):
+        data = self.post(make_log([make_pick(self.bulgogi, "ready_now")]))
+
+        self.assertEqual(data["status"], "fallback")
+        self.assertEqual(
+            self.cards(data, "ready_now"),
+            [
+                (1, "계란말이", "지금 있는 재료로 바로 만들 수 있어요."),
+                (2, "계란프라이", "지금 있는 재료로 바로 만들 수 있어요."),
+            ],
+        )
+
+    def test_호출이_실패하면_검색_결과로_대체하고_이유를_기록(self):
+        data = self.post(make_log(None, "APITimeoutError"))
+
+        self.assertEqual(data["status"], "fallback")
+        self.assertEqual(len(data["recipes"]), 5)
+        self.assertEqual(data["recipes"][0]["reason"], "먼저 쓸 재료를 쓸 수 있는 레시피예요.")
+
+        saved = RecommendationRequest.objects.get(request_id=data["request_id"])
+        self.assertEqual(
+            saved.validation_errors,
+            [{"type": "llm_error", "message": "APITimeoutError"}],
+        )
+        self.assertEqual(saved.llm_model, "claude-haiku-5-5")
+        self.assertEqual(saved.llm_ms, 1234)
+
+    def test_재고가_없으면_LLM을_부르지_않음(self):
+        InventoryItem.objects.filter(user=self.user).update(status="used_up")
+
+        data = self.post(make_log([]))
+
+        self.assertEqual(data["basis"], "empty")
+        self.mock.assert_not_called()
+        saved = RecommendationRequest.objects.get(request_id=data["request_id"])
+        self.assertIsNone(saved.llm_model)
+
+    @override_settings(LLM_API_KEY="")
+    def test_키가_없으면_LLM을_부르지_않음(self):
+        data = self.post(make_log([]))
+
+        self.assertEqual(data["status"], "fallback")
+        self.mock.assert_not_called()
+
+
+# LLM 호출 1회 (make_client를 가짜로 바꿔 실제 호출 없음)
+class RequestPicksTests(SimpleTestCase):
+    def call(self, response=None, error=None):
+        client = Mock()
+        if error is not None:
+            client.messages.parse.side_effect = error
+        else:
+            client.messages.parse.return_value = response
+        with patch("recipes.recommendation_llm.make_client", return_value=client):
+            result = request_picks({"sections": {}})
+        self.kwargs = client.messages.parse.call_args.kwargs
+        return result
+
+    def make_response(self, stop_reason="end_turn"):
+        pick = PickedRecipe(recipe_id=1, section="ready_now", reason="이유예요.", substitutes=[])
+        return SimpleNamespace(
+            stop_reason=stop_reason,
+            parsed_output=RecommendationPick(recipes=[pick]),
+            usage=SimpleNamespace(input_tokens=2000, output_tokens=500),
+        )
+
+    def test_정상_응답(self):
+        result = self.call(self.make_response())
+
+        self.assertEqual(result["picks"][0].recipe_id, 1)
+        self.assertEqual(result["response"]["recipes"][0]["section"], "ready_now")
+        self.assertIsNone(result["error"])
+        self.assertEqual(result["input_tokens"], 2000)
+        self.assertEqual(result["output_tokens"], 500)
+        self.assertIsNotNone(result["llm_ms"])
+        self.assertEqual(self.kwargs["thinking"], {"type": "disabled"})
+
+    def test_시간_초과(self):
+        result = self.call(error=anthropic.APITimeoutError(request=None))
+
+        self.assertIsNone(result["picks"])
+        self.assertEqual(result["error"], "APITimeoutError")
+        self.assertIsNotNone(result["llm_ms"])
+
+    def test_호출_실패(self):
+        result = self.call(error=anthropic.APIConnectionError(request=None))
+
+        self.assertIsNone(result["picks"])
+        self.assertEqual(result["error"], "APIConnectionError")
+
+    def test_응답이_끊기면_실패(self):
+        result = self.call(self.make_response("max_tokens"))
+
+        self.assertIsNone(result["picks"])
+        self.assertEqual(result["error"], "stop_reason: max_tokens")
+        self.assertEqual(result["output_tokens"], 500)
+
+    def test_시간_제한은_합쳐서_15초이고_재시도_없음(self):
+        with override_settings(LLM_API_KEY="test-key"):
+            client = make_client()
+
+        self.assertEqual(client.max_retries, 0)
+        self.assertEqual(client.timeout.connect + client.timeout.read, 15)
+
+
+# LLM이 고른 항목 검증
+class ValidatePicksTests(SimpleTestCase):
+    llm_input = {
+        "sections": {
+            "ready_now": [
+                {"recipe_id": 1, "missing": []},
+                {"recipe_id": 2, "missing": []},
+                {"recipe_id": 3, "missing": []},
+                {"recipe_id": 4, "missing": []},
+            ],
+            "one_more": [
+                {"recipe_id": 5, "missing": ["마늘"]},
+            ],
+        }
+    }
+
+    def pick(self, recipe_id, section, substitutes=()):
+        return PickedRecipe(
+            recipe_id=recipe_id,
+            section=section,
+            reason=" 이유예요. ",
+            substitutes=list(substitutes),
+        )
+
+    def test_중복과_개수_초과는_제외(self):
+        picks = [
+            self.pick(1, "ready_now"),
+            self.pick(1, "ready_now"),
+            self.pick(2, "ready_now"),
+            self.pick(3, "ready_now"),
+            self.pick(4, "ready_now"),
+        ]
+
+        valid, errors = validate_picks(picks, self.llm_input, 3)
+
+        ids = []
+        for item in valid["ready_now"]:
+            ids.append(item["recipe_id"])
+        self.assertEqual(ids, [1, 2, 3])
+        self.assertEqual(valid["ready_now"][0]["reason"], "이유예요.")
+        self.assertEqual(valid["one_more"], [])
+        self.assertEqual(
+            errors,
+            [
+                {"type": "duplicate", "recipe_id": 1, "section": "ready_now"},
+                {"type": "over_limit", "recipe_id": 4, "section": "ready_now"},
+            ],
+        )
+
+    def test_없는_묶음_이름은_묶음_옮김으로_처리(self):
+        valid, errors = validate_picks([self.pick(1, "best")], self.llm_input, 3)
+
+        self.assertEqual(valid["ready_now"], [])
+        self.assertEqual(errors, [{"type": "wrong_section", "recipe_id": 1, "section": "best"}])
+
+    def test_부족_재료에_없는_대체_제안은_버림(self):
+        substitutes = [
+            Substitute(missing="마늘", suggestion="생강으로 대신할 수 있어요."),
+            Substitute(missing="양파", suggestion="대파로 대신할 수 있어요."),
+        ]
+
+        valid, errors = validate_picks([self.pick(5, "one_more", substitutes)], self.llm_input, 3)
+
+        self.assertEqual(
+            valid["one_more"][0]["substitutes"],
+            [{"missing": "마늘", "suggestion": "생강으로 대신할 수 있어요."}],
+        )
+        self.assertEqual(errors, [])

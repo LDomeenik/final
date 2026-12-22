@@ -1,11 +1,13 @@
 """
 레시피 추천(REC-01)의 검색, 묶음 나누기, 저장, 응답입니다.
-LLM 없이 내 재료와 레시피 재료의 겹침만으로 후보를 고릅니다.
+내 재료와 레시피 재료의 겹침으로 후보를 고르고, LLM이 그중에서 골라 이유를 씁니다.
+LLM을 쓸 수 없으면 검색 순서 그대로 응답합니다.
 """
 
 import json
 import time
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, F, Min, Q
 from django.utils import timezone
@@ -20,7 +22,8 @@ from .models import (
     RecommendationImpression,
     RecommendationRequest,
 )
-from .services import NOT_COUNTED_NAMES, annotate_owned, get_text_hash
+from .recommendation_llm import PROMPT_VERSION, build_llm_input, request_picks, validate_picks
+from .services import LLM_MODEL, NOT_COUNTED_NAMES, annotate_owned, get_text_hash
 
 # 검색 방식 버전 (recommendation_request.retrieval_version)
 RETRIEVAL_VERSION = "overlap_v1"
@@ -218,10 +221,56 @@ def build_group_lists(ingredients, owned_group_ids, use_first_group_ids):
     return used_groups, missing_groups
 
 
-# 추천 1회: 검색 → 요청 저장 → 노출 저장
-@transaction.atomic
+# 화면에 보여 줄 레시피: LLM이 고른 순서 → 모자라면 검색 순서로 채움
+def build_shown(cards_by_section, picks_by_section):
+    """
+    - cards_by_section: {묶음: [{"recipe", "used_groups", "missing_groups"}, ...]} 검색 순서
+    - picks_by_section: {묶음: [{"recipe_id", "reason", "substitutes"}, ...]} 검증을 통과한 LLM 선택
+      (LLM을 부르지 않았거나 실패했으면 빈 딕셔너리 → 검색 순서와 기본 문구 그대로)
+    - 반환: [{"section", "rank", "card", "reason", "substitutes"}, ...] 묶음마다 SECTION_LIMIT개까지
+    """
+    shown = []
+    for section, cards in cards_by_section.items():
+        card_by_recipe = {}
+        for card in cards:
+            card_by_recipe[card["recipe"].recipe_id] = card
+
+        rows = []
+        picked_ids = set()
+        for pick in picks_by_section.get(section, []):
+            row = {
+                "card": card_by_recipe[pick["recipe_id"]],
+                "reason": pick["reason"] or DEFAULT_REASONS[section],
+                "substitutes": pick["substitutes"],
+            }
+            rows.append(row)
+            picked_ids.add(pick["recipe_id"])
+
+        # LLM이 덜 골랐으면 검색 순서로 채움 (이유는 기본 문구)
+        for card in cards:
+            if len(rows) >= SECTION_LIMIT:
+                break
+            if card["recipe"].recipe_id in picked_ids:
+                continue
+            row = {
+                "card": card,
+                "reason": DEFAULT_REASONS[section],
+                "substitutes": [],
+            }
+            rows.append(row)
+
+        for index, row in enumerate(rows):
+            row["section"] = section
+            row["rank"] = index + 1
+            shown.append(row)
+    return shown
+
+
+# 추천 1회: 검색 → LLM 선택 → 요청·노출 저장
 def create_recommendation(user, trigger):
     """
+    LLM 호출(최대 15초)은 DB 트랜잭션 밖에서 하고, 저장만 한 트랜잭션으로 묶습니다.
+
     - user: 사용자 (User)
     - trigger: home(자동 추천) / refresh(새로 추천 받기, 오늘 보여 준 레시피는 뒤로)
     - 반환: (추천 요청, 노출 목록)
@@ -248,10 +297,36 @@ def create_recommendation(user, trigger):
     else:
         basis = "owned"
 
-    # 검색 후보 기록 (묶음별 순서 그대로)
+    # 후보 전체의 재료를 한 번에 조회해 레시피별로 모음
+    candidate_ids = []
+    for recipes in sections.values():
+        for recipe in recipes:
+            candidate_ids.append(recipe.recipe_id)
+
+    ingredients_by_recipe = {}
+    rows = RecipeIngredient.objects.filter(recipe_id__in=candidate_ids).select_related("group")
+    for item in rows.order_by("sort_order"):
+        ingredients_by_recipe.setdefault(item.recipe_id, []).append(item)
+
+    # 후보마다 쓰이는 내 재료와 부족 재료를 붙임 (LLM 입력과 노출 저장에 같이 씀)
+    # candidates는 검색 후보 기록 (묶음별 순서 그대로)
+    cards_by_section = {}
     candidates = []
     for section, recipes in sections.items():
+        cards = []
         for index, recipe in enumerate(recipes):
+            used_groups, missing_groups = build_group_lists(
+                ingredients_by_recipe.get(recipe.recipe_id, []),
+                owned_group_ids,
+                use_first_group_ids,
+            )
+            card = {
+                "recipe": recipe,
+                "used_groups": used_groups,
+                "missing_groups": missing_groups,
+            }
+            cards.append(card)
+
             candidate = {
                 "recipe_id": recipe.recipe_id,
                 "section": section,
@@ -259,6 +334,35 @@ def create_recommendation(user, trigger):
                 "overlap_score": round(recipe.owned_cnt / recipe.total_cnt, 3),
             }
             candidates.append(candidate)
+        cards_by_section[section] = cards
+
+    use_first_groups = get_use_first_groups(user, use_first_group_ids)
+
+    # LLM 선택. 키가 없거나 후보가 0개(재고 없음 포함)면 부르지 않음
+    llm_log = None
+    picks_by_section = {}
+    validation_errors = []
+    if settings.LLM_API_KEY and candidates:
+        llm_input = build_llm_input(meal_slot, use_first_groups, cards_by_section)
+        llm_log = request_picks(llm_input)
+        if llm_log["picks"] is None:
+            error = {
+                "type": "llm_error",
+                "message": llm_log["error"],
+            }
+            validation_errors.append(error)
+        else:
+            picks_by_section, validation_errors = validate_picks(
+                llm_log["picks"], llm_input, SECTION_LIMIT
+            )
+
+    # 유효한 LLM 선택이 하나라도 있으면 success, 없으면 검색 결과 그대로 fallback
+    status = RecommendationRequest.Status.FALLBACK
+    for picks in picks_by_section.values():
+        if picks:
+            status = RecommendationRequest.Status.SUCCESS
+
+    shown = build_shown(cards_by_section, picks_by_section)
 
     hash_source = {
         "use_first": sorted(use_first_group_ids),
@@ -267,13 +371,12 @@ def create_recommendation(user, trigger):
     }
     input_snapshot = {
         "basis": basis,
-        "use_first_groups": get_use_first_groups(user, use_first_group_ids),
+        "use_first_groups": use_first_groups,
         "owned_group_ids": sorted(owned_group_ids),
         "recent_completed_recipe_ids": sorted(recent_recipe_ids),
     }
 
-    # LLM 없이 검색 결과를 그대로 보여 주므로 status는 fallback
-    recommendation = RecommendationRequest.objects.create(
+    recommendation = RecommendationRequest(
         user=user,
         trigger=trigger,
         meal_slot=meal_slot,
@@ -281,57 +384,52 @@ def create_recommendation(user, trigger):
         inventory_hash=get_text_hash(json.dumps(hash_source)),
         retrieval_version=RETRIEVAL_VERSION,
         candidates=candidates,
-        status=RecommendationRequest.Status.FALLBACK,
+        status=status,
         retrieval_ms=retrieval_ms,
     )
+    if validation_errors:
+        recommendation.validation_errors = validation_errors
+    if llm_log is not None:
+        recommendation.llm_model = LLM_MODEL
+        recommendation.prompt_version = PROMPT_VERSION
+        recommendation.llm_response = llm_log["response"]
+        recommendation.llm_ms = llm_log["llm_ms"]
+        recommendation.input_tokens = llm_log["input_tokens"]
+        recommendation.output_tokens = llm_log["output_tokens"]
 
-    # 화면에 보여 줄 레시피: 묶음마다 앞에서 SECTION_LIMIT개
-    shown = []
-    for section, recipes in sections.items():
-        for index, recipe in enumerate(recipes[:SECTION_LIMIT]):
-            shown.append((section, index + 1, recipe))
-
-    # 보여 줄 레시피의 재료를 한 번에 조회해 레시피별로 모음
-    shown_recipe_ids = []
-    for _section, _rank, recipe in shown:
-        shown_recipe_ids.append(recipe.recipe_id)
-
-    ingredients_by_recipe = {}
-    rows = RecipeIngredient.objects.filter(recipe_id__in=shown_recipe_ids).select_related("group")
-    for item in rows.order_by("sort_order"):
-        ingredients_by_recipe.setdefault(item.recipe_id, []).append(item)
-
+    # 요청과 노출은 함께 저장 (하나라도 실패하면 모두 취소)
     impressions = []
-    for section, rank, recipe in shown:
-        used_groups, missing_groups = build_group_lists(
-            ingredients_by_recipe.get(recipe.recipe_id, []),
-            owned_group_ids,
-            use_first_group_ids,
-        )
+    with transaction.atomic():
+        recommendation.save()
 
-        used_items = []
-        for group in used_groups:
-            if group["is_use_first"]:
-                used_items.append(group["group_id"])
+        for row in shown:
+            recipe = row["card"]["recipe"]
+            used_groups = row["card"]["used_groups"]
 
-        features = {
-            "section": section,
-            "owned_cnt": recipe.owned_cnt,
-            "total_cnt": recipe.total_cnt,
-            "use_first_used_cnt": recipe.use_first_used_cnt,
-            "used_groups": used_groups,
-            "missing_groups": missing_groups,
-        }
-        impression = RecommendationImpression.objects.create(
-            request=recommendation,
-            user=user,
-            recipe=recipe,
-            rank=rank,
-            reason=DEFAULT_REASONS[section],
-            used_items=used_items,
-            features=features,
-        )
-        impressions.append(impression)
+            used_items = []
+            for group in used_groups:
+                if group["is_use_first"]:
+                    used_items.append(group["group_id"])
+
+            features = {
+                "section": row["section"],
+                "owned_cnt": recipe.owned_cnt,
+                "total_cnt": recipe.total_cnt,
+                "use_first_used_cnt": recipe.use_first_used_cnt,
+                "used_groups": used_groups,
+                "missing_groups": row["card"]["missing_groups"],
+                "substitutes": row["substitutes"],
+            }
+            impression = RecommendationImpression.objects.create(
+                request=recommendation,
+                user=user,
+                recipe=recipe,
+                rank=row["rank"],
+                reason=row["reason"],
+                used_items=used_items,
+                features=features,
+            )
+            impressions.append(impression)
 
     return recommendation, impressions
 
@@ -359,7 +457,7 @@ def build_recommendation_result(recommendation, impressions):
             "owned_cnt": features["owned_cnt"],
             "total_cnt": features["total_cnt"],
             "missing_groups": features["missing_groups"],
-            "substitutes": [],
+            "substitutes": features.get("substitutes", []),
         }
         recipes.append(card)
 
