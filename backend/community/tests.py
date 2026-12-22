@@ -176,12 +176,12 @@ class FeedListTests(CommunityTestBase):
         self.assertEqual(self.get_ids(self.get_feed(type="brag")), [brag.post_id])
         self.assertEqual(self.get_ids(self.get_feed(type="recipe")), [recipe.post_id])
 
-    def test_모르는_종류와_팔로잉_범위는_400(self):
+    def test_모르는_종류와_범위는_400(self):
         response = self.get_feed(type="share")
         self.assertEqual(response.status_code, 400)
         self.assertIn("type", response.data["error"]["fields"])
 
-        response = self.get_feed(scope="following")
+        response = self.get_feed(scope="friends")
         self.assertEqual(response.status_code, 400)
         self.assertIn("scope", response.data["error"]["fields"])
 

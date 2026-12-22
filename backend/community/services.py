@@ -5,12 +5,13 @@
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Count, Exists, IntegerField, OuterRef, Q, Subquery
+from django.db.models import Count, Exists, IntegerField, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from accounts.follow_services import can_view_user, get_following_ids, visible_author_condition
 from common.exceptions import ConflictError
 from recipes.models import RecipeCompletion
 
@@ -61,17 +62,19 @@ def get_feed_posts(user):
 
 
 # 피드 목록 (GET /posts/feed/)
-def get_feed(user, feed_type="all"):
+def get_feed(user, feed_type="all", scope="all"):
     """
     - user: 보는 사람
     - feed_type: all이면 전체, brag / recipe면 그 종류만
+    - scope: all이면 전체, following이면 내가 팔로우하는 사람(승인된 팔로우)의 글만
     - 반환: 삭제된 글과 볼 권한이 없는 비공개 글을 뺀 글 (정렬은 FeedPagination)
-
-    비공개 계정의 글은 지금은 본인에게만 보입니다. (승인된 팔로워 조건은 COM-09에서 추가)
     """
 
     posts = get_feed_posts(user).filter(is_deleted=False)
-    posts = posts.filter(Q(author__is_public=True) | Q(author=user))
+    if scope == "following":
+        posts = posts.filter(author_id__in=get_following_ids(user))
+    else:
+        posts = posts.filter(visible_author_condition(user))
     if feed_type != "all":
         posts = posts.filter(feed_detail__feed_type=feed_type)
     return posts
@@ -88,7 +91,7 @@ def get_visible_post(user, post_id):
     post = get_object_or_404(get_feed_posts(user), post_id=post_id)
     if post.is_deleted:
         raise NotFound("삭제된 게시글이에요")
-    if not post.author.is_public and post.author != user:
+    if not can_view_user(user, post.author):
         raise PermissionDenied("비공개 계정의 게시글이에요")
     return post
 

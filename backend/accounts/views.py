@@ -13,8 +13,15 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from common.exceptions import InvalidCredentials
 
+from .follow_services import change_visibility, get_follow_requests
 from .models import Region, User
-from .serializers import LoginSerializer, LogoutSerializer, SignupSerializer
+from .serializers import (
+    LoginSerializer,
+    LogoutSerializer,
+    MeUpdateSerializer,
+    SignupSerializer,
+    region_summary,
+)
 
 
 # 시·군·구 목록 (회원가입 지역 선택용)
@@ -112,20 +119,12 @@ def check_nickname(request):
 
 # 응답에 담을 사용자 기본 정보 (회원가입·로그인·내 정보 공용)
 def user_summary(user):
-    region = None
-    if user.region is not None:
-        region = {
-            "region_code": user.region.region_code,
-            "sido_name": user.region.sido_name,
-            "sigungu_name": user.region.sigungu_name,
-        }
-
     return {
         "id": user.id,
         "email": user.email,
         "nickname": user.nickname,
-        "profile_image_url": None,  # shortcut: 이미지 업로드 (공통 API) 구현 전이라 항상 None
-        "region": region,
+        "profile_image_url": None,  # shortcut: 프로필 사진 등록(AUTH-03) 전이라 항상 None
+        "region": region_summary(user.region),
     }
 
 
@@ -212,16 +211,28 @@ def logout(request):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-# 내 정보
-@api_view(["GET"])
-def me(request):
-    user = request.user
+# 내 정보 응답 모양
+def my_info(user):
     data = user_summary(user)
     data["bio"] = user.bio or None
     data["household_size"] = user.household_size
     data["preferred_cuisines"] = user.preferred_cuisines
     data["is_public"] = user.is_public
-    data["pending_follow_request_cnt"] = 0  # shortcut: 팔로우(COM-09) 모델이 생기면 실제 개수로
+    data["pending_follow_request_cnt"] = get_follow_requests(user).count()
     data["date_joined"] = timezone.localtime(user.date_joined)
+    return data
 
+
+# 내 정보 (GET) · 공개 여부 변경 (PATCH), /users/me/
+@api_view(["GET", "PATCH"])
+def me(request):
+    if request.method == "GET":
+        return Response(my_info(request.user))
+
+    serializer = MeUpdateSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    auto_accepted_cnt = change_visibility(request.user, serializer.validated_data["is_public"])
+
+    data = my_info(request.user)
+    data["auto_accepted_cnt"] = auto_accepted_cnt
     return Response(data)

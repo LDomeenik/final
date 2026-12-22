@@ -3,6 +3,8 @@
 조회·저장은 services에 맡기고, 여기서는 요청과 응답만 다룹니다.
 """
 
+from django.contrib.auth import get_user_model
+from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -45,8 +47,19 @@ def feed_list(request):
     query = FeedQuerySerializer(data=request.query_params)
     query.is_valid(raise_exception=True)
 
-    posts = get_feed(request.user, query.validated_data["type"])
+    posts = get_feed(request.user, query.validated_data["type"], query.validated_data["scope"])
+    return feed_response(request, posts)
 
+
+# 사용자의 피드 글 목록 (GET /users/{user_id}/posts/, 볼 수 없는 비공개 계정이면 빈 목록)
+@api_view(["GET"])
+def user_post_list(request, user_id):
+    owner = get_object_or_404(get_user_model(), id=user_id)
+    return feed_response(request, get_feed(request.user).filter(author=owner))
+
+
+# 피드 카드 10개 응답
+def feed_response(request, posts):
     paginator = FeedPagination()
     page = paginator.paginate_queryset(posts, request)
     serializer = FeedCardSerializer(page, many=True, context={"request": request})

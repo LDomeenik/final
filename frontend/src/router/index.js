@@ -93,6 +93,12 @@ const routes = [
         name: 'notifications',
         component: () => import('@/views/notification/NotificationView.vue'),
       },
+      {
+        // 사용자 프로필 (AUTH-05)
+        path: 'users/:id(\\d+)',
+        name: 'user-profile',
+        component: () => import('@/views/profile/ProfileView.vue'),
+      },
       { path: 'mypage', name: 'mypage', component: () => import('@/views/mypage/MyPageView.vue') },
     ],
   },

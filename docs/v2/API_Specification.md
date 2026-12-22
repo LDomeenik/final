@@ -1176,7 +1176,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 ### 2.6 커뮤니티 (COM)
 
 - 모두 로그인이 필요합니다.
-- 비공개 계정(`users.is_public = FALSE`)의 피드 글은 지금은 **본인에게만** 보입니다. 승인된 팔로워 조건은 COM-09(P1)에서 추가합니다.
+- 비공개 계정(`users.is_public = FALSE`)의 피드 글은 **본인과 승인된 팔로워에게만** 보입니다. 목록에서는 빠지고, 상세·댓글·좋아요는 `403`입니다. (COM-09)
 
 #### `POST /uploads/images/`: 이미지 업로드 (COM-02, 0.6)
 
@@ -1203,7 +1203,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 
 | 파라미터 | 기본값 | 규칙 |
 | :--- | --- | --- |
-| scope | `all` | 지금은 `all`만. `following`은 COM-09에서 추가 (그 전에는 `400`) |
+| scope | `all` | `all`(전체) / `following`(승인된 팔로잉의 글만, 내 글은 빠짐) |
 | type | `all` | `all` / `brag` / `recipe` |
 | cursor | — | 이전 응답의 `next` |
 
@@ -1391,11 +1391,11 @@ multipart로 `image`와 `purpose`를 보냅니다.
 
 | API | 요청 | 응답 |
 | :--- | --- | --- |
-| `PATCH /users/me/` | nickname, profile_image_path(업로드 API 결과), bio, household_size, preferred_cuisines, region_code, is_public 중 일부 | 내 정보 (비공개 → 공개 전환 시 대기 중인 팔로우 요청 자동 승인, `auto_accepted_cnt` 포함) |
+| `PATCH /users/me/` | **지금은 `is_public`만 받음(필수)**, 나머지는 AUTH-03에서 추가: nickname, profile_image_path(업로드 API 결과), bio, household_size, preferred_cuisines, region_code, is_public 중 일부 | 내 정보 (비공개 → 공개 전환 시 대기 중인 팔로우 요청 자동 승인, `auto_accepted_cnt` 포함) |
 | `POST /users/me/password/` | current_password, new_password, new_password_confirm | `204` / `400` (현재 비밀번호 불일치) |
 | `POST /users/me/withdraw/` | password, refresh | `204`, refresh 블랙리스트 |
 | `GET /users/{user_id}/` | — | id, nickname, profile_image_url, bio, region, is_public, is_withdrawn, can_view(비공개·비승인이면 false), this_week_score(can_view = false면 null), badges[{code, name, icon, count}](can_view = false면 빈 배열), follower_cnt, following_cnt, follow_status, is_me |
-| `GET /users/{user_id}/posts/` | board=`feed`/`share`, cursor | 피드 카드 또는 나눔 목록 항목 (can_view = false면 feed는 빈 목록) |
+| `GET /users/{user_id}/posts/` | cursor (지금은 피드 글만, `board=share`는 COM-05에서 추가) | 피드 카드 또는 나눔 목록 항목 (can_view = false면 feed는 빈 목록) |
 
 ### 3.2 이미지 업로드
 
@@ -1504,8 +1504,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `DELETE /posts/{post_id}/reaction/` | — | is_reacted = false, reaction_cnt (안 눌렀으면 그대로) |
 | `POST /users/{user_id}/follow/` | — | follow_status(`accepted` 또는 `requested`), follower_cnt / 이미 있으면 현재 상태 / 자기 자신 `400` |
 | `DELETE /users/{user_id}/follow/` | — | follow_status = `none`, follower_cnt (언팔로우·요청 취소) |
-| `GET /users/{user_id}/followers/` · `/followings/` | cursor | id, nickname, profile_image_url, follow_status (accepted만 목록에 포함, 비공개·비승인이면 `403`) |
-| `DELETE /users/me/followers/{user_id}/` | — | `204` (내 팔로워 삭제) |
+| `GET /users/{user_id}/followers/` · `/followings/` | cursor | id, nickname, profile_image_url, follow_status(보는 사람 기준), is_me / 최신순 20명씩 (accepted만 목록에 포함, 탈퇴한 사용자 제외, 비공개·비승인이면 `403`) |
+| `DELETE /users/me/followers/{user_id}/` | — | `204` (내 팔로워 삭제, 팔로워가 아니어도 `204`) |
 | `GET /users/me/follow-requests/` | cursor | id, nickname, profile_image_url, requested_at |
 | `POST /users/me/follow-requests/{user_id}/accept/` | — | `200` follower_cnt / 요청 없음 `404` |
 | `POST /users/me/follow-requests/{user_id}/reject/` | — | `204` / 요청 없음 `404` |

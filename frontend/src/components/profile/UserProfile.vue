@@ -1,0 +1,152 @@
+<!--
+  사용자 프로필입니다. (AUTH-05) 다른 사람의 프로필과 마이페이지에서 같이 사용합니다.
+  비공개 계정이고 승인된 팔로워가 아니면 점수와 글 대신 안내를 보여 줍니다.
+-->
+<template>
+  <p v-if="loading" class="text-body-secondary text-center py-5" role="status">
+    프로필을 불러오는 중이에요.
+  </p>
+  <p v-else-if="errorMessage" class="alert alert-warning" role="alert">{{ errorMessage }}</p>
+  <p v-else-if="profile.is_withdrawn" class="text-body-secondary text-center py-5" role="status">
+    탈퇴한 사용자입니다
+  </p>
+
+  <div v-else>
+    <div class="card mb-4">
+      <div class="card-body d-flex align-items-start gap-3 p-4">
+        <UserAvatar :user="profile" size="72px" />
+        <div class="flex-grow-1">
+          <h1 class="h4 fw-bolder text-break mb-1">{{ profile.nickname }}</h1>
+          <p v-if="profile.region" class="small text-body-secondary mb-1">
+            {{ profile.region.sido_name }} {{ profile.region.sigungu_name }}
+          </p>
+          <p v-if="profile.bio" class="text-break mb-2">{{ profile.bio }}</p>
+
+          <!-- 팔로워·팔로잉 수: 볼 수 있는 계정이면 눌러서 목록 열기 -->
+          <div class="d-flex flex-wrap align-items-center gap-3 mt-2">
+            <button
+              type="button"
+              class="count-button"
+              :disabled="!profile.can_view"
+              @click="listKind = 'followers'"
+            >
+              팔로워 <strong>{{ profile.follower_cnt }}</strong>
+            </button>
+            <button
+              type="button"
+              class="count-button"
+              :disabled="!profile.can_view"
+              @click="listKind = 'followings'"
+            >
+              팔로잉 <strong>{{ profile.following_cnt }}</strong>
+            </button>
+            <span v-if="profile.can_view">
+              이번 주 점수 <strong>{{ profile.this_week_score }}</strong>
+            </span>
+          </div>
+        </div>
+        <FollowButton
+          v-if="!profile.is_me"
+          :user-id="profile.id"
+          :nickname="profile.nickname"
+          :status="profile.follow_status"
+          @change="load(false)"
+        />
+      </div>
+    </div>
+
+    <!-- 마이페이지에서만 끼워 넣는 내용 (받은 요청, 공개 설정) -->
+    <slot />
+
+    <h2 class="h5 fw-bolder mb-3">피드 글</h2>
+    <div v-if="!profile.can_view" class="card">
+      <div class="card-body text-center py-5">
+        <p class="fw-bold mb-1">비공개 계정입니다</p>
+        <p class="small text-body-secondary mb-0">
+          팔로우 요청이 승인되면 글과 점수를 볼 수 있어요
+        </p>
+      </div>
+    </div>
+    <UserPosts v-else :user-id="profile.id" />
+
+    <FollowListModal
+      :kind="listKind"
+      :user-id="profile.id"
+      :is-me="profile.is_me"
+      @close="listKind = ''"
+      @changed="load(false)"
+    />
+  </div>
+</template>
+
+<script setup>
+import { ref, watch } from 'vue'
+
+import { fetchProfile } from '@/api/users'
+import { useToastStore } from '@/stores/toast'
+
+import FollowButton from './FollowButton.vue'
+import FollowListModal from './FollowListModal.vue'
+import UserAvatar from './UserAvatar.vue'
+import UserPosts from './UserPosts.vue'
+
+const props = defineProps({
+  userId: { type: Number, required: true },
+})
+
+const toast = useToastStore()
+const profile = ref(null)
+const loading = ref(true)
+const errorMessage = ref('')
+const listKind = ref('') // 열려 있는 목록: '' | 'followers' | 'followings'
+
+watch(
+  () => props.userId,
+  () => {
+    listKind.value = ''
+    load(true)
+  },
+  { immediate: true },
+)
+
+// first: 처음 여는 것이면 불러오는 중 표시, 숫자·상태만 다시 맞출 때는 화면을 그대로 둠
+async function load(first) {
+  const id = props.userId
+  if (first) loading.value = true
+  try {
+    const data = await fetchProfile(id)
+    if (id !== props.userId) return
+    profile.value = data
+    errorMessage.value = ''
+  } catch (error) {
+    if (id !== props.userId) return
+    if (first) {
+      errorMessage.value = error.message
+    } else {
+      toast.show(error.message, { type: 'warning' })
+    }
+  } finally {
+    if (id === props.userId) loading.value = false
+  }
+}
+
+// 마이페이지에서 요청을 승인하거나 공개 설정을 바꾼 뒤 숫자를 다시 맞춤
+function reload() {
+  load(false)
+}
+defineExpose({ reload })
+</script>
+
+<style scoped>
+.count-button {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+.count-button:not(:disabled):hover {
+  text-decoration: underline;
+}
+</style>

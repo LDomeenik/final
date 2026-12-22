@@ -123,3 +123,49 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.nickname
+
+
+# 팔로우 관계 (요청 / 승인)
+class Follow(models.Model):
+    """
+    한 사용자가 다른 사용자를 팔로우한 상태를 저장합니다.
+    언팔로우, 요청 취소·거절, 팔로워 삭제는 행을 지웁니다.
+
+    - follow_id: 팔로우 식별자
+    - follower: 팔로우하는 사용자 (DB 컬럼명: follower_id)
+    - following: 팔로우 대상 (DB 컬럼명: following_id)
+    - status: 상태 (requested: 승인 대기 / accepted: 팔로워)
+    - accepted_at: 승인 시각 (공개 계정은 팔로우한 시각)
+    - created_at: 요청 시각
+    """
+
+    # 상태
+    class Status(models.TextChoices):
+        REQUESTED = "requested", "요청됨"
+        ACCEPTED = "accepted", "팔로잉"
+
+    # 필드 정의
+    follow_id = models.BigAutoField(primary_key=True)
+    follower = models.ForeignKey(User, on_delete=models.CASCADE, related_name="following_set")
+    following = models.ForeignKey(User, on_delete=models.CASCADE, related_name="follower_set")
+    status = models.CharField(max_length=10, choices=Status.choices)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "follow"
+        ordering = ["-created_at", "-follow_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["follower", "following"], name="uq_follow_pair"),
+            models.CheckConstraint(
+                condition=~models.Q(follower=models.F("following")), name="ck_follow_not_self"
+            ),
+        ]
+        indexes = [
+            # 팔로워 목록·받은 요청 조회용
+            models.Index(fields=["following", "status"], name="idx_follow_following_status"),
+        ]
+
+    def __str__(self):
+        return f"{self.follower_id} → {self.following_id} ({self.status})"
