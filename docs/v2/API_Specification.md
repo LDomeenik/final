@@ -247,6 +247,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | INV-01 | GET | `/captures/{capture_id}/` | 캡처·인식 결과 조회 | 필요 | P0 |
 | INV-01 | POST | `/captures/{capture_id}/retry/` | 인식 재시도 | 필요 | P0 |
 | INV-02 | POST | `/captures/{capture_id}/confirm/` | 인식 결과 확정·재고 저장 | 필요 | P0 |
+| INV-02 | POST | `/captures/{capture_id}/add-items/` | 확정한 캡처에서 빠뜨린 품목 추가 | 필요 | P0 |
 | INV-03 | POST | `/inventory-items/` | 재료 직접 추가 (1~20건, 넣은 날짜만) | 필요 | P0 |
 | INV-04 | GET | `/inventory-items/` | 내 재료 (재고 목록) | 필요 | P0 |
 | INV-06 | POST | `/inventory-items/turn-off/` | 칩 끄기 (그 그룹 모든 건 없음, 신규) | 필요 | P0 |
@@ -577,7 +578,6 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - `is_food = false`는 확인 화면에서 기본 제외 상태
 - `warnings`
   - `no_items_found`: 품목을 하나도 찾지 못함 (`items = []`) → 화면에서 직접 추가 버튼
-  - `possible_duplicate_order`: v1은 구매처·구매일·총 결제 금액 기준, v2는 금액을 인식하지 않으므로 판정 기준 추후 결정
 
 **Response `201`** (인식 실패, 이미지는 저장됨)
 
@@ -591,13 +591,13 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 {
   "error": {
     "code": "duplicate_capture",
-    "message": "이미 등록한 캡처 같아요. 그래도 진행할까요?",
+    "message": "이미 등록한 캡처예요. 빠뜨린 재료만 추가로 넣을 수 있어요.",
     "detail": { "capture_id": 71, "confirmed_at": "2026-11-20T19:03:00+09:00" }
   }
 }
 ```
 
-- 사용자가 계속을 고르면 같은 파일과 `allow_duplicate=true`로 다시 요청합니다.
+- 화면은 `detail.capture_id`의 확인 화면을 열어 빠뜨린 품목만 추가합니다. (`add-items/`) `allow_duplicate=true`는 API에만 남아 있고 화면에서는 쓰지 않습니다.
 - `error_message`는 화면 문구 (시간 초과 / 그 밖의 실패 두 가지), 자세한 사유는 `capture.error_message`(Admin)에만 남김
 - 파일 형식은 확장자가 아니라 파일 앞부분(매직 넘버)으로 확인
 - **Errors**: `400 invalid_file` (이미지 없음, 형식, 10MB 초과), `409 duplicate_capture`
@@ -607,6 +607,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - 새로고침해도 확인 화면을 다시 그릴 수 있도록 `POST /captures/`와 같은 형식으로 응답합니다.
 - 확정된 캡처는 `status = "confirmed"`, 품목에 `confirmed_*` 값을 포함합니다.
 - 원본이 삭제된 캡처는 `image_url = null`입니다.
+- `items[].is_registered`: 이미 재고로 넣은 품목이면 `true` (다 쓴 재료 포함, 등록 취소한 재료는 `false`). `POST /captures/`, `retry/` 응답에도 있습니다.
 
 #### `POST /captures/{capture_id}/retry/`: 인식 재시도 (INV-01)
 
@@ -621,7 +622,6 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 ```json
 {
-  "platform": "coupang",
   "purchase_date": "2026-11-26",
   "items": [
     { "capture_item_id": 501, "is_excluded": false, "ingredient_id": 3 },
@@ -635,7 +635,8 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | purchase_date | O | 오늘 또는 그 이전 날짜 (미래 날짜 불가) |
 | items[] | O | 캡처의 모든 capture_item을 빠짐없이 포함 |
 | items[].is_excluded | O | `true`면 나머지 필드 생략 가능 |
-| items[].ingredient_id | 제외 안 함이면 O | 표준 재료 (확인 화면은 그룹 검색으로 고르고 그룹의 대표 표준 재료 ID를 보냄) |
+| items[].ingredient_id | 제외 안 함이면 `group_id`와 둘 중 하나 | 표준 재료 (예측한 재료를 그대로 쓸 때) |
+| items[].group_id | 제외 안 함이면 `ingredient_id`와 둘 중 하나 | 재료 그룹 (검색으로 바꿨을 때), 그룹의 대표 표준 재료로 저장 |
 
 - v2 제외 필드: `order_discount_amount`, `delivery_fee`, `items[].quantity`, `unit`, `price`, `storage` (와도 무시, 0.4 참고)
 - 할인·배송비의 식재료 몫 계산은 v2 제외
@@ -657,8 +658,24 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - v2 제외 필드: `food_discount_amount`, `food_delivery_fee`, `created_items[].expiry`, `most_urgent`
 - `warnings`
   - `amount_mismatch`: v2 제외 (금액 검증 없음)
-  - `possible_duplicate_order`: 같은 주문으로 보이는 확정 캡처가 있음 (저장은 됨, 판정 기준 추후 결정)
+  - `possible_duplicate_order`: 구매일과 품목(다듬은 상품명, 제외 품목 빼고)이 모두 같은 확정 캡처가 있음 (저장은 됨)
 - **Errors**: `400 validation_error` (재료 미선택 품목, 미래 구매일), `409 conflict` (이미 확정·실패 상태)
+
+#### `POST /captures/{capture_id}/add-items/`: 빠뜨린 품목 추가 (INV-02)
+
+- 확정한 캡처에서 등록되지 않은 품목만 추가합니다. 넣은 날짜는 처음 확정한 구매일입니다.
+
+**Request** (추가할 품목만, 1개 이상)
+
+```json
+{ "items": [{ "capture_item_id": 503, "group_id": 12 }] }
+```
+
+- `ingredient_id`와 `group_id` 중 하나 (`confirm/`과 같음)
+
+**Response `201`**: `{ "capture_id": 88, "created_items": [ ...confirm/과 같은 형식... ] }`
+
+- **Errors**: `400 validation_error` (재료 미선택, 이 캡처의 품목이 아님, 중복), `409 conflict` (확정 전, 이미 등록된 품목)
 
 #### `POST /inventory-items/`: 재료 직접 추가 (INV-03)
 

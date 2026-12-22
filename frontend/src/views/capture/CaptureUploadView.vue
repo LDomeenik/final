@@ -2,7 +2,7 @@
   캡처 업로드 화면입니다. (INV-01, 로그인 필요)
   결제내역 캡처를 고르면 서버가 품목·구매일을 읽고, 성공하면 인식 결과 화면으로 이동합니다.
   - 인식은 한 요청 안에서 끝남 (최대 20초) → 그동안 "읽는 중" 표시, 버튼 잠금
-  - 같은 이미지로 이미 확정한 캡처가 있으면(409 duplicate_capture) 확인 창 → 계속하면 allow_duplicate로 다시 요청
+  - 같은 이미지로 이미 확정한 캡처가 있으면(409 duplicate_capture) 확인 창 → 그 캡처의 확인 화면에서 빠뜨린 재료만 추가
   - 인식 실패(status = failed)는 이 화면에서 다시 시도 (저장된 원본으로)
 -->
 <template>
@@ -51,14 +51,14 @@
     </div>
 
     <!-- 같은 이미지 확인 창 -->
-    <BaseModal :open="duplicate !== null" title="이미 등록한 캡처 같아요" @close="duplicate = null">
+    <BaseModal :open="duplicate !== null" title="이미 등록한 캡처예요" @close="duplicate = null">
       <p class="mb-0">
-        {{ duplicateDate }}에 확정한 캡처와 같은 이미지예요. 그래도 진행하면 재료가 한 번 더 들어갈
-        수 있어요.
+        {{ duplicateDate }}에 저장한 캡처와 같은 이미지예요. 빠뜨린 재료가 있으면 골라서 추가할 수
+        있어요.
       </p>
       <template #footer>
         <BaseButton variant="outline" @click="duplicate = null">그만두기</BaseButton>
-        <BaseButton @click="continueDuplicate">그래도 진행</BaseButton>
+        <BaseButton @click="openDuplicate">빠뜨린 재료 추가</BaseButton>
       </template>
     </BaseModal>
   </section>
@@ -111,13 +111,13 @@ function onPick(event) {
   setPreview(URL.createObjectURL(picked))
 }
 
-// 업로드·인식 (allowDuplicate: 같은 이미지 확인 창에서 "그래도 진행")
-async function upload(allowDuplicate = false) {
+// 업로드·인식
+async function upload() {
   if (!file.value || isBusy.value) return
   isBusy.value = true
   errorMessage.value = ''
   try {
-    showResult(await uploadCapture(file.value, allowDuplicate))
+    showResult(await uploadCapture(file.value))
   } catch (error) {
     if (error.code === 'duplicate_capture') {
       duplicate.value = error.detail
@@ -129,9 +129,9 @@ async function upload(allowDuplicate = false) {
   }
 }
 
-function continueDuplicate() {
-  duplicate.value = null
-  upload(true)
+// 전에 저장한 캡처의 확인 화면으로 (다시 인식하지 않음)
+function openDuplicate() {
+  router.replace({ name: 'capture-review', params: { id: duplicate.value.capture_id } })
 }
 
 // 다시 시도: 파일을 다시 보내지 않고 서버에 저장된 원본으로
