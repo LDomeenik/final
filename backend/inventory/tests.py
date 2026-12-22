@@ -474,7 +474,8 @@ class SelectUseFirstTests(SimpleTestCase):
 # 먼저 쓸 재료 그룹 집계 (DB)
 class GetUseFirstGroupIdsTests(TestCase):
     """
-    그룹별 가장 오래된 active 넣은 날짜로 먼저 쓸 재료를 고르는지 확인합니다.
+    그룹별 기준일(가장 오래된 active 넣은 날짜 + 보관 기준 일수)로 고르는지 확인합니다.
+    일수를 정하지 않은 그룹은 모두 기본값이라 넣은 날짜 순서와 같음
 
     - 두부·대파·당근·양파: 일반 재료 그룹
     - 간장: 양념 분류 (SEASONING_CATEGORY)
@@ -501,6 +502,10 @@ class GetUseFirstGroupIdsTests(TestCase):
             user or self.user, [{"ingredient": ingredient, "purchase_date": purchase_date}]
         )
         return item
+
+    def set_keep_days(self, ingredient, days):
+        ingredient.group.keep_days = days
+        ingredient.group.save(update_fields=["keep_days"])
 
     def test_no_items(self):
         self.assertEqual(get_use_first_group_ids(self.user), set())
@@ -539,6 +544,31 @@ class GetUseFirstGroupIdsTests(TestCase):
         self.make_item(self.leek, date(2026, 12, 10))
         self.make_item(self.tofu, date(2026, 12, 1))
         self.assertEqual(get_use_first_group_ids(self.user), {self.tofu.group_id})
+
+    # 보관 기준 일수: 김치(35일)를 3일 먼저 넣어도 우유(7일)가 먼저
+    def test_keep_days_changes_order(self):
+        self.set_keep_days(self.tofu, 35)
+        self.set_keep_days(self.leek, 7)
+        self.make_item(self.tofu, date(2026, 12, 18))
+        self.make_item(self.leek, date(2026, 12, 21))
+        self.assertEqual(get_use_first_group_ids(self.user), {self.leek.group_id})
+
+    # 오래가는 재료도 오래 두면 결국 먼저 쓸 재료 (11-01 + 35일 < 12-21 + 7일)
+    def test_long_keeping_item_comes_up_eventually(self):
+        self.set_keep_days(self.tofu, 35)
+        self.set_keep_days(self.leek, 7)
+        self.make_item(self.tofu, date(2026, 11, 1))
+        self.make_item(self.leek, date(2026, 12, 21))
+        self.assertEqual(get_use_first_group_ids(self.user), {self.tofu.group_id})
+
+    # 같은 날 넣어도 일수가 다르면 짧은 쪽, 모두 같으면 없음
+    def test_same_purchase_date(self):
+        for ingredient in (self.tofu, self.leek, self.carrot):
+            self.make_item(ingredient, date(2026, 12, 21))
+        self.assertEqual(get_use_first_group_ids(self.user), set())
+
+        self.set_keep_days(self.leek, 3)
+        self.assertEqual(get_use_first_group_ids(self.user), {self.leek.group_id})
 
     # 4개: 기본 0.3 → 2개, params 0.6 → 3개
     def test_ratio_from_score_rule(self):

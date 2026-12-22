@@ -11,6 +11,10 @@ class IngredientGroupManager(models.Manager):
         return self.get(group_name=group_name)
 
 
+# 보관 기준 일수 기본값 (시드에 값이 없는 그룹용)
+DEFAULT_KEEP_DAYS = 14
+
+
 # 재료 그룹 (레시피 매칭 단위)
 class IngredientGroup(models.Model):
     """
@@ -21,6 +25,8 @@ class IngredientGroup(models.Model):
     - category: 상위 분류 (예: 채소·과일, 육류, 유제품·계란, 음료·소스·양념)
     - icon: 재료 그림 키 (예: milk, 없으면 NULL → 분류 기본 그림)
     - is_featured: 비회원 시작 화면 기본 칩 여부 (기본값: False)
+    - keep_days: 보관 기준 일수 (먼저 쓸 재료 순서를 정할 때만 사용)
+      소비기한이 아니므로 화면과 API에 내보내지 않음
     - created_at: 생성 시각
     """
 
@@ -33,6 +39,7 @@ class IngredientGroup(models.Model):
     icon = models.CharField(max_length=30, null=True, blank=True)  # noqa: DJ001
 
     is_featured = models.BooleanField(default=False)
+    keep_days = models.PositiveSmallIntegerField(default=DEFAULT_KEEP_DAYS)
     created_at = models.DateTimeField(auto_now_add=True)
     objects = IngredientGroupManager()
 
