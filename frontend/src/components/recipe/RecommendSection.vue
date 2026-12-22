@@ -1,13 +1,31 @@
 <!--
   추천 모달의 본문입니다. (REC-01, 내 재료 화면의 "이 재료로 추천받기")
   먼저 쓸 재료 / 지금 바로 / 하나만 더 세 묶음으로 보여 주고, 빈 묶음은 숨깁니다.
-  TODO(REC-01): 한 문장 요청 입력창
+  한 문장으로 요청하면 요청에 맞는 레시피 한 묶음으로 보여 줍니다.
   TODO(REC-08, P1): "하나만 더 있으면" 카드의 "장보기 메모에 추가" 버튼
 -->
 <template>
   <section>
-    <!-- 새로 추천 받기 (제목은 모달에 있음) -->
-    <div v-if="sections.length > 0" class="text-end mb-3">
+    <!-- 한 문장 요청 -->
+    <RecommendQueryForm
+      v-model="queryText"
+      class="mb-3"
+      :searching="store.isSearching"
+      :notice="store.notice"
+      @search="search"
+    />
+
+    <!-- 내 재료로 추천 보기 (요청 결과일 때만), 새로 추천 받기 -->
+    <div v-if="sections.length > 0" class="d-flex justify-content-end gap-2 mb-3">
+      <BaseButton
+        v-if="isQueryResult"
+        variant="outline"
+        size="sm"
+        :disabled="store.isLoading"
+        @click="showMine"
+      >
+        내 재료로 추천 보기
+      </BaseButton>
       <BaseButton variant="outline" size="sm" :disabled="store.isLoading" @click="refresh">
         새로 추천 받기
       </BaseButton>
@@ -15,7 +33,9 @@
 
     <!-- 불러오는 중: 카드 자리 먼저 표시 -->
     <template v-if="store.isLoading">
-      <p class="text-body-secondary" role="status">내 재료에 맞는 레시피를 고르고 있어요.</p>
+      <p class="text-body-secondary" role="status">
+        {{ store.isSearching ? '요청' : '내 재료' }}에 맞는 레시피를 고르고 있어요.
+      </p>
       <div class="row row-cols-3 g-3 placeholder-glow" aria-hidden="true">
         <div v-for="number in 3" :key="number" class="col">
           <div class="card overflow-hidden">
@@ -29,12 +49,13 @@
       </div>
     </template>
 
-    <!-- 실패 (전에 받은 추천이 있으면 그 카드를 보여 줌) -->
+    <!-- 보여 줄 추천이 없음: 실패, 또는 첫 요청이 요리와 관계없음 (전에 받은 추천이 있으면 그 카드를 보여 줌) -->
     <div v-else-if="!store.result" class="card">
       <div class="card-body text-center py-4">
-        <p class="mb-3" role="alert">추천을 불러오지 못했어요</p>
+        <p v-if="store.isFailed" class="mb-3" role="alert">추천을 불러오지 못했어요</p>
+        <p v-else class="mb-3">내 재료로 추천을 받아 볼 수도 있어요</p>
         <div class="d-flex justify-content-center gap-2">
-          <BaseButton variant="outline" @click="store.load('home')">다시 시도</BaseButton>
+          <BaseButton variant="outline" @click="showMine">내 재료로 추천 보기</BaseButton>
           <BaseButton :to="{ name: 'recipes' }">레시피 검색하기</BaseButton>
         </div>
       </div>
@@ -48,11 +69,18 @@
       </div>
     </div>
 
-    <!-- 재료는 있지만 맞는 레시피가 없음 -->
+    <!-- 요청이나 재료에 맞는 레시피가 없음 -->
     <div v-else-if="sections.length === 0" class="card">
       <div class="card-body text-center py-4">
-        <p class="mb-3">지금 재료로 만들 수 있는 레시피를 찾지 못했어요</p>
-        <BaseButton :to="{ name: 'recipes' }">레시피 검색하기</BaseButton>
+        <p class="mb-3">
+          {{ isQueryResult ? '요청에 맞는' : '지금 재료로 만들 수 있는' }} 레시피를 찾지 못했어요
+        </p>
+        <div class="d-flex justify-content-center gap-2">
+          <BaseButton v-if="isQueryResult" variant="outline" @click="showMine">
+            내 재료로 추천 보기
+          </BaseButton>
+          <BaseButton :to="{ name: 'recipes' }">레시피 검색하기</BaseButton>
+        </div>
       </div>
     </div>
 
@@ -114,21 +142,20 @@
                 <h4 class="fs-6 fw-bold mb-1">{{ card.recipe.recipe_name }}</h4>
                 <p class="small text-body-secondary mb-0">{{ card.reason }}</p>
 
-                <!-- 부족한 재료와 대신 쓸 재료 (부족 재료는 많아야 1개) -->
-                <p
-                  v-for="group in card.missing_groups"
-                  :key="group.group_name"
-                  class="small mt-2 mb-0"
-                >
-                  <span class="fw-bold">{{ group.group_name }}</span
+                <!-- 부족한 재료와 대신 쓸 재료 (2개 이상 부족한 카드는 요청 추천에만 있음) -->
+                <p v-if="card.missing_groups.length === 1" class="small mt-2 mb-0">
+                  <span class="fw-bold">{{ card.missing_groups[0].group_name }}</span
                   >만 있으면 돼요
+                </p>
+                <p v-else-if="card.missing_groups.length > 1" class="small mt-2 mb-0">
+                  <span class="fw-bold">부족한 재료:</span> {{ missingText(card.missing_groups) }}
                 </p>
                 <p
                   v-for="substitute in card.substitutes"
                   :key="substitute.missing"
                   class="small text-body-secondary mb-0"
                 >
-                  {{ substitute.suggestion }}
+                  {{ substituteText(card, substitute) }}
                 </p>
               </div>
             </RouterLink>
@@ -140,9 +167,10 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import BaseButton from '@/components/common/BaseButton.vue'
+import RecommendQueryForm from '@/components/recipe/RecommendQueryForm.vue'
 import { useRecommendationStore } from '@/stores/recommendation'
 import { useToastStore } from '@/stores/toast'
 import { daysSince } from '@/utils/chips'
@@ -154,8 +182,15 @@ const emit = defineEmits(['close'])
 const store = useRecommendationStore()
 const toast = useToastStore()
 
+// 지금 보여 주는 추천이 한 문장 요청의 결과인지
+const isQueryResult = computed(() => store.result?.basis === 'query')
+
+// 입력란의 문장 (상세에서 돌아오면 보고 있던 요청 문장을 다시 채움)
+const queryText = ref(store.result?.query ?? '')
+
 // 묶음 순서와 제목 (key: API의 section)
 const SECTIONS = [
+  { key: 'query', title: '요청에 맞는 레시피', note: '' },
   { key: 'use_first', title: '먼저 쓸 재료로 만들어요', note: '먼저 쓰면 좋은 재료를 써요' },
   { key: 'ready_now', title: '지금 바로 만들 수 있어요', note: '양념은 빼고 셌어요' },
   { key: 'one_more', title: '하나만 더 있으면', note: '재료 1개만 더 있으면 만들 수 있어요' },
@@ -171,7 +206,10 @@ const sections = computed(() => {
     for (const card of store.result.recipes) {
       if (card.section === section.key) cards.push(card)
     }
-    if (cards.length > 0) list.push({ ...section, cards })
+    if (cards.length === 0) continue
+    // 요청 추천은 제목 옆에 요청 문장을 보여 줌 (입력란의 글자는 바꾸는 중일 수 있음)
+    const note = section.key === 'query' ? `"${store.result.query}"` : section.note
+    list.push({ ...section, note, cards })
   }
   return list
 })
@@ -179,7 +217,37 @@ const sections = computed(() => {
 // 보관한 추천이 없을 때만 받음 (상세에서 돌아왔을 때는 보관한 추천을 그대로 보여 줌)
 if (!store.result && !store.isLoading) store.load('home')
 
+// 부족한 재료 이름은 2개까지, 나머지는 개수로
+function missingText(groups) {
+  const text = `${groups[0].group_name}, ${groups[1].group_name}`
+  if (groups.length === 2) return text
+  return `${text} 외 ${groups.length - 2}개`
+}
+
+// 대신 쓸 재료 안내 (부족한 재료가 여럿이면 어느 재료 이야기인지 이름을 붙임)
+function substituteText(card, substitute) {
+  if (card.missing_groups.length === 1) return substitute.suggestion
+  return `${substitute.missing}: ${substitute.suggestion}`
+}
+
+// 한 문장 요청 (실패 안내는 입력란 아래에 나옴)
+function search(query) {
+  store.load('query', query)
+}
+
+// 내 재료 추천으로 돌아가기
+function showMine() {
+  queryText.value = ''
+  store.load('home')
+}
+
+// 새로 추천 받기: 요청 결과를 보고 있으면 같은 문장으로 다시 요청
 async function refresh() {
+  if (isQueryResult.value) {
+    queryText.value = store.result.query
+    search(store.result.query)
+    return
+  }
   await store.load('refresh')
   if (store.isFailed) toast.show('새 추천을 불러오지 못했어요', { type: 'warning' })
 }

@@ -17,25 +17,39 @@ export const useRecommendationStore = defineStore('recommendation', () => {
   const result = ref(null)
   const isLoading = ref(false)
   const isFailed = ref(false) // 마지막 요청이 실패했는지
+  const isSearching = ref(false) // 한 문장 요청을 기다리는 중인지
+  const notice = ref('') // 한 문장 요청의 안내 (요리와 관계없는 요청, 횟수 초과 등)
 
   // 마지막 요청 번호 (기다리는 동안 비웠으면 늦게 온 응답을 버림)
   let lastRequest = 0
 
-  // trigger: home(자동 추천) | refresh(새로 추천 받기)
-  // 실패해도 전에 받은 추천은 그대로 둠
-  async function load(trigger) {
+  // trigger: home(자동 추천) | refresh(새로 추천 받기) | query(한 문장 요청, query에 문장)
+  // 실패하거나 요리와 관계없는 요청이면 전에 받은 추천은 그대로 둠
+  async function load(trigger, query) {
     lastRequest += 1
     const thisRequest = lastRequest
     isLoading.value = true
     isFailed.value = false
+    isSearching.value = trigger === 'query'
+    notice.value = ''
 
     try {
-      const data = await createRecommendation(trigger)
-      if (thisRequest === lastRequest) result.value = data
-    } catch {
-      if (thisRequest === lastRequest) isFailed.value = true
+      const data = await createRecommendation(trigger, query)
+      if (thisRequest !== lastRequest) return
+      if (data.status === 'off_topic') {
+        notice.value = '요리 요청을 입력해 주세요'
+      } else {
+        result.value = data
+      }
+    } catch (error) {
+      if (thisRequest !== lastRequest) return
+      isFailed.value = true
+      if (trigger === 'query') notice.value = error.message
     } finally {
-      if (thisRequest === lastRequest) isLoading.value = false
+      if (thisRequest === lastRequest) {
+        isLoading.value = false
+        isSearching.value = false
+      }
     }
   }
 
@@ -45,6 +59,8 @@ export const useRecommendationStore = defineStore('recommendation', () => {
     result.value = null
     isLoading.value = false
     isFailed.value = false
+    isSearching.value = false
+    notice.value = ''
   }
 
   // 로그아웃하면 비움 (다음에 로그인한 사람에게 남의 추천이 보이지 않게)
@@ -55,5 +71,5 @@ export const useRecommendationStore = defineStore('recommendation', () => {
     },
   )
 
-  return { result, isLoading, isFailed, load, clear }
+  return { result, isLoading, isFailed, isSearching, notice, load, clear }
 })
