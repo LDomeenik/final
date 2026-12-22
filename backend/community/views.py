@@ -10,6 +10,13 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from .pagination import FeedPagination
+from .recipe_post_serializers import RecipePostSerializer, get_recipe_form
+from .recipe_post_services import (
+    create_recipe_post,
+    delete_recipe_post,
+    get_shared_recipe,
+    update_recipe_post,
+)
 from .serializers import (
     BragCreateSerializer,
     CommentCreateSerializer,
@@ -76,8 +83,14 @@ def linkable_completion_list(request):
 # 게시글 상세 응답 (작성·수정한 뒤에도 저장된 값을 다시 읽어 같은 모양으로 응답)
 def post_response(request, post_id, status_code=status.HTTP_200_OK):
     post = get_visible_post(request.user, post_id)
-    serializer = PostDetailSerializer(post, context={"request": request})
-    return Response(serializer.data, status=status_code)
+    data = PostDetailSerializer(post, context={"request": request}).data
+
+    # 내 레시피 공유 글이면 수정 화면에 채울 값도 함께 (아니면 null)
+    data["feed"]["recipe_form"] = None
+    recipe = get_shared_recipe(post)
+    if recipe is not None and data["is_mine"]:
+        data["feed"]["recipe_form"] = get_recipe_form(recipe, request)
+    return Response(data, status=status_code)
 
 
 # 자랑 글 작성 (POST /posts/feed/brag/)
@@ -93,6 +106,15 @@ def brag_create(request):
     return post_response(request, post.post_id, status.HTTP_201_CREATED)
 
 
+# 레시피 공유 글 작성 (POST /posts/feed/recipe/)
+@api_view(["POST"])
+def recipe_post_create(request):
+    serializer = RecipePostSerializer(data=request.data, context={"request": request})
+    serializer.is_valid(raise_exception=True)
+    post = create_recipe_post(request.user, serializer.validated_data)
+    return post_response(request, post.post_id, status.HTTP_201_CREATED)
+
+
 # 게시글 상세 (GET) · 수정 (PATCH) · 삭제 (DELETE), /posts/{post_id}/
 @api_view(["GET", "PATCH", "DELETE"])
 def post_detail(request, post_id):
@@ -101,10 +123,21 @@ def post_detail(request, post_id):
 
     # 수정·삭제는 작성자만
     post = get_my_post(request.user, post_id)
+    recipe = get_shared_recipe(post)
 
     if request.method == "DELETE":
-        delete_post(post)
+        if recipe is not None:
+            delete_recipe_post(post, recipe)
+        else:
+            delete_post(post)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    # 레시피 공유 글은 양식 전체를 다시 받음 (재료·순서를 일부만 바꾸면 어긋나기 쉬워서)
+    if recipe is not None:
+        serializer = RecipePostSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        update_recipe_post(post, recipe, serializer.validated_data)
+        return post_response(request, post_id)
 
     serializer = PostUpdateSerializer(
         data=request.data, partial=True, context={"request": request, "post": post}

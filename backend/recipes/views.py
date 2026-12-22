@@ -15,7 +15,13 @@ from .models import Recipe
 from .pagination import RecipePagination
 from .recommendation_services import find_impression
 from .serializers import RecipeDetailSerializer, RecipeListSerializer, RecipeQuerySerializer
-from .services import annotate_owned, search_recipes, set_owned_status
+from .services import (
+    annotate_owned,
+    check_recipe_visible,
+    search_recipes,
+    set_owned_status,
+    visible_recipe_condition,
+)
 
 
 # 레시피 목록 (첫 화면, 비회원도 볼 수 있음)
@@ -26,9 +32,10 @@ def recipe_list(request):
     """
     - q: 메뉴명이나 재료가 맞는 레시피만, 메뉴명에 맞은 레시피 먼저
     - dish_type: 요리 종류가 같은 레시피만
-    - source: public이면 공공, user면 사용자 레시피만
+    - source: public이면 공공, user면 사용자 레시피만 (사용자 레시피는 최근에 올린 것 먼저)
     - sort: owned_ratio면 보유 비율 높은 순 (비회원은 기본 정렬)
     - page: 페이지 번호 (12개씩)
+    비공개 계정이 공유한 레시피는 본인과 승인된 팔로워에게만 보입니다.
     """
 
     # query string 검증
@@ -41,7 +48,7 @@ def recipe_list(request):
 
     # 임베딩·원본 응답처럼 큰 컬럼은 목록에 필요 없어서 카드에 쓰는 컬럼만 조회
     recipes = (
-        Recipe.objects.filter(is_active=True)
+        Recipe.objects.filter(visible_recipe_condition(request.user), is_active=True)
         .only("recipe_id", "recipe_name", "image_url", "dish_type", "source")
         .order_by("recipe_id")
     )
@@ -51,6 +58,8 @@ def recipe_list(request):
 
     if source != "all":
         recipes = recipes.filter(source=source)
+    if source == Recipe.Source.USER:
+        recipes = recipes.order_by("-recipe_id")
 
     if q:
         recipes = search_recipes(recipes, q)
@@ -69,7 +78,7 @@ def recipe_list(request):
     # 페이지 나누기 (없는 페이지면 404)
     paginator = RecipePagination()
     page = paginator.paginate_queryset(recipes, request)
-    serializer = RecipeListSerializer(page, many=True)
+    serializer = RecipeListSerializer(page, many=True, context={"request": request})
     return paginator.get_paginated_response(serializer.data)
 
 
@@ -81,6 +90,7 @@ def recipe_detail(request, recipe_id):
     """
     - recipe_id: 레시피 번호 (없는 번호면 404)
     - impression_id: 추천 노출 번호 (query string, 추천에서 들어온 경우만)
+    비공개 계정이 공유한 레시피는 본인과 승인된 팔로워만 볼 수 있습니다. (아니면 403)
     비활성 레시피도 is_active=false로 내용과 함께 응답합니다. (화면에서 "삭제된 레시피예요")
     """
 
@@ -97,6 +107,15 @@ def recipe_detail(request, recipe_id):
         recipes = annotate_owned(recipes, owned_group_ids)
 
     recipe = get_object_or_404(recipes, recipe_id=recipe_id)
+    check_recipe_visible(request.user, recipe)
+
+    # 사용자 레시피는 공유한 글로 갈 수 있게 글 번호를 붙임 (글을 지웠으면 없음)
+    if recipe.source == Recipe.Source.USER:
+        shared = recipe.feed_details.filter(
+            feed_type="recipe", post__is_deleted=False, post__author=recipe.author
+        ).first()
+        if shared is not None:
+            recipe.feed_post_id = shared.post_id
 
     # 재료마다 보유 여부를 붙이고, 삭제된 레시피는 요리 완료를 막음
     if request.user.is_authenticated:
@@ -113,5 +132,5 @@ def recipe_detail(request, recipe_id):
                     "reason": impression.reason,
                 }
 
-    serializer = RecipeDetailSerializer(recipe)
+    serializer = RecipeDetailSerializer(recipe, context={"request": request})
     return Response(serializer.data)

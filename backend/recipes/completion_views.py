@@ -15,6 +15,7 @@ from .completion_serializers import (
 from .completion_services import build_completion_result, complete_recipe, get_completion_preview
 from .models import Recipe
 from .recommendation_services import find_impression
+from .services import check_recipe_visible
 
 
 # 완료 확인 화면 데이터 (GET /recipes/{recipe_id}/completion-preview/)
@@ -24,6 +25,7 @@ def completion_preview(request, recipe_id):
         Recipe.objects.filter(is_active=True).prefetch_related("ingredients__group"),
         recipe_id=recipe_id,
     )
+    check_recipe_visible(request.user, recipe)
     rows = get_completion_preview(request.user, recipe)
 
     # 추천에서 들어온 경우: 내 노출이고 레시피도 같을 때만 번호를 돌려줌
@@ -48,6 +50,7 @@ def recipe_completion_create(request):
     serializer = RecipeCompletionCreateSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
+    check_recipe_visible(request.user, data["recipe"])
 
     # 추천 노출이 맞지 않아도 요리 완료는 그대로 저장
     impression = None

@@ -78,6 +78,18 @@ const routes = [
         component: () => import('@/views/community/PostFormView.vue'),
       },
       {
+        // 레시피 공유 글 작성 (COM-03)
+        path: 'community/new/recipe',
+        name: 'recipe-post-new',
+        component: () => import('@/views/community/RecipePostFormView.vue'),
+      },
+      {
+        // 레시피 공유 글 수정 (COM-03)
+        path: 'community/posts/:id/edit-recipe',
+        name: 'recipe-post-edit',
+        component: () => import('@/views/community/RecipePostFormView.vue'),
+      },
+      {
         // 게시글 상세 (COM-04)
         path: 'community/posts/:id',
         name: 'post-detail',

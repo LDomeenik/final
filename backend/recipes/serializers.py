@@ -4,6 +4,8 @@
 
 from rest_framework import serializers
 
+from common.uploads import get_image_url
+
 from .models import Recipe, RecipeIngredient
 
 # 공공 레시피의 요리 종류 (기타는 화면 버튼에는 없음)
@@ -14,6 +16,17 @@ SOURCES = ["all", "public", "user"]
 
 # 정렬 (relevance: 기본, owned_ratio: 보유 비율 높은 순)
 SORTS = ["relevance", "owned_ratio"]
+
+
+# 저장된 사진 값 → 화면에서 쓰는 주소
+def get_recipe_image_url(value, request):
+    """
+    공공 레시피는 외부 주소, 사용자 레시피는 업로드 경로가 저장되어 있습니다.
+    """
+
+    if value and value.startswith("http"):
+        return value
+    return get_image_url(value, request)
 
 
 # 레시피 목록 query string 검증
@@ -34,6 +47,8 @@ class RecipeQuerySerializer(serializers.Serializer):
 
 # 레시피 목록 카드 한 장
 class RecipeListSerializer(serializers.ModelSerializer):
+    image_url = serializers.SerializerMethodField()
+
     # annotate_owned가 붙인 값, 비회원은 붙이지 않으므로 null
     owned_cnt = serializers.IntegerField(read_only=True, default=None)
     total_cnt = serializers.IntegerField(read_only=True, default=None)
@@ -49,6 +64,9 @@ class RecipeListSerializer(serializers.ModelSerializer):
             "owned_cnt",
             "total_cnt",
         ]
+
+    def get_image_url(self, recipe):
+        return get_recipe_image_url(recipe.image_url, self.context["request"])
 
 
 # 레시피 상세의 재료 한 줄
@@ -76,7 +94,10 @@ class RecipeDetailSerializer(serializers.ModelSerializer):
     author = serializers.CharField(source="author.nickname", read_only=True, default=None)
     ingredients = RecipeIngredientSerializer(many=True, read_only=True)
 
-    # 아직 연결 전이라 항상 null (COM-02)
+    image_url = serializers.SerializerMethodField()
+    steps = serializers.SerializerMethodField()
+
+    # 사용자 레시피면 view가 붙임 (공유한 글 번호), 공공 레시피는 null
     feed_post_id = serializers.IntegerField(read_only=True, default=None)
     # 추천에서 들어왔을 때만 view가 붙임 {impression_id, reason}, 아니면 null
     recommendation = serializers.JSONField(read_only=True, default=None)
@@ -107,3 +128,13 @@ class RecipeDetailSerializer(serializers.ModelSerializer):
             "total_cnt",
             "can_complete",
         ]
+
+    def get_image_url(self, recipe):
+        return get_recipe_image_url(recipe.image_url, self.context["request"])
+
+    def get_steps(self, recipe):
+        steps = []
+        for step in recipe.steps:
+            image_url = get_recipe_image_url(step.get("image_url"), self.context["request"])
+            steps.append({**step, "image_url": image_url})
+        return steps

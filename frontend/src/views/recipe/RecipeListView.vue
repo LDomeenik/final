@@ -1,6 +1,6 @@
 <!--
   레시피 목록 화면입니다. (REC-04, 서비스의 첫 화면이며 비회원도 볼 수 있음)
-  검색어·종류·쪽 번호는 주소(?q=두부&dish_type=반찬&page=2)에 두어, 새로고침하거나 뒤로 가도 그대로 남습니다.
+  검색어·출처·종류·쪽 번호는 주소(?q=두부&source=user&dish_type=반찬&page=2)에 두어, 새로고침하거나 뒤로 가도 그대로 남습니다.
   TODO(SCR-02): 이번 주 챌린지 카드 추가
 -->
 <template>
@@ -20,6 +20,19 @@
         <BaseButton type="submit">검색</BaseButton>
       </form>
     </div>
+
+    <!-- 출처 필터: 고른 검색어와 종류는 그대로 두고 1쪽부터 -->
+    <ul class="nav nav-underline mb-3" aria-label="레시피 출처">
+      <li v-for="source in SOURCES" :key="source.label" class="nav-item">
+        <RouterLink
+          :to="{ query: { ...route.query, source: source.value, page: undefined } }"
+          :class="['nav-link', { active: route.query.source === source.value }]"
+          :aria-current="route.query.source === source.value ? 'page' : undefined"
+        >
+          {{ source.label }}
+        </RouterLink>
+      </li>
+    </ul>
 
     <!-- 종류 필터 -->
     <div class="d-flex gap-2 mb-3" role="group" aria-label="요리 종류">
@@ -64,11 +77,7 @@
             <div class="card-body">
               <h2 class="fs-6 fw-bold mb-1">{{ recipe.recipe_name }}</h2>
               <p class="small text-body-secondary mb-0">
-                {{ recipe.dish_type }}
-                <!-- 비회원은 total_cnt가 null이라 표시하지 않음 -->
-                <template v-if="recipe.total_cnt">
-                  · 내 재료 {{ recipe.owned_cnt }}/{{ recipe.total_cnt }}
-                </template>
+                {{ cardInfo(recipe) }}
               </p>
             </div>
           </RouterLink>
@@ -109,6 +118,13 @@ const DISH_TYPES = [
   { label: '후식', value: '후식' },
 ]
 
+// 출처 필터 (value: API의 source, 전체는 보내지 않음)
+const SOURCES = [
+  { label: '전체', value: undefined },
+  { label: '공공 레시피', value: 'public' },
+  { label: '사용자 레시피', value: 'user' },
+]
+
 const keyword = ref('') // 검색창에 입력한 글자
 const recipes = ref([])
 const count = ref(0) // 전체 결과 수
@@ -131,6 +147,7 @@ async function load(query) {
     const data = await fetchRecipes({
       q: query.q,
       dish_type: query.dish_type,
+      source: query.source,
       page: query.page,
     })
     // 늦게 온 응답 버리기: 그사이 조건이 바뀌었으면 이 결과는 쓰지 않음
@@ -147,19 +164,27 @@ async function load(query) {
   }
 }
 
+// 카드 아래 한 줄: 종류 · 내 재료 N/M (사용자 레시피는 종류가 없을 수 있고, 비회원은 total_cnt가 null)
+function cardInfo(recipe) {
+  const parts = []
+  if (recipe.dish_type) parts.push(recipe.dish_type)
+  if (recipe.total_cnt) parts.push(`내 재료 ${recipe.owned_cnt}/${recipe.total_cnt}`)
+  return parts.join(' · ')
+}
+
 function isSelected(type) {
   return route.query.dish_type === type.value
 }
 
-// 검색: 고른 종류는 그대로 두고 1쪽부터
+// 검색: 고른 출처와 종류는 그대로 두고 1쪽부터
 function search() {
   const q = keyword.value.trim() || undefined
-  router.push({ query: { q, dish_type: route.query.dish_type } })
+  router.push({ query: { ...route.query, q, page: undefined } })
 }
 
-// 종류 선택: 검색어는 그대로 두고 1쪽부터
+// 종류 선택: 검색어와 출처는 그대로 두고 1쪽부터
 function selectType(type) {
-  router.push({ query: { q: route.query.q, dish_type: type.value } })
+  router.push({ query: { ...route.query, dish_type: type.value, page: undefined } })
 }
 
 function goToPage(number) {

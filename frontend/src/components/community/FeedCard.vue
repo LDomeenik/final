@@ -20,7 +20,11 @@
 
     <div class="card-body">
       <CompletionBadge :badge="post.completion_badge" class="mb-2" />
-      <RouterLink :to="detailLink" class="feed-content d-block text-body mb-2">
+      <RouterLink
+        v-if="post.content_preview"
+        :to="detailLink"
+        class="feed-content d-block text-body mb-2"
+      >
         {{ post.content_preview }}
       </RouterLink>
       <RouterLink

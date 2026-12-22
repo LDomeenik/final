@@ -16,7 +16,9 @@ from django.db import transaction
 from django.db.models import Case, Count, F, FloatField, Q, Value, When
 from django.db.models.functions import Cast, NullIf
 from pydantic import BaseModel
+from rest_framework.exceptions import PermissionDenied
 
+from accounts.follow_services import can_view_user, visible_author_condition
 from ingredients.models import SEASONING_CATEGORY, IngredientGroup
 
 from .models import EMBEDDING_DIMENSIONS, Recipe, RecipeIngredient
@@ -391,6 +393,17 @@ def embed_text_with_retry(text):
             last_error = error
             time.sleep(RETRY_WAIT_SECONDS)
     raise EmbeddingError(f"{RETRY_COUNT}번 시도했지만 실패했습니다: {last_error}")
+
+
+# 비공개 계정이 공유한 레시피를 뺀 조회 조건 (공공 레시피는 작성자가 없어 모두에게 보임)
+def visible_recipe_condition(user):
+    return Q(author__isnull=True) | visible_author_condition(user)
+
+
+# 레시피 한 건을 볼 수 있는지 확인 (위 조건과 같은 기준, 볼 수 없으면 403)
+def check_recipe_visible(user, recipe):
+    if recipe.author is not None and not can_view_user(user, recipe.author):
+        raise PermissionDenied("비공개 계정의 레시피예요")
 
 
 # 레시피 검색 (메뉴명 + 재료명 + 재료 그룹명)

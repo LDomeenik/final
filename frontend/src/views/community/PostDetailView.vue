@@ -19,13 +19,7 @@
         <AuthorLine :author="post.author" :created-at="post.created_at" />
         <!-- 수정·삭제는 작성자에게만 -->
         <div v-if="post.is_mine" class="d-flex gap-2">
-          <BaseButton
-            variant="outline"
-            size="sm"
-            :to="{ name: 'post-edit', params: { id: post.post_id } }"
-          >
-            수정
-          </BaseButton>
+          <BaseButton variant="outline" size="sm" :to="editLink"> 수정 </BaseButton>
           <BaseButton variant="outline" size="sm" @click="isDeleteOpen = true">삭제</BaseButton>
         </div>
       </div>
@@ -39,7 +33,7 @@
 
       <div class="card-body">
         <CompletionBadge :badge="post.feed.completion_badge" class="mb-2" />
-        <p class="post-content mb-3">{{ post.content }}</p>
+        <p v-if="post.content" class="post-content mb-3">{{ post.content }}</p>
         <RouterLink
           v-if="post.feed.recipe"
           :to="{ name: 'recipe-detail', params: { id: post.feed.recipe.recipe_id } }"
@@ -75,6 +69,7 @@
       @close="isDeleteOpen = false"
     >
       삭제한 글은 되돌릴 수 없어요.
+      <template v-if="post.feed.recipe_form">레시피 탭에서도 함께 사라져요.</template>
       <template #footer>
         <BaseButton variant="outline" :disabled="deleting" @click="isDeleteOpen = false">
           취소
@@ -86,7 +81,7 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { deletePost, fetchPost } from '@/api/community'
@@ -108,6 +103,12 @@ const loading = ref(true)
 const errorMessage = ref('')
 const isDeleteOpen = ref(false)
 const deleting = ref(false)
+
+// 레시피 공유 글은 수정 양식이 다름
+const editLink = computed(() => ({
+  name: post.value.feed.recipe_form ? 'recipe-post-edit' : 'post-edit',
+  params: { id: post.value.post_id },
+}))
 
 // 주소의 글 번호가 바뀔 때마다 다시 불러옴 (처음 열 때 포함)
 watch(() => route.params.id, load, { immediate: true })

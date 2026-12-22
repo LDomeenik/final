@@ -13,7 +13,8 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 
 from accounts.follow_services import can_view_user, get_following_ids, visible_author_condition
 from common.exceptions import ConflictError
-from recipes.models import RecipeCompletion
+from recipes.models import Recipe, RecipeCompletion
+from recipes.services import visible_recipe_condition
 
 from .models import Comment, FeedDetail, Post, PostImage, PostReaction
 
@@ -44,8 +45,13 @@ def count_by_post(rows):
 def get_feed_posts(user):
     """
     - user: 보는 사람 (내 반응 여부 확인용)
-    - 글마다 붙이는 값: reaction_cnt, is_reacted, comment_cnt (삭제된 댓글은 세지 않음)
+    - 글마다 붙이는 값: reaction_cnt, is_reacted, comment_cnt (삭제된 댓글은 세지 않음),
+      is_recipe_visible (연결된 레시피가 볼 수 없는 비공개 계정의 것이면 False)
     """
+
+    visible_recipes = Recipe.objects.filter(
+        visible_recipe_condition(user), pk=OuterRef("feed_detail__recipe")
+    )
 
     my_reactions = PostReaction.objects.filter(post=OuterRef("pk"), user=user)
     return (
@@ -54,6 +60,7 @@ def get_feed_posts(user):
             reaction_cnt=count_by_post(PostReaction.objects.all()),
             is_reacted=Exists(my_reactions),
             comment_cnt=count_by_post(Comment.objects.filter(is_deleted=False)),
+            is_recipe_visible=Exists(visible_recipes),
         )
         .select_related("author", "feed_detail__completion", "feed_detail__recipe")
         .defer(*RECIPE_LARGE_COLUMNS)
