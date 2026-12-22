@@ -36,3 +36,38 @@ export async function updatePost(id, body) {
 export async function deletePost(id) {
   await client.delete(`/posts/${id}/`)
 }
+
+// 좋아요 누르기 / 취소 -> { is_reacted, reaction_cnt } (여러 번 보내도 결과가 같음)
+// POST /posts/{id}/reaction/ · DELETE /posts/{id}/reaction/
+export async function addReaction(id) {
+  const { data } = await client.post(`/posts/${id}/reaction/`)
+  return data
+}
+export async function removeReaction(id) {
+  const { data } = await client.delete(`/posts/${id}/reaction/`)
+  return data
+}
+
+// GET /posts/{id}/comments/ -> 댓글 전부 (오래된 순, 답글은 댓글의 replies 안에)
+export async function fetchComments(postId) {
+  const { data } = await client.get(`/posts/${postId}/comments/`)
+  return data.results
+}
+
+// POST /posts/{id}/comments/ -> 201 댓글
+// body: { content, parent_id } (parent_id는 답글일 때만, 최상위 댓글 번호)
+export async function createComment(postId, body) {
+  const { data } = await client.post(`/posts/${postId}/comments/`, body)
+  return data
+}
+
+// PATCH /comments/{id}/ -> 댓글
+export async function updateComment(id, content) {
+  const { data } = await client.patch(`/comments/${id}/`, { content })
+  return data
+}
+
+// DELETE /comments/{id}/ -> 204
+export async function deleteComment(id) {
+  await client.delete(`/comments/${id}/`)
+}

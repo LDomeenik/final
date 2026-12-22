@@ -5,14 +5,16 @@
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Exists, IntegerField, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
+from common.exceptions import ConflictError
 from recipes.models import RecipeCompletion
 
-from .models import FeedDetail, Post, PostImage
+from .models import Comment, FeedDetail, Post, PostImage, PostReaction
 
 # 자랑 글에 연결할 수 있는 완료 기록 기간
 COMPLETION_LINK_PERIOD = timedelta(days=7)
@@ -25,10 +27,33 @@ RECIPE_LARGE_COLUMNS = [
 ]
 
 
+# 글마다 딸린 행의 수를 세는 서브쿼리 (0개면 0)
+def count_by_post(rows):
+    """
+    반응과 댓글을 한 번에 조인하면 서로 곱해져 개수가 틀리므로 따로 셉니다.
+
+    - rows: 셀 대상 (PostReaction, Comment의 queryset)
+    """
+
+    counts = rows.filter(post=OuterRef("pk")).order_by().values("post").annotate(cnt=Count("pk"))
+    return Coalesce(Subquery(counts.values("cnt")), 0, output_field=IntegerField())
+
+
 # 화면에 필요한 값을 한 번에 불러오는 피드 글 (글 수와 상관없이 쿼리 2번: 글, 사진)
-def get_feed_posts():
+def get_feed_posts(user):
+    """
+    - user: 보는 사람 (내 반응 여부 확인용)
+    - 글마다 붙이는 값: reaction_cnt, is_reacted, comment_cnt (삭제된 댓글은 세지 않음)
+    """
+
+    my_reactions = PostReaction.objects.filter(post=OuterRef("pk"), user=user)
     return (
         Post.objects.filter(board=Post.Board.FEED)
+        .annotate(
+            reaction_cnt=count_by_post(PostReaction.objects.all()),
+            is_reacted=Exists(my_reactions),
+            comment_cnt=count_by_post(Comment.objects.filter(is_deleted=False)),
+        )
         .select_related("author", "feed_detail__completion", "feed_detail__recipe")
         .defer(*RECIPE_LARGE_COLUMNS)
         .prefetch_related("images")
@@ -45,7 +70,7 @@ def get_feed(user, feed_type="all"):
     비공개 계정의 글은 지금은 본인에게만 보입니다. (승인된 팔로워 조건은 COM-09에서 추가)
     """
 
-    posts = get_feed_posts().filter(is_deleted=False)
+    posts = get_feed_posts(user).filter(is_deleted=False)
     posts = posts.filter(Q(author__is_public=True) | Q(author=user))
     if feed_type != "all":
         posts = posts.filter(feed_detail__feed_type=feed_type)
@@ -60,7 +85,7 @@ def get_visible_post(user, post_id):
     - 없는 글과 삭제된 글은 404, 볼 권한이 없는 비공개 글은 403
     """
 
-    post = get_object_or_404(get_feed_posts(), post_id=post_id)
+    post = get_object_or_404(get_feed_posts(user), post_id=post_id)
     if post.is_deleted:
         raise NotFound("삭제된 게시글이에요")
     if not post.author.is_public and post.author != user:
@@ -144,3 +169,87 @@ def delete_post(post):
     post.is_deleted = True
     post.deleted_at = timezone.now()
     post.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
+
+
+# 좋아요 누르기 (POST /posts/{post_id}/reaction/, 이미 눌렀으면 그대로)
+def add_reaction(user, post):
+    PostReaction.objects.get_or_create(post=post, user=user)
+    # TODO(NOTI-01): 처음 눌렀을 때만(get_or_create의 created) 작성자에게 알림, 내 글이면 제외
+
+
+# 좋아요 취소 (DELETE /posts/{post_id}/reaction/, 안 눌렀으면 그대로)
+def remove_reaction(user, post):
+    PostReaction.objects.filter(post=post, user=user).delete()
+
+
+# 댓글 목록 (GET /posts/{post_id}/comments/)
+def get_comment_tree(post):
+    """
+    - 반환: 최상위 댓글 목록 (오래된 순), 댓글마다 reply_list에 답글을 붙임
+    삭제된 댓글도 자리를 남기려고 함께 돌려줍니다. 쿼리는 댓글 수와 상관없이 1번입니다.
+    """
+
+    top_comments = []
+    replies_by_parent = {}
+    for comment in post.comments.select_related("author"):
+        if comment.parent_id is None:
+            comment.reply_list = replies_by_parent.setdefault(comment.comment_id, [])
+            top_comments.append(comment)
+        else:
+            replies_by_parent.setdefault(comment.parent_id, []).append(comment)
+    return top_comments
+
+
+# 댓글을 쓰거나 고칠 수 있는 글 확인
+def check_commentable(user, post_id):
+    """
+    - 삭제된 글은 409 (API 명세), 없는 글은 404, 볼 권한이 없는 비공개 글은 403
+    """
+
+    if Post.objects.filter(post_id=post_id, is_deleted=True).exists():
+        raise ConflictError("삭제된 게시글에는 댓글을 쓸 수 없어요.")
+    return get_visible_post(user, post_id)
+
+
+# 댓글·답글 작성 (POST /posts/{post_id}/comments/)
+def create_comment(user, post, content, parent_id=None):
+    """
+    - parent_id: 답글을 달 댓글 번호 (같은 글의 삭제되지 않은 최상위 댓글만, 아니면 400)
+    """
+
+    parent = None
+    if parent_id is not None:
+        parent = post.comments.filter(
+            comment_id=parent_id, parent__isnull=True, is_deleted=False
+        ).first()
+        if parent is None:
+            raise ValidationError({"parent_id": ["답글을 달 수 없는 댓글이에요."]})
+
+    # TODO(NOTI-01): 글 작성자에게 댓글 알림, 부모 댓글 작성자에게 답글 알림 (본인이면 제외)
+    return Comment.objects.create(post=post, author=user, parent=parent, content=content)
+
+
+# 내 댓글 하나 (수정·삭제용)
+def get_my_comment(user, comment_id):
+    """
+    - 없는 댓글·삭제된 댓글은 404, 남의 댓글은 403
+    """
+
+    comment = get_object_or_404(Comment.objects.select_related("author"), comment_id=comment_id)
+    if comment.is_deleted:
+        raise NotFound("삭제된 댓글이에요")
+    if comment.author != user:
+        raise PermissionDenied("내가 쓴 댓글만 수정하거나 삭제할 수 있어요.")
+    return comment
+
+
+# 댓글 수정 (PATCH /comments/{comment_id}/)
+def update_comment(comment, content):
+    comment.content = content
+    comment.save(update_fields=["content", "updated_at"])
+
+
+# 댓글 삭제 (DELETE /comments/{comment_id}/, 행은 남기고 표시만)
+def delete_comment(comment):
+    comment.is_deleted = True
+    comment.save(update_fields=["is_deleted", "updated_at"])

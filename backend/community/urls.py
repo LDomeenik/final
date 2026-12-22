@@ -10,4 +10,7 @@ urlpatterns = [
     path("posts/feed/", views.feed_list, name="feed_list"),
     path("posts/feed/brag/", views.brag_create, name="brag_create"),
     path("posts/<int:post_id>/", views.post_detail, name="post_detail"),
+    path("posts/<int:post_id>/reaction/", views.post_reaction, name="post_reaction"),
+    path("posts/<int:post_id>/comments/", views.comment_list, name="comment_list"),
+    path("comments/<int:comment_id>/", views.comment_detail, name="comment_detail"),
 ]

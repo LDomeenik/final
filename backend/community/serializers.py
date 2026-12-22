@@ -6,7 +6,7 @@ from rest_framework import serializers
 
 from common.uploads import get_image_url, is_own_image
 
-from .models import FeedDetail, Post
+from .models import Comment, FeedDetail, Post
 from .services import get_linkable_completions
 
 # 피드 카드에 보여 줄 본문 길이 (더 길면 …)
@@ -14,6 +14,9 @@ PREVIEW_LENGTH = 100
 
 # 본문 최대 길이
 CONTENT_MAX_LENGTH = 2000
+
+# 삭제된 댓글 자리에 보여 줄 문구
+DELETED_COMMENT = "삭제된 댓글입니다"
 
 
 # 피드 목록 query string 검증
@@ -66,10 +69,10 @@ class FeedCardSerializer(serializers.ModelSerializer):
     completion_badge = serializers.SerializerMethodField()
     recipe = serializers.SerializerMethodField()
 
-    # 아직 연결 전이라 항상 0과 false (like: COM-08, comment: COM-07)
-    like_cnt = serializers.IntegerField(read_only=True, default=0)
-    comment_cnt = serializers.IntegerField(read_only=True, default=0)
-    is_liked = serializers.BooleanField(read_only=True, default=False)
+    # get_feed_posts가 붙인 값
+    like_cnt = serializers.IntegerField(source="reaction_cnt", read_only=True)
+    is_liked = serializers.BooleanField(source="is_reacted", read_only=True)
+    comment_cnt = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Post
@@ -112,10 +115,10 @@ class PostDetailSerializer(serializers.ModelSerializer):
     is_mine = serializers.SerializerMethodField()
     feed = serializers.SerializerMethodField()
 
-    # 아직 연결 전이라 항상 0과 false (reaction: COM-08, comment: COM-07)
-    reaction_cnt = serializers.IntegerField(read_only=True, default=0)
-    is_reacted = serializers.BooleanField(read_only=True, default=False)
-    comment_cnt = serializers.IntegerField(read_only=True, default=0)
+    # get_feed_posts가 붙인 값
+    reaction_cnt = serializers.IntegerField(read_only=True)
+    is_reacted = serializers.BooleanField(read_only=True)
+    comment_cnt = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Post
@@ -212,3 +215,65 @@ class BragCreateSerializer(PostUpdateSerializer):
         if completion is None:
             raise serializers.ValidationError("최근 7일 안에 내가 완료한 요리만 연결할 수 있어요.")
         return completion
+
+
+# 댓글 작성 요청 (POST /posts/{post_id}/comments/)
+class CommentCreateSerializer(serializers.Serializer):
+    """
+    - content: 내용 (1~500자)
+    - parent_id: 답글을 달 댓글 번호 (선택, 최상위 댓글인지는 services.create_comment에서 확인)
+    """
+
+    content = serializers.CharField(max_length=500)
+    parent_id = serializers.IntegerField(required=False, allow_null=True, default=None)
+
+
+# 댓글 수정 요청 (PATCH /comments/{comment_id}/)
+class CommentUpdateSerializer(serializers.Serializer):
+    content = serializers.CharField(max_length=500)
+
+
+# 댓글·답글 하나
+class CommentSerializer(serializers.ModelSerializer):
+    """
+    삭제된 댓글은 작성자와 원래 내용을 응답에 담지 않습니다. (화면에서 숨겨도 응답에는 보이므로)
+    """
+
+    author = serializers.SerializerMethodField()
+    content = serializers.SerializerMethodField()
+    is_mine = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Comment
+        fields = [
+            "comment_id",
+            "parent_id",
+            "author",
+            "content",
+            "is_deleted",
+            "is_mine",
+            "created_at",
+        ]
+
+    def get_author(self, comment):
+        if comment.is_deleted:
+            return None
+        return AuthorSerializer(comment.author, context=self.context).data
+
+    def get_content(self, comment):
+        if comment.is_deleted:
+            return DELETED_COMMENT
+        return comment.content
+
+    def get_is_mine(self, comment):
+        if comment.is_deleted:
+            return False
+        return comment.author_id == self.context["request"].user.id
+
+
+# 댓글 목록의 최상위 댓글 (답글 포함)
+class CommentTreeSerializer(CommentSerializer):
+    replies = CommentSerializer(source="reply_list", many=True, read_only=True)
+
+    class Meta(CommentSerializer.Meta):
+        fields = [*CommentSerializer.Meta.fields, "replies"]

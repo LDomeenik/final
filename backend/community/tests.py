@@ -17,7 +17,7 @@ from rest_framework.test import APIClient
 from common.test_uploads import MediaTestCase
 from recipes.models import Recipe, RecipeCompletion
 
-from .models import FeedDetail, Post, PostImage
+from .models import Comment, FeedDetail, Post, PostImage, PostReaction
 
 BASE_TIME = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.get_fixed_timezone(540))
 
@@ -229,6 +229,8 @@ class SeedCommunityTests(MediaTestCase):
 
         self.assertEqual(Post.objects.count(), 10)
         self.assertEqual(get_user_model().objects.count(), 4)
+        self.assertEqual(Comment.objects.count(), 8)
+        self.assertEqual(PostReaction.objects.count(), 20)
         _, files = default_storage.listdir("uploads/post/seed")
         self.assertEqual(len(files), PostImage.objects.count())
         for image in PostImage.objects.all():

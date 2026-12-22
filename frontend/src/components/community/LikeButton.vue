@@ -1,0 +1,86 @@
+<!--
+  좋아요 버튼입니다. (COM-08) 피드 카드와 게시글 상세에서 사용합니다.
+  요청 중에는 눌리지 않고, 끝나면 서버가 보낸 현재 상태를 change 이벤트로 넘깁니다.
+
+  사용 예:
+    <LikeButton :post-id="3" :liked="post.is_liked" :count="post.like_cnt" @change="onLike" />
+-->
+<template>
+  <button
+    type="button"
+    :class="['like-button d-inline-flex align-items-center gap-1', { liked }]"
+    :aria-pressed="liked"
+    :aria-label="`좋아요 ${count}개`"
+    :disabled="sending"
+    @click="toggle"
+  >
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      :fill="liked ? 'currentColor' : 'none'"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path
+        d="M12 20.5S3.5 15.6 3.5 9.3A4.8 4.8 0 0 1 12 6.4a4.8 4.8 0 0 1 8.5 2.9c0 6.3-8.5 11.2-8.5 11.2z"
+      />
+    </svg>
+    <span class="small fw-bold">{{ count }}</span>
+  </button>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+
+import { addReaction, removeReaction } from '@/api/community'
+import { useToastStore } from '@/stores/toast'
+
+const props = defineProps({
+  postId: { type: Number, required: true },
+  // 내가 눌렀는지
+  liked: { type: Boolean, required: true },
+  // 좋아요 수
+  count: { type: Number, required: true },
+})
+
+// change: { is_reacted, reaction_cnt }
+const emit = defineEmits(['change'])
+
+const toast = useToastStore()
+const sending = ref(false)
+
+async function toggle() {
+  if (sending.value) return
+  sending.value = true
+  try {
+    const request = props.liked ? removeReaction : addReaction
+    emit('change', await request(props.postId))
+  } catch (error) {
+    toast.show(error.message, { type: 'warning' })
+  } finally {
+    sending.value = false
+  }
+}
+</script>
+
+<style scoped>
+/* 누르기 쉬운 44px 높이 */
+.like-button {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--bs-secondary-color);
+}
+
+.like-button.liked {
+  color: var(--color-primary);
+}
+
+.like-button:disabled {
+  opacity: 0.6;
+}
+</style>
