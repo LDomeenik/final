@@ -76,8 +76,9 @@ class RecipeDetailSerializer(serializers.ModelSerializer):
     author = serializers.CharField(source="author.nickname", read_only=True, default=None)
     ingredients = RecipeIngredientSerializer(many=True, read_only=True)
 
-    # 아직 연결 전이라 항상 null (feed_post_id: COM-02, recommendation: REC-01)
+    # 아직 연결 전이라 항상 null (COM-02)
     feed_post_id = serializers.IntegerField(read_only=True, default=None)
+    # 추천에서 들어왔을 때만 view가 붙임 {impression_id, reason}, 아니면 null
     recommendation = serializers.JSONField(read_only=True, default=None)
 
     # view가 붙인 값, 비회원은 붙이지 않으므로 null과 false

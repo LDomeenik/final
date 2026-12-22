@@ -26,4 +26,9 @@ urlpatterns = [
         recommendation_views.recommendation_create,
         name="recommendation_create",
     ),
+    path(
+        "recommendations/impressions/<int:impression_id>/click/",
+        recommendation_views.impression_click,
+        name="impression_click",
+    ),
 ]

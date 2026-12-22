@@ -340,6 +340,80 @@ class RecommendationCreateTests(RecommendationTestBase):
         self.assertEqual(response.status_code, 401)
 
 
+# 추천에서 상세로 들어온 경우: 추천 이유와 클릭 기록
+class ImpressionTests(RecommendationTestBase):
+    def setUp(self):
+        super().setUp()
+        self.client.post(self.url, {}, format="json")
+        self.impression = RecommendationImpression.objects.get(recipe=self.tofu_jorim)
+
+        User = get_user_model()
+        self.other = User.objects.create_user(
+            email="other@example.com", password="pass1234!", nickname="다른사람"
+        )
+
+    # 상세를 열고 응답의 recommendation을 돌려줌
+    def get_recommendation(self, recipe, impression_id):
+        url = reverse("recipe_detail", args=[recipe.recipe_id])
+        response = self.client.get(url, {"impression_id": impression_id})
+
+        self.assertEqual(response.status_code, 200)
+        return response.data["recommendation"]
+
+    def click(self, impression_id):
+        return self.client.post(reverse("impression_click", args=[impression_id]))
+
+    def test_상세에_추천_이유를_붙임(self):
+        recommendation = self.get_recommendation(self.tofu_jorim, self.impression.pk)
+
+        expected = {
+            "impression_id": self.impression.pk,
+            "reason": "먼저 쓸 재료를 쓸 수 있는 레시피예요.",
+        }
+        self.assertEqual(recommendation, expected)
+
+    def test_상세를_열기만_해서는_클릭으로_기록하지_않음(self):
+        self.get_recommendation(self.tofu_jorim, self.impression.pk)
+
+        self.impression.refresh_from_db()
+        self.assertFalse(self.impression.is_clicked)
+
+    def test_다른_레시피나_잘못된_번호면_이유_없이_상세만(self):
+        self.assertIsNone(self.get_recommendation(self.egg_fry, self.impression.pk))
+
+        for wrong_id in ["", "abc", "-1", "0", "9" * 30]:
+            with self.subTest(impression_id=wrong_id):
+                self.assertIsNone(self.get_recommendation(self.tofu_jorim, wrong_id))
+
+    def test_남의_노출과_비회원은_이유_없이_상세만(self):
+        self.client.force_authenticate(self.other)
+        self.assertIsNone(self.get_recommendation(self.tofu_jorim, self.impression.pk))
+
+        self.client.force_authenticate(None)
+        self.assertIsNone(self.get_recommendation(self.tofu_jorim, self.impression.pk))
+
+    def test_클릭은_그_노출만_기록하고_다시_불러도_204(self):
+        self.assertEqual(self.click(self.impression.pk).status_code, 204)
+        self.assertEqual(self.click(self.impression.pk).status_code, 204)
+
+        clicked = RecommendationImpression.objects.filter(is_clicked=True)
+        self.assertEqual(clicked.get(), self.impression)
+
+    def test_없거나_남의_노출을_클릭하면_404(self):
+        self.assertEqual(self.click(999999).status_code, 404)
+
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.click(self.impression.pk).status_code, 404)
+
+        self.impression.refresh_from_db()
+        self.assertFalse(self.impression.is_clicked)
+
+    def test_비회원이_클릭하면_401(self):
+        self.client.force_authenticate(None)
+
+        self.assertEqual(self.click(self.impression.pk).status_code, 401)
+
+
 # 시간대 경계
 class GetMealSlotTests(TestCase):
     def test_시간대_경계(self):
