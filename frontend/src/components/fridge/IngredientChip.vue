@@ -9,14 +9,14 @@
     :class="['btn btn-sm rounded-pill ingredient-chip', chip.isEmpty ? 'btn-white' : 'btn-primary']"
     @click="emit('click', chip)"
   >
-    {{ label }}
+    {{ chipLabel(chip) }}
   </button>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { chipLabel } from '@/utils/chips'
 
-const props = defineProps({
+defineProps({
   // buildChips()·buildEmptyChips()가 만든 칩
   chip: {
     type: Object,
@@ -25,13 +25,6 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['click'])
-
-// 칩 글자: "대파 · 6일째 ×2" / 양념 "간장" / 빈 칩 "당근"
-const label = computed(() => {
-  const { name, days, count, isSeasoning, isEmpty } = props.chip
-  if (isEmpty || isSeasoning) return count > 1 ? `${name} ×${count}` : name
-  return count > 1 ? `${name} · ${days}일째 ×${count}` : `${name} · ${days}일째`
-})
 </script>
 
 <style scoped>

@@ -91,6 +91,7 @@ class CaptureItem(models.Model):
     - capture: 캡처 (DB 컬럼명: capture_id)
     - raw_product_name: 인식된 상품명 원문
     - predicted_ingredient: 예측 표준 재료 (DB 컬럼명: predicted_ingredient_id, 정규화 실패 시 NULL)
+    - predicted_is_frozen: 냉동 표시가 있었는지 (확인 화면의 냉동 기본값, 평가용)
     - confirmed_ingredient: 확정 표준 재료 (DB 컬럼명: confirmed_ingredient_id)
     - predicted_is_food: LLM이 판단한 식재료 여부 (확인 화면의 제외 기본값, 평가용)
     - is_excluded: 식재료 아님으로 제외 (기본값: False)
@@ -117,6 +118,7 @@ class CaptureItem(models.Model):
         related_name="predicted_capture_items",
     )
     predicted_is_food = models.BooleanField(default=True)
+    predicted_is_frozen = models.BooleanField(default=False)
 
     # 필드 정의: 사용자 확정값 (confirmed_*)
     confirmed_ingredient = models.ForeignKey(

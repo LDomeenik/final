@@ -202,7 +202,8 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 
 **use_first** (v2 신규): 먼저 쓸 재료 여부 (서버 계산)
 
-- 양념(분류 '소스·양념')을 뺀 재료를 그룹 단위로, 그룹마다 기준일(active 건 중 가장 오래된 `purchase_date` + 그룹의 보관 기준 일수)이 빠른 순으로 줄 세워 상위 30%(올림, 최소 1개)
+- 양념(분류 '소스·양념')을 뺀 재료를 그룹 단위로, 그룹마다 기준일(active 건의 `purchase_date` + 그룹의 보관 기준 일수, 여러 건이면 가장 빠른 날짜)이 빠른 순으로 줄 세워 상위 30%(올림, 최소 1개)
+- 얼린 건(`is_frozen`)은 보관 기준 일수를 90일로 계산 (원래 90일보다 긴 재료는 그대로)
 - 기준일과 보관 기준 일수(`keep_days`)는 서버에서 순서를 정할 때만 쓰고 응답에 넣지 않음 (소비기한이 아님)
 - 경계에 걸친 날짜는 통째로 빼고, 그 결과가 0개면 기준일이 가장 빠른 묶음은 넣음 / 기준일이 모두 같으면 먼저 쓸 재료 없음 (사례 표: 기능 명세서 INV-04)
 - 비율은 `score_rule(expiring_used).params.use_first_ratio` (기본 0.3), Admin에서 조정
@@ -253,6 +254,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | INV-04 | GET | `/inventory-items/` | 내 재료 (재고 목록) | 필요 | P0 |
 | INV-06 | POST | `/inventory-items/turn-off/` | 칩 끄기 (그 그룹 모든 건 없음, 신규) | 필요 | P0 |
 | INV-06 | POST | `/inventory-items/use-oldest/` | 1건 다 씀 (그 그룹 가장 오래된 건, 신규) | 필요 | P0 |
+| INV-06 | POST | `/inventory-items/set-frozen/` | 얼림 표시·해제 (그 그룹 모든 건, 신규) | 필요 | P0 |
 | INV-06 | POST | `/inventory-events/revert/` | 칩 처리 되돌리기 (점수 없는 이벤트, 신규) | 필요 | P0 |
 | INV-05 | GET | `/inventory-items/{item_id}/` | 재고 상세·이력 (빼는 쪽으로 기울어 있음, v1 코드는 #49에서 삭제) | 필요 | P1 |
 | INV-05 | PATCH | `/inventory-items/{item_id}/` | 개봉·남은 양·소비기한 수정 | 필요 | 제외 (v2, 코드 삭제) |
@@ -554,6 +556,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
       "capture_item_id": 501,
       "raw_product_name": "곰곰 무항생제 대란 30구",
       "is_food": true,
+      "is_frozen": false,
       "predicted_ingredient": { "ingredient_id": 3, "ingredient_name": "계란", "group_id": 3, "group_name": "계란" },
       "confirmed_ingredient": null,
       "is_excluded": false
@@ -562,6 +565,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
       "capture_item_id": 502,
       "raw_product_name": "탐사 키친타월 6롤",
       "is_food": false,
+      "is_frozen": false,
       "predicted_ingredient": null,
       "confirmed_ingredient": null,
       "is_excluded": false
@@ -578,6 +582,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 - `predicted_ingredient`: 사용자가 확정한 상품 별칭(product_alias) 정확 일치 → 상품명 속 표준 재료 이름 순으로 예측 (pg_trgm 유사도는 짧은 재료 이름에서 오답이 많아 쓰지 않음), 식재료가 아니면 예측하지 않음
 - `predicted_ingredient`가 `null`이고 `is_food = true`면 확인 화면에서 "재료를 선택해 주세요"
 - `is_food = false`는 확인 화면에서 기본 제외 상태
+- `is_frozen`: 캡처에 냉동 표시가 보이거나 상품명에 "냉동"이 있으면 `true` (냉장·상온·표시 없음은 `false`), 확인 화면의 "냉동" 체크 기본값
 - `warnings`
   - `no_items_found`: 품목을 하나도 찾지 못함 (`items = []`) → 화면에서 직접 추가 버튼
 
@@ -637,6 +642,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | purchase_date | O | 오늘 또는 그 이전 날짜 (미래 날짜 불가) |
 | items[] | O | 캡처의 모든 capture_item을 빠짐없이 포함 |
 | items[].is_excluded | O | `true`면 나머지 필드 생략 가능 |
+| items[].is_frozen | X | 얼린 재료인지, 생략하면 인식한 값 |
 | items[].ingredient_id | 제외 안 함이면 `group_id`와 둘 중 하나 | 표준 재료 (예측한 재료를 그대로 쓸 때) |
 | items[].group_id | 제외 안 함이면 `ingredient_id`와 둘 중 하나 | 재료 그룹 (검색으로 바꿨을 때), 그룹의 대표 표준 재료로 저장 |
 
@@ -673,7 +679,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 { "items": [{ "capture_item_id": 503, "group_id": 12 }] }
 ```
 
-- `ingredient_id`와 `group_id` 중 하나 (`confirm/`과 같음)
+- `ingredient_id`와 `group_id` 중 하나, `is_frozen`은 선택 (`confirm/`과 같음)
 
 **Response `201`**: `{ "capture_id": 88, "created_items": [ ...confirm/과 같은 형식... ] }`
 
@@ -728,6 +734,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
       "item_id": 1203,
       "ingredient": { "ingredient_id": 25, "ingredient_name": "두부", "group_id": 25, "group_name": "두부", "category": "가공식품", "icon": "tofu" },
       "purchase_date": "2026-11-24",
+      "is_frozen": false,
       "is_use_first": true,
       "is_sharing": false,
       "created_at": "2026-11-24T19:02:00+09:00"
@@ -742,6 +749,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 - v2 제외 필드: `summary.expiring_count`, `summary.check_needed_count`, `zone`, `storage`, `purchase_price`, `is_opened`, `quantity`, `expiry`, `ingredient.quantity_mode`
 - `recently_used` (v2 신규, 빈 칩): 지금 active 건이 없고, 최근 14일(오늘 포함, 이벤트의 `effective_date` 기준) 안에 마지막 건이 없음 처리(consumed·used_up·turned_off)된 그룹. 마지막 처리 시각 최신순. 누르면 `POST /inventory-items/`로 오늘 날짜 추가
 - `ingredient.category` (v2 추가): 칩 묶음 제목 (분류 7개)
+- `is_frozen` (v2 신규): 얼려 둔 건인지. 화면은 칩에 "냉동", 일부만 얼렸으면 "냉동 1건"으로 표시
 - `is_use_first` (v2 신규): 이 건의 그룹이 먼저 쓸 재료인지 ([use_first](#07-공통-객체) 규칙), 양념은 항상 `false`
 - `is_sharing`: 진행 중인 나눔 글에 연결된 재고 (P1)
 - 프론트 묶기 규칙: 같은 `group_id`면 칩 하나로 묶고, 칩에는 남은 건 중 가장 오래된 `purchase_date`("N일째" 표기)와 건수(×N)를 표시. N일째는 넣은 날을 1일째로 셈 (오늘 넣으면 1일째)
@@ -810,7 +818,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 
 #### `POST /inventory-items/use-oldest/`: 1건 다 씀 (INV-06, v2 신규)
 
-- 칩이 ×2 이상일 때 메뉴의 "가장 오래된 1건만 다 씀"에서 호출합니다. 서버가 그 그룹에서 가장 오래된 건을 고릅니다.
+- 칩이 ×2 이상일 때 메뉴의 "가장 오래된 1건만 다 씀"에서 호출합니다. 서버가 그 그룹에서 얼리지 않은 것 중 가장 오래된 건을 고릅니다. (모두 얼렸으면 얼린 것 중 가장 오래된 건)
 
 **Request**
 
@@ -818,7 +826,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 { "group_id": 25 }
 ```
 
-- **처리** (한 트랜잭션): 그 그룹의 내 active 재고 중 `purchase_date` → `item_id` 순으로 첫 건을 잠그고 상태를 다시 확인한 뒤 `status = used_up` + 이벤트 `used_up` 기록
+- **처리** (한 트랜잭션): 그 그룹의 내 active 재고 중 `is_frozen`(false 먼저) → `purchase_date` → `item_id` 순으로 첫 건을 잠그고 상태를 다시 확인한 뒤 `status = used_up` + 이벤트 `used_up` 기록
 - 요리 완료(`POST /recipe-completions/`)의 그룹별 처리와 같은 서버 함수를 씁니다. (이벤트 타입만 `consumed`로 다름)
 - 점수 없음: 다 씀 점수는 요리 완료의 다 쓴 재료 체크에만 줍니다. (`score`는 항상 `null`)
 - ×1 칩에서 호출해도 동작하지만, 화면은 ×1이면 `turn-off/`를 씁니다.
@@ -840,6 +848,28 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 
 - `remaining_lot_cnt`: 처리 후 그 그룹에 남은 active 건수 (0이면 칩이 빈 칩으로 바뀜)
 - **Errors**: `400 validation_error` (`group_id` 없음), `409 conflict` (그 그룹의 active 재고 없음, 동시에 처리됨)
+
+#### `POST /inventory-items/set-frozen/`: 얼림 표시·해제 (INV-06, v2 신규)
+
+- 칩 메뉴의 "얼려 뒀어요"·"녹였어요"에서 호출합니다. 그 재료 그룹의 **active 구매 건 전부**에 적용합니다.
+
+**Request**
+
+```json
+{ "group_id": 25, "is_frozen": true }
+```
+
+- **처리** (한 트랜잭션): 그 그룹의 내 active 재고를 `item_id` 순으로 잠근 뒤 `is_frozen`을 바꿈. 같은 값을 다시 보내도 결과가 같음
+- 재고가 늘거나 줄지 않으므로 이벤트와 점수를 남기지 않습니다. 되돌릴 때는 반대 값으로 다시 호출합니다.
+- 캡처 저장(`confirm/`, `add-items/`)에서는 확인 화면에서 고른 냉동 여부로 저장합니다. 직접 추가는 항상 `false`로 시작합니다.
+
+**Response `200`** (`lot_cnt`: 적용한 구매 건 수)
+
+```json
+{ "group_id": 25, "is_frozen": true, "lot_cnt": 2 }
+```
+
+- **Errors**: `400 validation_error` (`group_id`·`is_frozen` 없음), `409 conflict` (그 그룹의 active 재고 없음, "이미 처리된 재료예요.")
 
 #### `POST /inventory-events/revert/`: 칩 처리 되돌리기 (INV-06, v2 신규, P0)
 
@@ -1045,7 +1075,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 
 - 같은 그룹 active 재고가 있는 재료만 포함합니다.
 - `is_seasoning`: 양념이면 `true` → 화면은 "양념 · 계속 있음"으로 표시만 하고 체크할 수 없음
-- `oldest_purchase_date`: 다 씀 처리될 가장 오래된 건의 넣은 날짜, `lot_cnt`: 그 그룹의 active 건수 (2 이상이면 화면에 "1건 더 있음" 표시)
+- `oldest_purchase_date`: 다 씀 처리될 건의 넣은 날짜 (얼리지 않은 것 중 가장 오래된 건, 모두 얼렸으면 얼린 건), `lot_cnt`: 그 그룹의 active 건수 (2 이상이면 화면에 "1건 더 있음" 표시)
 - v2 제외 필드: `quantity_mode`, `default_item_id`, `default_selected`, `candidates`
 - "재료 추가"(레시피에 없는 재료) 사용 여부는 추후 결정
 
@@ -1066,12 +1096,12 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | 필드 | 규칙 |
 | :--- | --- |
 | request_key | 필수, 완료 확인 화면을 열 때 프론트가 만든 UUID. 같은 키로 다시 보내면 새로 만들지 않고 처음 결과를 `200`으로 응답 |
-| used_up_group_ids (v2) | 다 쓴 재료 그룹 ID 목록, 중복 불가. 그룹마다 **가장 오래된 active 건 하나만** 없음 처리 (선입선출, 새로 산 건 유지). 체크 안 한 재료는 그대로 |
+| used_up_group_ids (v2) | 다 쓴 재료 그룹 ID 목록, 중복 불가. 그룹마다 **먼저 쓸 active 건 하나만** 없음 처리 (얼리지 않은 건부터 선입선출, 새로 산 건 유지). 체크 안 한 재료는 그대로 |
 | impression_id | 선택, 추천에서 들어온 경우 완료 확인 화면 응답의 값. 내 노출이 아니거나 레시피가 다르면 `NULL`로 저장하고 완료는 그대로 처리 |
 | confirm_without_inventory | `used_up_group_ids`가 비었으면 `true`로 보내야 완료 기록만 저장 (아니면 `400`) |
 
 - v2 제외 필드: `servings`, `usages[]` (`usage_level`, `count`, `item_id`)
-- 서버는 그룹마다 가장 오래된 건(`purchase_date` → `item_id` 순)을 `item_id` 순으로 잠근 뒤 상태를 다시 확인하고, 한 트랜잭션으로 처리합니다. (`use-oldest/`와 같은 함수, 이벤트 타입 `consumed`)
+- 서버는 그룹마다 먼저 쓸 건(`is_frozen` false 먼저 → `purchase_date` → `item_id` 순)을 `item_id` 순으로 잠근 뒤 상태를 다시 확인하고, 한 트랜잭션으로 처리합니다. (`use-oldest/`와 같은 함수, 이벤트 타입 `consumed`)
 - 먼저 쓸 재료는 잠금 직후 처리 전에 **한 번만** 계산합니다. (요리 완료 시점의 재고 기준, 체크 순서와 무관)
 - 양념 그룹은 `used_up_group_ids`에 넣을 수 없습니다. (`400`, 완료 확인 화면에서는 "양념 · 계속 있음"으로 표시만)
 - 다 쓴 재료는 장보기 메모에 자동 추가합니다. (같은 재료가 미완료로 이미 있으면 다시 추가하지 않음, 3.8 참고. 추가 결과를 응답에 담을지는 구현 시 결정)

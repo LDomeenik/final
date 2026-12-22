@@ -56,6 +56,17 @@ class CaptureConfirmApiTests(ConfirmApiTestBase):
         self.assertIn(field, response.data["error"]["fields"])
         self.assertEqual(InventoryItem.objects.count(), 0)
 
+    # 0. 냉동 여부: 고른 값으로 저장, 참·거짓이 아니면 400
+    def test_is_frozen(self):
+        body = self.body()
+        body["items"][0]["is_frozen"] = "글쎄"
+        self.assert_field_error(self.confirm(body), "items.0.is_frozen")
+
+        body["items"][0]["is_frozen"] = True
+        self.assertEqual(self.confirm(body).status_code, 201)
+        frozen = InventoryItem.objects.order_by("item_id").values_list("is_frozen", flat=True)
+        self.assertEqual(list(frozen), [True, False])
+
     # 1. 성공: 응답 모양, 그룹으로 고른 재료는 대표 표준 재료로 저장
     def test_confirm(self):
         response = self.confirm()

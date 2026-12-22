@@ -16,5 +16,10 @@ urlpatterns = [
         views.inventory_item_use_oldest,
         name="inventory_item_use_oldest",
     ),
+    path(
+        "inventory-items/set-frozen/",
+        views.inventory_item_set_frozen,
+        name="inventory_item_set_frozen",
+    ),
     path("inventory-events/revert/", views.inventory_event_revert, name="inventory_event_revert"),
 ]

@@ -78,7 +78,7 @@ def create_inventory_items(user, items):
     한 건이라도 실패하면 전체를 저장하지 않습니다 (하나의 트랜잭션).
 
     - user: 재고 주인 (User)
-    - items: serializer가 정리한 목록 [{ingredient, purchase_date, (capture_item)}]
+    - items: serializer가 정리한 목록 [{ingredient, purchase_date, (capture_item), (is_frozen)}]
     - 반환: 만든 재고 목록 (list[InventoryItem])
     """
 
@@ -92,6 +92,7 @@ def create_inventory_items(user, items):
             ingredient=data["ingredient"],
             capture_item=data.get("capture_item"),  # 직접 추가는 None
             purchase_date=data["purchase_date"],
+            is_frozen=data.get("is_frozen", False),  # 직접 추가는 얼리지 않은 재료로 시작
         )
 
         # created 이벤트 (되돌리기·등록 취소의 기준)
@@ -265,13 +266,18 @@ def turn_off_group(user, group, today=None):
     return results
 
 
-# 가장 오래된 1건 다 씀 (칩 메뉴 1건 다 씀, REC-05 요리 완료도 이 함수를 씀)
+# 여러 건 중 먼저 쓸 순서: 얼리지 않은 건 → 넣은 날짜 → item_id (요리 완료도 같은 순서)
+LOT_USE_ORDER = ("is_frozen", "purchase_date", "item_id")
+
+
+# 먼저 쓸 1건 다 씀 (칩 메뉴 1건 다 씀, REC-05 요리 완료도 이 함수를 씀)
 @transaction.atomic
 def use_oldest_item(
     user, group, event_type=InventoryEvent.EventType.USED_UP, today=None, completion=None
 ):
     """
-    재료 그룹의 보관 중인 건 중 넣은 날짜 → item_id 순으로 첫 건을 다 씀 처리합니다.
+    재료 그룹의 보관 중인 건 중 LOT_USE_ORDER 순으로 첫 건을 다 씀 처리합니다.
+    얼리지 않은 건이 있으면 그중 가장 오래된 건, 모두 얼렸으면 얼린 건 중 가장 오래된 건입니다.
 
     - user: 재고 주인 (User)
     - group: 재료 그룹 (IngredientGroup)
@@ -287,7 +293,7 @@ def use_oldest_item(
     item = (
         InventoryItem.objects.select_for_update(of=("self",))
         .filter(user=user, status=InventoryItem.Status.ACTIVE, ingredient__group=group)
-        .order_by("purchase_date", "item_id")
+        .order_by(*LOT_USE_ORDER)
         .first()
     )
     if item is None:
@@ -303,6 +309,34 @@ def use_oldest_item(
         user=user, status=InventoryItem.Status.ACTIVE, ingredient__group=group
     ).count()
     return item, event, remaining
+
+
+# 얼림 표시·해제 (그 그룹의 내 active 건 전부, 칩 메뉴 "얼려 뒀어요"·"녹였어요")
+@transaction.atomic
+def set_group_frozen(user, group, is_frozen):
+    """
+    재료 그룹의 보관 중인 건을 모두 얼린 재료(또는 녹인 재료)로 바꿉니다.
+    재고가 늘거나 줄지 않으므로 이벤트와 점수는 남기지 않고, 반대로 다시 눌러 되돌립니다.
+
+    - user: 재고 주인 (User)
+    - group: 재료 그룹 (IngredientGroup)
+    - is_frozen: 얼렸으면 True, 녹였으면 False
+    - 반환: 보관 중인 건수 (이미 같은 상태인 건도 포함)
+    """
+
+    # item_id 순으로 잠금 (칩 끄기와 같은 순서, 동시에 끄면 뒤 요청은 빈 목록을 받음)
+    items = list(
+        InventoryItem.objects.select_for_update(of=("self",))
+        .filter(user=user, status=InventoryItem.Status.ACTIVE, ingredient__group=group)
+        .order_by("item_id")
+    )
+    if not items:
+        raise ConflictError("이미 처리된 재료예요.")
+
+    for item in items:
+        item.is_frozen = is_frozen
+        item.save(update_fields=["is_frozen", "updated_at"])
+    return len(items)
 
 
 # 칩 처리 되돌리기로 되돌릴 수 있는 이벤트와 되돌린 뒤 재고 상태 (P0: 점수 없는 이벤트만)
@@ -464,6 +498,10 @@ def get_use_first_ratio():
     return (params or {}).get("use_first_ratio", DEFAULT_USE_FIRST_RATIO)
 
 
+# 얼린 재료의 보관 기준 일수 (재료와 상관없이 같은 값, 바꾸려면 여기만 고침)
+FROZEN_KEEP_DAYS = 90
+
+
 # 먼저 쓸 재료 그룹 (추천·요리 완료 점수에서 같은 결과를 써야 함)
 def get_use_first_group_ids(user, today=None):
     """
@@ -474,21 +512,28 @@ def get_use_first_group_ids(user, today=None):
     - 반환: 재료 그룹 ID 집합 (set[int])
 
     넣은 날짜만 보면 오래가는 김치가 늦게 산 우유보다 항상 먼저 뽑혀서,
-    기준일(가장 오래된 넣은 날짜 + 그룹의 보관 기준 일수)이 빠른 순으로 고름
+    기준일(넣은 날짜 + 그룹의 보관 기준 일수)이 빠른 순으로 고름
+    얼린 건은 90일로 계산하고(원래 더 긴 재료는 그대로), 여러 건이면 가장 빠른 기준일을 씀
     기준일은 순서를 정할 때만 쓰고 화면이나 API에 내보내지 않음 (소비기한이 아님)
     """
 
-    # 그룹별 active 건 중 가장 오래된 넣은 날짜와 보관 기준 일수
+    # 그룹마다 얼린 건·얼리지 않은 건으로 나눠 가장 오래된 넣은 날짜 (그룹당 최대 2줄)
     rows = (
         InventoryItem.objects.filter(user=user, status=InventoryItem.Status.ACTIVE)
         .exclude(ingredient__group__category=SEASONING_CATEGORY)
-        .values("ingredient__group_id", "ingredient__group__keep_days")
+        .values("ingredient__group_id", "ingredient__group__keep_days", "is_frozen")
         .annotate(oldest=Min("purchase_date"))
         .order_by()
     )
-    base_dates = {
-        row["ingredient__group_id"]: row["oldest"]
-        + timedelta(days=row["ingredient__group__keep_days"])
-        for row in rows
-    }
+
+    # 그룹의 기준일 = 두 줄 중 빠른 쪽 (얼린 돼지고기가 있어도 새로 산 냉장 돼지고기가 먼저)
+    base_dates = {}
+    for row in rows:
+        group_id = row["ingredient__group_id"]
+        keep_days = row["ingredient__group__keep_days"]
+        if row["is_frozen"]:
+            keep_days = max(keep_days, FROZEN_KEEP_DAYS)
+        base_date = row["oldest"] + timedelta(days=keep_days)
+        base_dates[group_id] = min(base_date, base_dates.get(group_id, base_date))
+
     return select_use_first(base_dates, get_use_first_ratio())

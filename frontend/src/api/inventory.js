@@ -27,9 +27,19 @@ export async function turnOffGroup(groupId) {
 }
 
 // POST /inventory-items/use-oldest/ -> { group_id, item_id, event_id, remaining_lot_cnt, message, revertible_until }
-// 1건 다 씀: 그 그룹에서 가장 오래된 건 하나
+// 1건 다 씀: 그 그룹에서 얼리지 않은 것 중 가장 오래된 건 (모두 얼렸으면 얼린 건)
 export async function useOldestItem(groupId) {
   const { data } = await client.post('/inventory-items/use-oldest/', { group_id: groupId })
+  return data
+}
+
+// POST /inventory-items/set-frozen/ -> { group_id, is_frozen, lot_cnt }
+// 얼림 표시·해제: 그 그룹의 보관 중인 건 전부 (이벤트가 없어 되돌리기 대신 반대로 다시 부름)
+export async function setGroupFrozen(groupId, isFrozen) {
+  const { data } = await client.post('/inventory-items/set-frozen/', {
+    group_id: groupId,
+    is_frozen: isFrozen,
+  })
   return data
 }
 

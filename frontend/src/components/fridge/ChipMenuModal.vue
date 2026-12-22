@@ -1,12 +1,14 @@
 <!--
   칩을 눌렀을 때 뜨는 메뉴 창입니다. (INV-06)
   ×1 칩은 "다 썼어요", ×2 이상은 "가장 오래된 1건만 다 씀"·"전부 없음"을 보여 줍니다.
-  무엇을 골랐는지만 알리고(use-oldest / turn-off), API 호출은 쓰는 화면이 합니다.
+  일부만 얼린 재료는 얼리지 않은 건부터 쓰므로 "얼리지 않은 1건만 다 씀"으로 바꿔 보여 줍니다.
+  양념이 아니면 "얼려 뒀어요"·"녹였어요"도 보여 줍니다. (그 재료의 모든 건에 적용)
+  무엇을 골랐는지만 알리고(use-oldest / turn-off / set-frozen), API 호출은 쓰는 화면이 합니다.
 -->
 <template>
   <BaseModal
     :open="open"
-    :title="title"
+    :title="chip ? chipLabel(chip) : ''"
     width="380px"
     :closable="!processing"
     @close="emit('close')"
@@ -15,7 +17,7 @@
     <div class="d-grid gap-2">
       <template v-if="chip && chip.count > 1">
         <BaseButton :disabled="processing" @click="emit('use-oldest', chip)">
-          가장 오래된 1건만 다 씀
+          {{ useOneLabel }}
         </BaseButton>
         <BaseButton variant="outline" :disabled="processing" @click="emit('turn-off', chip)">
           전부 없음 ({{ chip.count }}건)
@@ -25,11 +27,31 @@
         다 썼어요
       </BaseButton>
 
+      <!-- 얼림 표시: 일부만 얼린 재료면 두 버튼을 모두 보여 줌 -->
+      <template v-if="chip && !chip.isSeasoning">
+        <BaseButton
+          v-if="chip.frozenCount < chip.count"
+          variant="outline"
+          :disabled="processing"
+          @click="emit('set-frozen', chip, true)"
+        >
+          얼려 뒀어요{{ allText }}
+        </BaseButton>
+        <BaseButton
+          v-if="chip.frozenCount > 0"
+          variant="outline"
+          :disabled="processing"
+          @click="emit('set-frozen', chip, false)"
+        >
+          녹였어요{{ allText }}
+        </BaseButton>
+      </template>
+
       <BaseButton variant="soft" :disabled="processing" @click="emit('close')">닫기</BaseButton>
     </div>
 
     <p class="small text-body-secondary mt-3 mb-0">
-      잘못 눌렀다면 처리 후 알림에서 되돌릴 수 있어요.
+      없음 처리는 알림에서 되돌릴 수 있고, 얼림 표시는 다시 눌러 바꿀 수 있어요.
     </p>
   </BaseModal>
 </template>
@@ -39,6 +61,7 @@ import { computed } from 'vue'
 
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
+import { chipLabel } from '@/utils/chips'
 
 const props = defineProps({
   // 열림 여부
@@ -49,13 +72,16 @@ const props = defineProps({
   processing: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['close', 'use-oldest', 'turn-off'])
+const emit = defineEmits(['close', 'use-oldest', 'turn-off', 'set-frozen'])
 
-// 창 제목: "대파 · 6일째 ×2" / 양념 "간장"
-const title = computed(() => {
-  if (!props.chip) return ''
-  const { name, days, count, isSeasoning } = props.chip
-  const countText = count > 1 ? ` ×${count}` : ''
-  return isSeasoning ? `${name}${countText}` : `${name} · ${days}일째${countText}`
+// 1건 다 씀 버튼: 얼린 건과 섞여 있으면 어느 건이 빠지는지 표시
+const useOneLabel = computed(() => {
+  const { count, frozenCount } = props.chip ?? {}
+  return frozenCount > 0 && frozenCount < count
+    ? '얼리지 않은 1건만 다 씀'
+    : '가장 오래된 1건만 다 씀'
 })
+
+// 여러 건이면 모두 바뀐다는 걸 버튼에 표시 (예: "얼려 뒀어요 (2건 모두)")
+const allText = computed(() => (props.chip?.count > 1 ? ` (${props.chip.count}건 모두)` : ''))
 </script>

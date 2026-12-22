@@ -20,6 +20,7 @@ class InventoryItem(models.Model):
     - ingredient: 표준 재료 (DB 컬럼명: ingredient_id, 그룹의 대표 표준 재료)
     - capture_item: 원본 인식 품목 (DB 컬럼명: capture_item_id, 직접 추가 시 NULL)
     - purchase_date: 넣은 날짜 (선입 기준, 미래 불가)
+    - is_frozen: 얼려 둔 재료인지 (먼저 쓸 재료 순서에 사용, 기본값: False)
     - status: 재고 상태 (active / used_up / shared / cancelled, discarded는 v2에서 새로 만들지 않음)
     - created_at: 등록 시각 (가점 조건 "등록 다음 날부터" 판단에 사용)
     - updated_at: 수정 시각
@@ -53,8 +54,9 @@ class InventoryItem(models.Model):
         related_name="inventory_items",
     )
 
-    # 필드 정의: 넣은 날짜·상태·시각
+    # 필드 정의: 넣은 날짜·얼림·상태·시각
     purchase_date = models.DateField()
+    is_frozen = models.BooleanField(default=False)
     status = models.CharField(
         max_length=10,
         choices=Status.choices,
