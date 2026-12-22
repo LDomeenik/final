@@ -796,7 +796,7 @@ Indexes:
 
 추천은 두 가지 방식입니다.
 - 자동 추천: 임박·보유 재료 그룹과 레시피 재료 그룹의 겹침 점수로 후보를 검색
-- 한 문장 요청 추천: 재료 겹침 상위 후보와 요청 문장 임베딩 유사도 상위 후보를 합쳐 가중합 점수로 후보를 선정
+- 한 문장 요청 추천: 요청 문장 임베딩 유사도에 보유 비율을 조금 더한 점수로 후보를 선정 (임베딩 실패 시 재료 겹침)
 두 방식 모두 LLM이 후보 중에서 고르고 이유를 생성합니다.
 
 추천 요청 1회마다 입력 스냅샷, 요청 문장, 검색 후보, LLM 응답 원본, 성능 지표를 저장하여
@@ -855,10 +855,10 @@ Indexes:
 	- inventory_hash: 먼저 쓸 재료·보유 재료 그룹 조합 + meal_slot의 해시,
 	  같은 날 같은 해시의 성공 요청이 있으면 결과를 재사용 (cache_hit = TRUE, cached_from 연결)
 	- query·refresh 요청은 캐시를 쓰지 않음
-	- candidates: 검색 후보 [{recipe_id, overlap_score, similarity, score, rank}] (similarity는 query만)
+	- candidates: 검색 후보 [{recipe_id, section, rank, overlap_score, similarity, score}] (similarity·score는 query만)
 	- LLM 응답은 Pydantic 스키마로 검증하고, 후보 밖 recipe_id가 있으면 validation_errors에 기록하고 해당 항목은 제외
 	- LLM 호출 실패 또는 유효 항목이 없으면 검색 상위 후보로 대체 추천하고 status = fallback
-	- query 요청에서 관련 후보가 없거나 LLM이 요리와 무관한 요청으로 판단하면 status = off_topic (노출 없음)
+	- query 요청에서 LLM이 요리와 무관한 요청으로 판단하면 status = off_topic (노출 없음)
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -875,7 +875,7 @@ Indexes:
 | **llm_model** | VARCHAR(50) | Y | | LLM 모델명 | |
 | **prompt_version** | VARCHAR(20) | Y | | 프롬프트 버전 | |
 | **llm_response** | JSONB | Y | | LLM 응답 원본 | |
-| **validation_errors** | JSONB | Y | | 검증 오류 | 후보 밖 ID, 스키마 오류 등 |
+| **validation_errors** | JSONB | Y | | 검증 오류 | 후보 밖 ID, 스키마 오류, 임베딩 실패(embedding_error) 등 |
 | **status** | VARCHAR(10) | N | | 처리 상태 | success / fallback / off_topic / failed |
 | **cache_hit** | BOOLEAN | N | | 캐시 사용 여부 | 기본값 FALSE |
 | **cached_from** | UUID | Y | FK | 재사용한 원래 요청 | |

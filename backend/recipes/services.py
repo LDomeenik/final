@@ -348,7 +348,7 @@ def get_text_hash(text):
 
 
 # 글 하나를 임베딩 (레시피와 요청 문장에 같이 씀)
-def embed_text(text):
+def embed_text(text, timeout=TIMEOUT_SECONDS):
     if not settings.EMBEDDING_API_KEY or not settings.EMBEDDING_BASE_URL:
         raise EmbeddingError("EMBEDDING_API_KEY 또는 EMBEDDING_BASE_URL이 .env에 없습니다.")
 
@@ -371,7 +371,7 @@ def embed_text(text):
         },
     )
     try:
-        with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with urlopen(request, timeout=timeout) as response:
             values = json.loads(response.read().decode("utf-8"))["embedding"]["values"]
     except (OSError, ValueError, KeyError) as error:
         raise EmbeddingError(f"임베딩 호출 실패: {error}") from error

@@ -61,9 +61,9 @@
       />
     </div>
 
-    <!-- 하단 바: 있음 N개 · 먼저 쓸 재료 -->
+    <!-- 하단 바: 있음 N개 · 먼저 쓸 재료 (재료가 없어도 한 문장 요청으로 추천받을 수 있어 보여 줌) -->
     <div
-      v-if="!isLoading && chips.length > 0"
+      v-if="!isLoading && !errorMessage"
       class="summary-bar d-flex flex-wrap align-items-center justify-content-between gap-3 mt-4"
     >
       <p class="mb-0">
@@ -75,7 +75,9 @@
           </span>
         </template>
       </p>
-      <BaseButton @click="openRecommend">이 재료로 추천받기</BaseButton>
+      <BaseButton @click="openRecommend">
+        {{ chips.length > 0 ? '이 재료로 추천받기' : '먹고 싶은 요리 추천받기' }}
+      </BaseButton>
     </div>
 
     <AddItemsModal :open="isAddOpen" @close="isAddOpen = false" @saved="onItemsSaved" />
@@ -89,7 +91,7 @@
     />
     <BaseModal
       :open="isRecommendOpen"
-      title="내 재료로 만드는 추천 레시피"
+      title="추천 레시피"
       width="960px"
       scrollable
       @close="closeRecommend"

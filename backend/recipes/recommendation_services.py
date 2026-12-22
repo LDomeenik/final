@@ -2,6 +2,7 @@
 레시피 추천(REC-01)의 검색, 묶음 나누기, 저장, 응답입니다.
 내 재료와 레시피 재료의 겹침으로 후보를 고르고, LLM이 그중에서 골라 이유를 씁니다.
 LLM을 쓸 수 없으면 검색 순서 그대로 응답합니다.
+한 문장 요청(trigger = query)은 요청 문장과 뜻이 가까운 레시피를 후보로 씁니다.
 """
 
 import json
@@ -11,7 +12,10 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, F, Min, Q
 from django.utils import timezone
+from pgvector.django import CosineDistance
+from rest_framework.exceptions import Throttled
 
+from common.exceptions import ExternalAPIError
 from inventory.models import InventoryItem
 from inventory.services import get_owned_group_ids, get_use_first_group_ids
 
@@ -22,11 +26,25 @@ from .models import (
     RecommendationImpression,
     RecommendationRequest,
 )
-from .recommendation_llm import PROMPT_VERSION, build_llm_input, request_picks, validate_picks
-from .services import LLM_MODEL, NOT_COUNTED_NAMES, annotate_owned, get_text_hash
+from .recommendation_llm import (
+    PROMPT_VERSION,
+    QUERY_PROMPT_VERSION,
+    build_llm_input,
+    request_picks,
+    validate_picks,
+)
+from .services import (
+    LLM_MODEL,
+    NOT_COUNTED_NAMES,
+    EmbeddingError,
+    annotate_owned,
+    embed_text,
+    get_text_hash,
+)
 
 # 검색 방식 버전 (recommendation_request.retrieval_version)
 RETRIEVAL_VERSION = "overlap_v1"
+QUERY_RETRIEVAL_VERSION = "hybrid_v1"
 
 # 묶음마다 남길 후보 수
 CANDIDATE_LIMIT = 10
@@ -38,11 +56,26 @@ RECENT_COMPLETION_COUNT = 5
 # 묶음마다 화면에 보여 줄 레시피 수
 SECTION_LIMIT = 3
 
+# 한 문장 요청: LLM에 넘길 후보 수, 화면에 보여 줄 수, 하루 횟수
+QUERY_CANDIDATE_LIMIT = 30
+QUERY_LIMIT = 6
+QUERY_DAILY_LIMIT = 30
+
+# 요청 점수 = 유사도 + 보유 비율 x 0.1 (0.2부터는 요청과 먼 레시피가 앞에 섞임)
+OVERLAP_WEIGHT = 0.1
+
+# 요청 문장 임베딩을 기다리는 시간 (LLM 15초와 합쳐 20초)
+QUERY_EMBED_SECONDS = 5
+
+# 요청 추천을 아예 할 수 없을 때의 안내
+FAILED_MESSAGE = "추천을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+
 # LLM 없이 응답할 때 쓰는 추천 이유
 DEFAULT_REASONS = {
     "use_first": "먼저 쓸 재료를 쓸 수 있는 레시피예요.",
     "ready_now": "지금 있는 재료로 바로 만들 수 있어요.",
     "one_more": "재료 하나만 더 있으면 만들 수 있어요.",
+    "query": "요청과 비슷한 레시피예요.",
 }
 
 
@@ -69,6 +102,22 @@ def get_section(recipe):
     return "one_more"
 
 
+# 추천할 수 있는 레시피 전체에 보유·부족·먼저 쓸 재료 수를 붙임
+def get_counted_recipes(owned_group_ids, use_first_group_ids):
+    # 임베딩·원본 응답은 추천에 필요 없는 큰 컬럼이라 빼고 조회
+    recipes = Recipe.objects.filter(is_recommendable=True, is_active=True)
+    recipes = recipes.defer("embedding", "raw_payload")
+    recipes = annotate_owned(recipes, owned_group_ids)
+    return recipes.annotate(
+        missing_cnt=F("total_cnt") - F("owned_cnt"),
+        use_first_used_cnt=Count(
+            "ingredients__group_id",
+            filter=Q(ingredients__group_id__in=use_first_group_ids),
+            distinct=True,
+        ),
+    )
+
+
 # 재료 겹침 검색 + 세 묶음 나누기
 def search_candidates(owned_group_ids, use_first_group_ids, pushed_back_ids):
     """
@@ -81,18 +130,7 @@ def search_candidates(owned_group_ids, use_first_group_ids, pushed_back_ids):
     - 반환: {"use_first": [레시피], "ready_now": [레시피], "one_more": [레시피]}
       레시피에는 owned_cnt, total_cnt, missing_cnt, use_first_used_cnt가 붙어 있음
     """
-    # 임베딩·원본 응답은 추천에 필요 없는 큰 컬럼이라 빼고 조회
-    recipes = Recipe.objects.filter(is_recommendable=True, is_active=True)
-    recipes = recipes.defer("embedding", "raw_payload")
-    recipes = annotate_owned(recipes, owned_group_ids)
-    recipes = recipes.annotate(
-        missing_cnt=F("total_cnt") - F("owned_cnt"),
-        use_first_used_cnt=Count(
-            "ingredients__group_id",
-            filter=Q(ingredients__group_id__in=use_first_group_ids),
-            distinct=True,
-        ),
-    )
+    recipes = get_counted_recipes(owned_group_ids, use_first_group_ids)
     recipes = recipes.filter(owned_cnt__gte=1, missing_cnt__lte=1)
 
     # 정렬 기준: 뒤로 미룰 레시피는 뒤 → 먼저 쓸 재료 많은 순 → 부족 적은 순 → 보유 많은 순
@@ -123,6 +161,61 @@ def search_candidates(owned_group_ids, use_first_group_ids, pushed_back_ids):
     return sections
 
 
+# 요청 문장 임베딩 (실패하면 None → 재료 겹침만으로 후보를 고름)
+def get_query_vector(query):
+    try:
+        return embed_text(query, timeout=QUERY_EMBED_SECONDS)
+    except EmbeddingError:
+        return None
+
+
+# 한 문장 요청 검색: 요청과의 유사도 + 재료 겹침
+def search_query_candidates(query_vector, owned_group_ids, use_first_group_ids, pushed_back_ids):
+    """
+    부족 재료 수로 거르지 않습니다. (요청에 맞는 레시피는 대부분 2개 이상 부족함)
+
+    - query_vector: 요청 문장 임베딩 (None이면 유사도를 0으로 보고 재료 겹침만 씀)
+    - pushed_back_ids: 뒤로 미룰 레시피 ID 집합 (오늘 같은 요청에 보여 준 레시피)
+    - 반환: 점수 높은 순 레시피 목록, similarity와 score가 붙어 있음
+    """
+    recipes = get_counted_recipes(owned_group_ids, use_first_group_ids)
+    if query_vector is not None:
+        recipes = recipes.annotate(distance=CosineDistance("embedding", query_vector))
+
+    rows = []
+    for recipe in recipes:
+        # 임베딩이 없는 레시피는 distance가 None
+        recipe.similarity = 0
+        if query_vector is not None and recipe.distance is not None:
+            recipe.similarity = 1 - recipe.distance
+        recipe.score = recipe.similarity + OVERLAP_WEIGHT * (recipe.owned_ratio or 0)
+
+        row = (
+            recipe.recipe_id in pushed_back_ids,
+            -recipe.score,
+            recipe.recipe_id,
+            recipe,
+        )
+        rows.append(row)
+    rows.sort()
+
+    candidates = []
+    for row in rows[:QUERY_CANDIDATE_LIMIT]:
+        candidates.append(row[-1])
+    return candidates
+
+
+# 한 문장 요청의 하루 횟수 확인 (저장된 기록을 세므로 서버를 다시 켜도 유지됨)
+def check_query_limit(user):
+    used_cnt = RecommendationRequest.objects.filter(
+        user=user,
+        trigger=RecommendationRequest.Trigger.QUERY,
+        created_at__date=timezone.localdate(),
+    ).count()
+    if used_cnt >= QUERY_DAILY_LIMIT:
+        raise Throttled(detail="오늘 요청 추천을 모두 사용했어요")
+
+
 # 요청 시각의 시간대 (한국 시간)
 def get_meal_slot(now=None):
     """
@@ -145,10 +238,15 @@ def get_meal_slot(now=None):
 
 
 # 오늘 이미 보여 준 레시피 (새로 추천 받기에서 뒤로 미룸)
-def get_shown_recipe_ids(user):
+def get_shown_recipe_ids(user, query=None):
+    """
+    - query: 요청 문장 (있으면 같은 문장으로 보여 준 레시피만)
+    """
     impressions = RecommendationImpression.objects.filter(
         user=user, created_at__date=timezone.localdate()
     )
+    if query is not None:
+        impressions = impressions.filter(request__query_text=query)
     return set(impressions.values_list("recipe_id", flat=True))
 
 
@@ -222,12 +320,14 @@ def build_group_lists(ingredients, owned_group_ids, use_first_group_ids):
 
 
 # 화면에 보여 줄 레시피: LLM이 고른 순서 → 모자라면 검색 순서로 채움
+# 한 문장 요청은 LLM이 하나라도 골랐으면 채우지 않음 (요청과 안 맞는 레시피가 섞이지 않게)
 def build_shown(cards_by_section, picks_by_section):
     """
     - cards_by_section: {묶음: [{"recipe", "used_groups", "missing_groups"}, ...]} 검색 순서
     - picks_by_section: {묶음: [{"recipe_id", "reason", "substitutes"}, ...]} 검증을 통과한 LLM 선택
       (LLM을 부르지 않았거나 실패했으면 빈 딕셔너리 → 검색 순서와 기본 문구 그대로)
     - 반환: [{"section", "rank", "card", "reason", "substitutes"}, ...] 묶음마다 SECTION_LIMIT개까지
+      (한 문장 요청은 QUERY_LIMIT개까지)
     """
     shown = []
     for section, cards in cards_by_section.items():
@@ -247,8 +347,11 @@ def build_shown(cards_by_section, picks_by_section):
             picked_ids.add(pick["recipe_id"])
 
         # LLM이 덜 골랐으면 검색 순서로 채움 (이유는 기본 문구)
+        limit = SECTION_LIMIT
+        if section == "query":
+            limit = len(rows) or QUERY_LIMIT
         for card in cards:
-            if len(rows) >= SECTION_LIMIT:
+            if len(rows) >= limit:
                 break
             if card["recipe"].recipe_id in picked_ids:
                 continue
@@ -267,14 +370,20 @@ def build_shown(cards_by_section, picks_by_section):
 
 
 # 추천 1회: 검색 → LLM 선택 → 요청·노출 저장
-def create_recommendation(user, trigger):
+def create_recommendation(user, trigger, query=None):
     """
     LLM 호출(최대 15초)은 DB 트랜잭션 밖에서 하고, 저장만 한 트랜잭션으로 묶습니다.
 
     - user: 사용자 (User)
     - trigger: home(자동 추천) / refresh(새로 추천 받기, 오늘 보여 준 레시피는 뒤로)
+      / query(한 문장 요청)
+    - query: 요청 문장 (trigger가 query일 때만, 오늘 같은 문장으로 보여 준 레시피는 뒤로)
     - 반환: (추천 요청, 노출 목록)
     """
+    is_query = trigger == RecommendationRequest.Trigger.QUERY
+    if is_query:
+        check_query_limit(user)
+
     started = time.monotonic()
 
     owned_group_ids = get_owned_group_ids(user)
@@ -282,15 +391,31 @@ def create_recommendation(user, trigger):
     recent_recipe_ids = get_recent_completed_recipe_ids(user)
     meal_slot = get_meal_slot()
 
-    pushed_back_ids = set(recent_recipe_ids)
-    if trigger == RecommendationRequest.Trigger.REFRESH:
-        pushed_back_ids.update(get_shown_recipe_ids(user))
-
-    sections = search_candidates(owned_group_ids, use_first_group_ids, pushed_back_ids)
+    is_embedding_failed = False
+    if is_query:
+        query_vector = get_query_vector(query)
+        is_embedding_failed = query_vector is None
+        # 요청 문장도 재고도 쓸 수 없으면 고를 근거가 없음
+        if is_embedding_failed and not owned_group_ids:
+            raise ExternalAPIError(FAILED_MESSAGE)
+        recipes = search_query_candidates(
+            query_vector,
+            owned_group_ids,
+            use_first_group_ids,
+            get_shown_recipe_ids(user, query),
+        )
+        sections = {"query": recipes}
+    else:
+        pushed_back_ids = set(recent_recipe_ids)
+        if trigger == RecommendationRequest.Trigger.REFRESH:
+            pushed_back_ids.update(get_shown_recipe_ids(user))
+        sections = search_candidates(owned_group_ids, use_first_group_ids, pushed_back_ids)
     retrieval_ms = int((time.monotonic() - started) * 1000)
 
-    # 추천 기준: 재고 없음 / 먼저 쓸 재료 기준 / 보유 재료 기준
-    if not owned_group_ids:
+    # 추천 기준: 요청 문장 / 재고 없음 / 먼저 쓸 재료 기준 / 보유 재료 기준
+    if is_query:
+        basis = "query"
+    elif not owned_group_ids:
         basis = "empty"
     elif use_first_group_ids:
         basis = "use_first"
@@ -333,6 +458,9 @@ def create_recommendation(user, trigger):
                 "rank": index + 1,
                 "overlap_score": round(recipe.owned_cnt / recipe.total_cnt, 3),
             }
+            if is_query:
+                candidate["similarity"] = round(recipe.similarity, 3)
+                candidate["score"] = round(recipe.score, 3)
             candidates.append(candidate)
         cards_by_section[section] = cards
 
@@ -343,7 +471,7 @@ def create_recommendation(user, trigger):
     picks_by_section = {}
     validation_errors = []
     if settings.LLM_API_KEY and candidates:
-        llm_input = build_llm_input(meal_slot, use_first_groups, cards_by_section)
+        llm_input = build_llm_input(meal_slot, use_first_groups, cards_by_section, query)
         llm_log = request_picks(llm_input)
         if llm_log["picks"] is None:
             error = {
@@ -352,9 +480,8 @@ def create_recommendation(user, trigger):
             }
             validation_errors.append(error)
         else:
-            picks_by_section, validation_errors = validate_picks(
-                llm_log["picks"], llm_input, SECTION_LIMIT
-            )
+            limit = QUERY_LIMIT if is_query else SECTION_LIMIT
+            picks_by_section, validation_errors = validate_picks(llm_log["picks"], llm_input, limit)
 
     # 유효한 LLM 선택이 하나라도 있으면 success, 없으면 검색 결과 그대로 fallback
     status = RecommendationRequest.Status.FALLBACK
@@ -362,7 +489,18 @@ def create_recommendation(user, trigger):
         if picks:
             status = RecommendationRequest.Status.SUCCESS
 
-    shown = build_shown(cards_by_section, picks_by_section)
+    # 요리와 관계없는 요청이면 기록만 남기고 보여 주지 않음
+    if llm_log is not None and llm_log["is_off_topic"]:
+        status = RecommendationRequest.Status.OFF_TOPIC
+        shown = []
+    elif is_embedding_failed and status == RecommendationRequest.Status.FALLBACK:
+        # 임베딩도 LLM도 못 쓰면 요청과 상관없는 레시피만 남음
+        raise ExternalAPIError(FAILED_MESSAGE)
+    else:
+        shown = build_shown(cards_by_section, picks_by_section)
+
+    if is_embedding_failed:
+        validation_errors.append({"type": "embedding_error"})
 
     hash_source = {
         "use_first": sorted(use_first_group_ids),
@@ -380,9 +518,10 @@ def create_recommendation(user, trigger):
         user=user,
         trigger=trigger,
         meal_slot=meal_slot,
+        query_text=query,
         input_snapshot=input_snapshot,
         inventory_hash=get_text_hash(json.dumps(hash_source)),
-        retrieval_version=RETRIEVAL_VERSION,
+        retrieval_version=QUERY_RETRIEVAL_VERSION if is_query else RETRIEVAL_VERSION,
         candidates=candidates,
         status=status,
         retrieval_ms=retrieval_ms,
@@ -391,7 +530,7 @@ def create_recommendation(user, trigger):
         recommendation.validation_errors = validation_errors
     if llm_log is not None:
         recommendation.llm_model = LLM_MODEL
-        recommendation.prompt_version = PROMPT_VERSION
+        recommendation.prompt_version = QUERY_PROMPT_VERSION if is_query else PROMPT_VERSION
         recommendation.llm_response = llm_log["response"]
         recommendation.llm_ms = llm_log["llm_ms"]
         recommendation.input_tokens = llm_log["input_tokens"]

@@ -214,13 +214,13 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 
 ### 0.8 호출 횟수 제한
 
-DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니다.
+비회원 제한은 DRF 기본 Throttling으로, 요청 문장 추천은 저장된 추천 요청 수로 셉니다. 값은 개발하면서 조정합니다.
 
 | 대상 | 기준 | 제한 | 클래스 |
 | :--- | --- | --- | --- |
 | ~~비회원 API (`/guest/recipes/`, `/ingredient-groups/`)~~ | — | v2 제외 (두 API 모두 비회원 호출 대상 아님) | — |
 | 비회원 레시피 목록·상세 | IP | 분당 60회 (목록·상세 합산) | `AnonRateThrottle` |
-| 요청 문장 추천 (`POST /recommendations/`, trigger=`query`) | 사용자 | 하루 30회 | `ScopedRateThrottle` (scope `recommend_query`) |
+| 요청 문장 추천 (`POST /recommendations/`, trigger=`query`) | 사용자 | 하루 30회 (한국 시간 기준, 저장된 요청만 셈) | 오늘 저장된 `recommendation_request`(trigger=`query`) 수 |
 
 ### 0.9 필터
 
@@ -892,17 +892,17 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | trigger | 용도 | 비고 |
 | :--- | --- | --- |
 | `home` | 내 재료 화면의 "이 재료로 추천받기" | 같은 날 같은 재고 조합·같은 시간대면 캐시 사용 |
-| `refresh` | 새로 추천 받기 | 캐시 사용 안 함, 이전 노출 레시피 후순위 |
-| `query` | 한 문장 요청 추천 | `query` 필수 (1~100자), 캐시 사용 안 함, 사용자당 하루 30회 |
+| `refresh` | 새로 추천 받기 (자동 추천) | 캐시 사용 안 함, 이전 노출 레시피 후순위 |
+| `query` | 한 문장 요청 추천 | `query` 필수 (1~100자), 캐시 사용 안 함, 사용자당 하루 30회. 같은 문장을 다시 보내면 오늘 그 문장으로 보여 준 레시피는 후순위 |
 | `welcome` | 오늘의 냉장고 카드 | v2 제외 (REC-02 제외) |
 | `ingredient` | 특정 재료로 추천 (P1) | `item_id` 필수 |
 
 - `meal_slot`은 서버가 요청 시각으로 계산합니다. (`breakfast` 05~10시 / `lunch` 10~14시 / `snack` 14~17시 / `dinner` 17~22시 / `late_night` 22~05시)
 - **검색**
   - `home`·`refresh`·`ingredient`: 보유(칩)·먼저 쓸 재료 그룹과 레시피 재료 그룹의 겹침 점수
-  - `query`: 재료 겹침 상위 후보 + 요청 문장 임베딩 유사도 상위 후보를 합쳐 가중합 점수
+  - `query`: 요청 문장 임베딩 유사도 + 0.1 × 보유 비율로 상위 30개. 임베딩이 실패하면 재료 겹침 후보에서 LLM이 고름
 - **생성**: `query`는 요청 조건을 먼저 따르고, 같은 조건이면 먼저 쓸 재료를 쓰는 레시피를 위로 올립니다. 요청 문장은 프롬프트에서 데이터로만 다룹니다.
-- **나누기 (v2)**: 결과를 세 묶음으로 나눠 응답합니다. 한 레시피는 한 묶음에만 들어가며(`use_first` → `ready_now` → `one_more` 순), 묶음별 최대 3개, 후보는 묶음별 10개까지 기록
+- **나누기 (v2)**: 결과를 세 묶음으로 나눠 응답합니다. 한 레시피는 한 묶음에만 들어가며(`use_first` → `ready_now` → `one_more` 순), 묶음별 최대 3개, 후보는 묶음별 10개까지 기록. `query`는 나누지 않고 `query` 한 묶음에 최대 6개 (부족 재료 수로 거르지 않음)
   - `use_first`: 먼저 쓸 재료를 쓰고 부족 재료가 1개 이하인 레시피 (맨 위)
   - `ready_now`: 지금 바로 만들 수 있어요 (양념(분류 '소스·양념')을 제외하고 세어 재료를 모두 보유)
   - `one_more`: 하나만 더 있으면 (양념을 제외하고 세어 부족 재료 1개, 장보기 메모에 추가 버튼 → `POST /shopping-memos/`)
@@ -923,7 +923,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
     {
       "impression_id": 7001,
       "rank": 1,
-      "section": "use_first",
+      "section": "query",
       "recipe": {
         "recipe_id": 345,
         "recipe_name": "두부 고추장찌개",
@@ -943,19 +943,19 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 }
 ```
 
-- `section` (v2 신규): `use_first` / `ready_now` / `one_more`, 프론트는 이 값으로 묶어 표시 (`rank`는 묶음 안 순서)
+- `section` (v2 신규): `use_first` / `ready_now` / `one_more` / `query`(한 문장 요청), 프론트는 이 값으로 묶어 표시 (`rank`는 묶음 안 순서)
 - `use_first_groups` (v2 신규): 지금 먼저 쓸 재료 그룹 목록 (규칙은 [use_first](#07-공통-객체))
 - `used_groups` (v1 `used_items` 대체): 레시피에 쓰이는 내 재료 그룹, 소비기한 `days_left`는 v2 제외
 - `use_first_used_cnt` (v1 `expiring_used_cnt` 대체): 쓰이는 먼저 쓸 재료 수
-- `missing_groups` (v2 신규): 양념 제외 부족 재료 (`one_more`는 1개, "장보기 메모에 추가" 버튼에서 사용), 그룹이 없는 재료는 `group_id`가 `null`이고 `group_name`에 재료 이름
+- `missing_groups` (v2 신규): 양념 제외 부족 재료 (`one_more`는 1개, `query`는 여러 개일 수 있음, "장보기 메모에 추가" 버튼에서 사용), 그룹이 없는 재료는 `group_id`가 `null`이고 `group_name`에 재료 이름
 
 - `status`
-  - `success`: 검증을 통과한 LLM 선택이 1개 이상, LLM이 덜 고른 묶음은 검색 순서와 기본 문구로 채움
+  - `success`: 검증을 통과한 LLM 선택이 1개 이상, LLM이 덜 고른 묶음은 검색 순서와 기본 문구로 채움 (`query`는 채우지 않고 고른 것만)
   - `fallback`: LLM 키 없음·호출 실패·시간 초과·유효한 선택 없음 → 검색 상위 결과, `reason`은 기본 문구
-  - `off_topic`: 요리와 관계없는 요청이거나 관련 후보가 없음 → `recipes = []`, 화면에 "요리 요청을 입력해 주세요"
+  - `off_topic`: LLM이 요리와 관계없는 요청으로 판단 → `recipes = []`, 화면에 "요리 요청을 입력해 주세요"
 - `basis`: `use_first` (먼저 쓸 재료 기준, v1 `expiring` 대체) / `owned` (먼저 쓸 재료 없음) / `empty` (재고 없음 → `recipes = []`, 화면에 등록 안내) / `query` (요청 문장 기준)
 - `owned_cnt`, `total_cnt`: 양념 제외 재료 기준 ("재료 5개 중 4개 보유")
-- **Errors**: `502 external_api_error` (검색까지 실패 → "추천을 불러오지 못했어요" + 검색 버튼), `400 validation_error` (`query`인데 요청 문장 없음·100자 초과, `ingredient`인데 `item_id` 없음), `429 too_many_requests` (요청 문장 추천 하루 횟수 초과)
+- **Errors**: `502 external_api_error` (`query`에서 임베딩과 LLM이 모두 실패하거나, 임베딩이 실패했는데 재고도 없음 → 저장하지 않고 횟수에도 안 셈, "추천을 불러오지 못했어요" 안내), `400 validation_error` (`query`인데 요청 문장 없음·100자 초과, `ingredient`인데 `item_id` 없음), `429 too_many_requests` (요청 문장 추천 하루 횟수 초과)
 
 #### `POST /recommendations/impressions/{impression_id}/click/`: 추천 클릭 기록 (REC-03)
 
@@ -1410,7 +1410,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 ```
 
 - 오늘의 냉장고 카드(REC-02): v2에서 제외, 메인(첫 화면)은 레시피 목록(REC-04) 중심입니다.
-- 추천 모달의 "새로 추천 받기" = `trigger=refresh`(LLM 다시 호출)
+- 추천 모달의 "새로 추천 받기" = `trigger=refresh`(LLM 다시 호출), 요청 결과를 보고 있으면 같은 문장으로 `trigger=query` (하루 횟수에 포함)
 
 ### 3.5 점수·뱃지·랭킹 (SCR-02·03·04, RPT 제외)
 
