@@ -297,14 +297,14 @@ class InventoryItemListAPITests(TestCase):
         self.assertEqual(rows[0]["ingredient"]["category"], "가공식품")
 
     def test_재고_수와_상관없이_쿼리_수가_같음(self):
-        # 목록 1 + 먼저 쓸 재료(비율 1 + 집계 1) + 빈 칩 1 (재료·그룹은 JOIN, N+1 방지)
-        with self.assertNumQueries(4):
+        # 목록 1 + 먼저 쓸 재료(비율 1 + 집계 1) + 나눔 중 1 + 빈 칩 1 (재료·그룹은 JOIN, N+1 방지)
+        with self.assertNumQueries(5):
             self.client.get(self.url)
 
         for day in range(14, 19):
             self.make_item(self.user, self.egg, date(2026, 12, day))
 
-        with self.assertNumQueries(4):
+        with self.assertNumQueries(5):
             self.client.get(self.url)
 
 

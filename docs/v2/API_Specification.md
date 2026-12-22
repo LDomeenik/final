@@ -1397,7 +1397,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `POST /users/me/password/` | current_password, new_password, new_password_confirm | `204` / `400` (현재 비밀번호 불일치) |
 | `POST /users/me/withdraw/` | password, refresh | `204`, refresh 블랙리스트 |
 | `GET /users/{user_id}/` | — | id, nickname, profile_image_url, bio, region, is_public, is_withdrawn, can_view(비공개·비승인이면 false), this_week_score(can_view = false면 null), badges[{code, name, icon, count}](can_view = false면 빈 배열), follower_cnt, following_cnt, follow_status, is_me |
-| `GET /users/{user_id}/posts/` | cursor (지금은 피드 글만, `board=share`는 COM-05에서 추가) | 피드 카드 또는 나눔 목록 항목 (can_view = false면 feed는 빈 목록) |
+| `GET /users/{user_id}/posts/` | board=`feed`(기본)/`share`, cursor | 피드 카드 또는 나눔 목록 항목 (can_view = false면 feed는 빈 목록, 나눔 글은 그대로 보임) |
 
 ### 3.2 이미지 업로드
 
@@ -1492,12 +1492,12 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `GET /posts/feed/` | scope=`all`/`following`, type=`all`/`brag`/`recipe`, cursor | post_id, author{id, nickname, profile_image_url}, feed_type, thumbnail_url, content_preview, completion_badge{use_first_used_cnt} (v1 `expiring_used_cnt`·`used_value` 대체), recipe{recipe_id, recipe_name}, like_cnt, comment_cnt, is_liked, created_at (볼 권한이 없는 비공개 글은 제외) |
 | `POST /posts/feed/brag/` | content, image_paths(1~5), completion_id(선택, 최근 7일 내 내 완료) | 게시글 상세 |
 | `POST /posts/feed/recipe/` | recipe_name(100자), image_path(완성 사진 1장, 레시피 탭의 대표 사진), image_paths(자유 사진 0~4장, 글에서만 표시), servings(1~20), dish_type(선택), content(선택, 2000자), ingredients 1~50개[{ingredient_name, amount_text, group_id(목록에 없는 재료면 `null`)}], steps 1~20개[{text(500자), image_path(선택, 업로드 용도 `recipe_step`)}] | 게시글 상세. `images`의 첫 장이 완성 사진, `feed.recipe`에 recipe_id. 레시피 탭에도 바로 표시 |
-| `GET /posts/{post_id}/` | — | 공통(post_id, board, author, content, images, reaction_cnt, is_reacted, comment_cnt, is_mine, created_at) + feed{feed_type, completion_badge, recipe} 또는 share{title, share_type, region, trade_status, item{item_id, ingredient_name, is_active}} / 삭제 글 `404`, 볼 권한이 없는 비공개 글 `403` |
-| `PATCH /posts/{post_id}/` | 작성 필드 중 바꿀 값 (자랑 글의 completion_id는 변경 불가). 레시피 공유 글은 작성과 같은 양식 전체 (내 글 상세의 `feed.recipe_form`에 채울 값이 있음, 남의 글·자랑 글이면 `null`) | 게시글 상세 / `403` |
+| `GET /posts/{post_id}/` | — | 공통(post_id, board, author, content, images, reaction_cnt, is_reacted, comment_cnt, is_mine, created_at) + feed{feed_type, completion_badge, recipe} 또는 share{title, share_type, region, trade_status, item{item_id, ingredient_name, is_active}} (게시판이 다른 쪽은 `null`, 연결한 재고가 없으면 item이 `null`) / 삭제 글 `404`, 볼 권한이 없는 비공개 글 `403` |
+| `PATCH /posts/{post_id}/` | 작성 필드 중 바꿀 값 (자랑 글의 completion_id, 나눔 글의 item_id는 변경 불가). 레시피 공유 글은 작성과 같은 양식 전체 (내 글 상세의 `feed.recipe_form`에 채울 값이 있음, 남의 글·자랑 글이면 `null`) | 게시글 상세 / `403` |
 | `DELETE /posts/{post_id}/` | — | `204` (소프트 삭제, 레시피 글은 레시피 비활성화) |
-| `GET /posts/share/` | region_code(기본 내 지역), trade_status, share_type, cursor | post_id, title, thumbnail_url, region, trade_status, interest_cnt, comment_cnt, created_at / 지역 미설정이면 region_required = true와 전체 지역 목록 |
-| `POST /posts/share/` | title, content, share_type=`give`/`exchange`, region_code, image_paths(0~5), item_id(선택) | 게시글 상세 / `409` (이미 진행 중인 다른 나눔 글에 연결된 재고, active가 아닌 재고) |
-| `POST /posts/{post_id}/trade-status/` | trade_status=`open`/`reserved`/`done` | trade_status, item_status, score, badges_earned / `409` (done 이후 변경) (done이면 연결 재료 없음 처리 + shared_done) |
+| `GET /posts/share/` | region_code(기본 내 지역, `all`이면 전체), trade_status, share_type, cursor | post_id, title, share_type, thumbnail_url, region, trade_status, interest_cnt, comment_cnt, created_at + 목록과 함께 region(적용된 지역, 전체면 `null`), region_required / 활동 지역 미설정이면 region_required = true와 전체 지역 목록. 최신순이고 완료 글은 아래로, 비공개 계정의 글도 포함 |
+| `POST /posts/share/` | title(50자), content(2000자), share_type=`give`/`exchange`, region_code(기본 내 지역, 활동 지역이 없으면 필수), image_paths(0~5), item_id(선택) | 게시글 상세 / `404` (내 재고가 아님), `409` (이미 진행 중인 다른 나눔 글에 연결된 재고, active가 아닌 재고) |
+| `POST /posts/{post_id}/trade-status/` | trade_status=`open`/`reserved`/`done` | trade_status, item_status(연결한 재고가 없으면 `null`), score(점수가 없으면 `null`), badges_earned(SCR-03 전까지 빈 목록) / `409` (done 이후 변경) (done이면 연결 재료 없음 처리 + shared_done) |
 | `GET /posts/{post_id}/comments/` | — (나누지 않고 전부) | comment_id, author, content, is_deleted, is_mine, created_at, replies[...] |
 | `POST /posts/{post_id}/comments/` | content(1~500자), parent_id(선택, 최상위 댓글만) | 댓글 / `409` (삭제된 게시글) |
 | `PATCH /comments/{comment_id}/` | content | 댓글 / `403` |

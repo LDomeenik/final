@@ -4,7 +4,9 @@
 
 from rest_framework import serializers
 
+from accounts.serializers import region_summary
 from common.uploads import get_image_url, is_own_image
+from inventory.models import InventoryItem
 from recipes.models import RecipeCompletion
 
 from .models import Comment, FeedDetail, Post
@@ -59,6 +61,25 @@ def get_recipe_summary(post):
     return {"recipe_id": recipe.recipe_id, "recipe_name": recipe.recipe_name}
 
 
+# 대표 사진 (첫 번째 사진, 없으면 null)
+def get_thumbnail_url(post, request):
+    for image in post.images.all():
+        return get_image_url(image.image_path, request)
+    return None
+
+
+# 연결된 재고 (없으면 null, is_active가 false면 이미 처리된 재고)
+def get_share_item(share_detail):
+    item = share_detail.item
+    if item is None:
+        return None
+    return {
+        "item_id": item.item_id,
+        "ingredient_name": item.ingredient.ingredient_name,
+        "is_active": item.status == InventoryItem.Status.ACTIVE,
+    }
+
+
 # 피드 카드 한 장
 class FeedCardSerializer(serializers.ModelSerializer):
     author = AuthorSerializer(read_only=True)
@@ -68,7 +89,7 @@ class FeedCardSerializer(serializers.ModelSerializer):
     completion_badge = serializers.SerializerMethodField()
     recipe = serializers.SerializerMethodField()
 
-    # get_feed_posts가 붙인 값
+    # get_posts가 붙인 값
     like_cnt = serializers.IntegerField(source="reaction_cnt", read_only=True)
     is_liked = serializers.BooleanField(source="is_reacted", read_only=True)
     comment_cnt = serializers.IntegerField(read_only=True)
@@ -89,11 +110,8 @@ class FeedCardSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
-    # 대표 사진 (첫 번째 사진)
     def get_thumbnail_url(self, post):
-        for image in post.images.all():
-            return get_image_url(image.image_path, self.context.get("request"))
-        return None
+        return get_thumbnail_url(post, self.context.get("request"))
 
     def get_content_preview(self, post):
         if len(post.content) <= PREVIEW_LENGTH:
@@ -113,8 +131,9 @@ class PostDetailSerializer(serializers.ModelSerializer):
     images = serializers.SerializerMethodField()
     is_mine = serializers.SerializerMethodField()
     feed = serializers.SerializerMethodField()
+    share = serializers.SerializerMethodField()
 
-    # get_feed_posts가 붙인 값
+    # get_posts가 붙인 값
     reaction_cnt = serializers.IntegerField(read_only=True)
     is_reacted = serializers.BooleanField(read_only=True)
     comment_cnt = serializers.IntegerField(read_only=True)
@@ -133,6 +152,7 @@ class PostDetailSerializer(serializers.ModelSerializer):
             "is_mine",
             "created_at",
             "feed",
+            "share",
         ]
 
     # image_path는 수정 화면에서 남길 사진을 다시 보낼 때 사용
@@ -150,11 +170,26 @@ class PostDetailSerializer(serializers.ModelSerializer):
     def get_is_mine(self, post):
         return post.author_id == self.context["request"].user.id
 
+    # 게시판에 맞는 쪽만 채우고 다른 쪽은 null
     def get_feed(self, post):
+        if post.board != Post.Board.FEED:
+            return None
         return {
             "feed_type": post.feed_detail.feed_type,
             "completion_badge": get_completion_badge(post.feed_detail),
             "recipe": get_recipe_summary(post),
+        }
+
+    def get_share(self, post):
+        if post.board != Post.Board.SHARE:
+            return None
+        detail = post.share_detail
+        return {
+            "title": detail.title,
+            "share_type": detail.share_type,
+            "region": region_summary(detail.region),
+            "trade_status": detail.trade_status,
+            "item": get_share_item(detail),
         }
 
 

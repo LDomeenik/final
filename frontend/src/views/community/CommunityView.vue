@@ -4,23 +4,7 @@
 -->
 <template>
   <section class="feed mx-auto">
-    <div class="d-flex align-items-center justify-content-between mb-3">
-      <h1 class="h4 fw-bolder mb-0">커뮤니티</h1>
-      <BaseButton size="sm" :to="{ name: 'post-new' }">글쓰기</BaseButton>
-    </div>
-
-    <!-- 범위: 전체 글 / 팔로잉 -->
-    <ul class="nav nav-underline mb-3" aria-label="글 범위">
-      <li v-for="scope in SCOPES" :key="scope.label" class="nav-item">
-        <RouterLink
-          :to="{ query: { ...route.query, scope: scope.value } }"
-          :class="['nav-link', { active: route.query.scope === scope.value }]"
-          :aria-current="route.query.scope === scope.value ? 'page' : undefined"
-        >
-          {{ scope.label }}
-        </RouterLink>
-      </li>
-    </ul>
+    <CommunityHeader :write-link="{ name: 'post-new' }" />
 
     <!-- 글 종류 탭 -->
     <div class="d-flex gap-2 mb-3" role="group" aria-label="글 종류">
@@ -75,16 +59,11 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { fetchFeed } from '@/api/community'
 import BaseButton from '@/components/common/BaseButton.vue'
+import CommunityHeader from '@/components/community/CommunityHeader.vue'
 import FeedCard from '@/components/community/FeedCard.vue'
 
 const route = useRoute()
 const router = useRouter()
-
-// 글 범위 (value: API의 scope, 전체는 보내지 않음)
-const SCOPES = [
-  { label: '전체 글', value: undefined },
-  { label: '팔로잉', value: 'following' },
-]
 
 // 글 종류 탭 (value: API의 type, 전체는 보내지 않음)
 const TABS = [

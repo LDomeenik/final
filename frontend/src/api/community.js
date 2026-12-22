@@ -40,8 +40,29 @@ export async function createRecipePost(body) {
   return data
 }
 
+// GET /posts/share/ -> { results, next, has_next, region, region_required }
+// params: { region_code, trade_status, share_type, cursor } (region_code를 안 보내면 내 지역, all이면 전체)
+export async function fetchShares(params) {
+  const { data } = await client.get('/posts/share/', { params })
+  return data
+}
+
+// POST /posts/share/ -> 201 게시글 상세
+// body: { title, content, share_type, region_code, image_paths, item_id } (사진 0~5장, item_id는 선택)
+export async function createShare(body) {
+  const { data } = await client.post('/posts/share/', body)
+  return data
+}
+
+// POST /posts/{id}/trade-status/ -> { trade_status, item_status, score, badges_earned }
+// tradeStatus: open | reserved | done (done 이후에는 409, score는 점수가 없으면 null)
+export async function changeTradeStatus(id, tradeStatus) {
+  const { data } = await client.post(`/posts/${id}/trade-status/`, { trade_status: tradeStatus })
+  return data
+}
+
 // PATCH /posts/{id}/ -> 게시글 상세 (레시피 공유 글은 createRecipePost와 같은 양식 전체를 보냄)
-// body: { content, image_paths } 중 바꿀 값 (image_paths는 남길 사진까지 포함한 전체 목록)
+// body: { content, image_paths } 중 바꿀 값, 나눔 글은 title·share_type·region_code도 (image_paths는 남길 사진까지 포함한 전체 목록)
 export async function updatePost(id, body) {
   const { data } = await client.patch(`/posts/${id}/`, body)
   return data

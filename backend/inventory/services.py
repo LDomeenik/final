@@ -124,6 +124,21 @@ def get_active_items(user):
     )
 
 
+# 나눔 중인 재고 (거래가 끝나지 않은 나눔 글에 연결된 재고)
+def get_sharing_item_ids(user):
+    """
+    - user: 재고 주인 (User)
+    - 반환: 재고 ID 집합 (set[int])
+    """
+
+    items = InventoryItem.objects.filter(
+        user=user,
+        share_details__trade_status__in=["open", "reserved"],
+        share_details__post__is_deleted=False,
+    )
+    return set(items.values_list("item_id", flat=True))
+
+
 # 빈 칩 기준: 최근 며칠 안에 다 쓴 재료 그룹 (기능 명세 INV-04)
 RECENTLY_USED_DAYS = 14
 

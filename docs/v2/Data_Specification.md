@@ -783,7 +783,7 @@ Indexes:
 | **item_id** | BIGINT | N | FK | 재고 | |
 | **event_type** | VARCHAR(20) | N | | 이벤트 유형 | created / consumed / used_up / turned_off / shared / reverted |
 | **completion_id** | BIGINT | Y | FK | 연결된 레시피 완료 | consumed 시 |
-| **post_id** | BIGINT | Y | FK | 연결된 나눔 게시글 | shared 시 |
+| **post_id** | BIGINT | Y | FK | 연결된 나눔 게시글 | shared 시 (아직 만들지 않음, share_detail.item_id로 찾음) |
 | **reverted_event_id** | BIGINT | Y | FK | 취소 대상 이벤트 | reverted 시 |
 | **effective_date** | DATE | N | | 점수·집계 날짜 | reverted는 원래 이벤트 날짜 |
 | **created_at** | TIMESTAMPTZ | N | | 발생 시각 | |
@@ -1359,7 +1359,7 @@ Indexes:
 | **reason_text** | VARCHAR(100) | N | | 표시 사유 | 예: 임박 재료 2개 소진 (v2 예: 먼저 쓸 재료 2개 소진) |
 | **item_id** | BIGINT | Y | FK | 관련 재고 | 방치 감점 추적 (v2: 방치 감점 미사용) |
 | **inventory_event_id** | BIGINT | Y | FK | 출처 재고 이벤트 | |
-| **post_id** | BIGINT | Y | FK | 출처 나눔 게시글 | |
+| **post_id** | BIGINT | Y | FK | 출처 나눔 게시글 | 아직 만들지 않음 (inventory_event의 재고로 찾음) |
 | **reverted_score_event_id** | BIGINT | Y | FK | 취소 대상 점수 이벤트 | |
 | **created_at** | TIMESTAMPTZ | N | | 발생 시각 | |
 

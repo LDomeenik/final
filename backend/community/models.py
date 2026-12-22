@@ -1,18 +1,21 @@
 from django.conf import settings
 from django.db import models
 
+from accounts.models import Region
+from inventory.models import InventoryItem
 from recipes.models import Recipe, RecipeCompletion
 
 
 # 공통 게시글 (피드·나눔 게시판이 같이 씀)
 class Post(models.Model):
     """
-    게시판 공통 정보를 저장합니다. 게시판 전용 정보는 상세 테이블(FeedDetail)에 1:1로 둡니다.
+    게시판 공통 정보를 저장합니다.
+    게시판 전용 정보는 상세 테이블(FeedDetail, ShareDetail)에 1:1로 둡니다.
     삭제해도 행은 지우지 않고 is_deleted만 바꿉니다. (댓글 보존)
 
     - post_id: 게시글 식별자
     - author: 작성자 (DB 컬럼명: author_id)
-    - board: 게시판 (feed: 피드 / share: 나눔, 나눔은 COM-05·06에서 사용)
+    - board: 게시판 (feed: 피드 / share: 나눔)
     - content: 본문
     - is_deleted: 삭제 여부 (기본값: False)
     - deleted_at: 삭제 시각
@@ -99,6 +102,70 @@ class FeedDetail(models.Model):
 
     def __str__(self):
         return f"{self.post_id} · {self.get_feed_type_display()}"
+
+
+# 나눔 전용 정보 (나눔 / 교환)
+class ShareDetail(models.Model):
+    """
+    나눔 글의 제목·지역·거래 상태와 연결된 내 재고를 저장합니다.
+
+    - post: 게시글 (기본 키, DB 컬럼명: post_id)
+    - title: 제목
+    - share_type: 거래 방식 (give: 나눔 / exchange: 교환)
+    - region: 거래 지역 (DB 컬럼명: region_code)
+    - trade_status: 거래 상태 (open: 나눔중 ↔ reserved: 예약중 → done: 완료)
+    - item: 연결된 재고 (선택, DB 컬럼명: item_id)
+    - done_at: 거래 완료 시각
+    """
+
+    # 거래 방식
+    class ShareType(models.TextChoices):
+        GIVE = "give", "나눔"
+        EXCHANGE = "exchange", "교환"
+
+    # 거래 상태
+    class TradeStatus(models.TextChoices):
+        OPEN = "open", "나눔중"
+        RESERVED = "reserved", "예약중"
+        DONE = "done", "완료"
+
+    # 필드 정의
+    post = models.OneToOneField(
+        Post,
+        on_delete=models.CASCADE,
+        primary_key=True,
+        related_name="share_detail",
+    )
+    title = models.CharField(max_length=50)
+    share_type = models.CharField(max_length=10, choices=ShareType.choices)
+    region = models.ForeignKey(
+        Region,
+        on_delete=models.PROTECT,
+        db_column="region_code",
+        related_name="share_details",
+    )
+    trade_status = models.CharField(
+        max_length=10, choices=TradeStatus.choices, default=TradeStatus.OPEN
+    )
+    item = models.ForeignKey(
+        InventoryItem,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="share_details",
+    )
+    done_at = models.DateTimeField(null=True, blank=True)
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "share_detail"
+        indexes = [
+            # 지역·거래 상태별 목록용
+            models.Index(fields=["region", "trade_status"], name="idx_share_region_status"),
+        ]
+
+    def __str__(self):
+        return f"{self.post_id} · {self.title}"
 
 
 # 게시글 이미지 (글 하나에 최대 5장, 개수는 작성 API에서 확인)

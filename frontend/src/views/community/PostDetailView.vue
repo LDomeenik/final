@@ -4,8 +4,8 @@
 -->
 <template>
   <section class="post mx-auto">
-    <BaseButton variant="outline" size="sm" :to="{ name: 'community' }" class="mb-3">
-      피드로
+    <BaseButton variant="outline" size="sm" :to="listLink" class="mb-3">
+      {{ post?.share ? '나눔 목록으로' : '피드로' }}
     </BaseButton>
 
     <!-- 불러오는 중 / 실패 / 내용 -->
@@ -28,14 +28,22 @@
         v-if="post.images.length > 0"
         :key="post.post_id"
         :images="post.images"
-        :alt="`${post.author.nickname}님이 올린 요리 사진`"
+        :alt="`${post.author.nickname}님이 올린 사진`"
       />
 
       <div class="card-body">
-        <CompletionBadge :badge="post.feed.completion_badge" class="mb-2" />
+        <ShareInfo
+          v-if="post.share"
+          :post-id="post.post_id"
+          :share="post.share"
+          :is-mine="post.is_mine"
+          class="mb-3"
+          @changed="load(route.params.id)"
+        />
+        <CompletionBadge v-else :badge="post.feed.completion_badge" class="mb-2" />
         <p v-if="post.content" class="post-content mb-3">{{ post.content }}</p>
         <RouterLink
-          v-if="post.feed.recipe"
+          v-if="post.feed?.recipe"
           :to="{ name: 'recipe-detail', params: { id: post.feed.recipe.recipe_id } }"
           class="small fw-bold"
         >
@@ -46,6 +54,7 @@
             :post-id="post.post_id"
             :liked="post.is_reacted"
             :count="post.reaction_cnt"
+            :label="post.share ? '관심' : '좋아요'"
             @change="updateLike"
           />
           <span class="small text-body-secondary">댓글 {{ post.comment_cnt }}</span>
@@ -69,7 +78,8 @@
       @close="isDeleteOpen = false"
     >
       삭제한 글은 되돌릴 수 없어요.
-      <template v-if="post.feed.recipe_form">레시피 탭에서도 함께 사라져요.</template>
+      <template v-if="post.feed?.recipe_form">레시피 탭에서도 함께 사라져요.</template>
+      <template v-if="post.share?.item?.is_active">연결한 재료는 내 재료에 그대로 남아요.</template>
       <template #footer>
         <BaseButton variant="outline" :disabled="deleting" @click="isDeleteOpen = false">
           취소
@@ -92,6 +102,7 @@ import CommentSection from '@/components/community/CommentSection.vue'
 import CompletionBadge from '@/components/community/CompletionBadge.vue'
 import LikeButton from '@/components/community/LikeButton.vue'
 import PostImages from '@/components/community/PostImages.vue'
+import ShareInfo from '@/components/community/ShareInfo.vue'
 import { useToastStore } from '@/stores/toast'
 
 const route = useRoute()
@@ -104,11 +115,15 @@ const errorMessage = ref('')
 const isDeleteOpen = ref(false)
 const deleting = ref(false)
 
-// 레시피 공유 글은 수정 양식이 다름
-const editLink = computed(() => ({
-  name: post.value.feed.recipe_form ? 'recipe-post-edit' : 'post-edit',
-  params: { id: post.value.post_id },
-}))
+const listLink = computed(() => ({ name: post.value?.share ? 'share' : 'community' }))
+
+// 글 종류마다 수정 양식이 다름
+const editLink = computed(() => {
+  let name = 'post-edit'
+  if (post.value.share) name = 'share-edit'
+  else if (post.value.feed.recipe_form) name = 'recipe-post-edit'
+  return { name, params: { id: post.value.post_id } }
+})
 
 // 주소의 글 번호가 바뀔 때마다 다시 불러옴 (처음 열 때 포함)
 watch(() => route.params.id, load, { immediate: true })
@@ -117,7 +132,8 @@ async function load(id) {
   // 다른 화면으로 나갈 때도 번호가 바뀌므로 그때는 요청하지 않음
   if (route.name !== 'post-detail') return
 
-  loading.value = true
+  // 거래 상태를 바꾼 뒤 다시 불러올 때는 화면을 그대로 둠 (댓글 입력이 지워지지 않게)
+  if (String(post.value?.post_id) !== id) loading.value = true
   errorMessage.value = ''
   try {
     const data = await fetchPost(id)
@@ -142,7 +158,7 @@ async function remove() {
   try {
     await deletePost(post.value.post_id)
     toast.show('글을 삭제했어요')
-    router.replace({ name: 'community' })
+    router.replace(listLink.value)
   } catch (error) {
     toast.show(error.message, { type: 'warning' })
   } finally {

@@ -1,5 +1,5 @@
 """
-커뮤니티 API입니다. (COM-01·02·04·07·08)
+커뮤니티 API입니다. (COM-01~08)
 조회·저장은 services에 맡기고, 여기서는 요청과 응답만 다룹니다.
 """
 
@@ -9,7 +9,10 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .pagination import FeedPagination
+from accounts.serializers import region_summary
+
+from .models import Post
+from .pagination import FeedPagination, SharePagination
 from .recipe_post_serializers import RecipePostSerializer, get_recipe_form
 from .recipe_post_services import (
     create_recipe_post,
@@ -46,6 +49,15 @@ from .services import (
     update_comment,
     update_post,
 )
+from .share_serializers import (
+    ShareCreateSerializer,
+    ShareQuerySerializer,
+    ShareRowSerializer,
+    ShareUpdateSerializer,
+    TradeStatusSerializer,
+    UserPostQuerySerializer,
+)
+from .share_services import change_trade_status, create_share, get_shares, update_share
 
 
 # 피드 목록 (GET /posts/feed/, 최신순 10개씩)
@@ -58,10 +70,19 @@ def feed_list(request):
     return feed_response(request, posts)
 
 
-# 사용자의 피드 글 목록 (GET /users/{user_id}/posts/, 볼 수 없는 비공개 계정이면 빈 목록)
+# 사용자의 글 목록 (GET /users/{user_id}/posts/, board=feed / share)
 @api_view(["GET"])
 def user_post_list(request, user_id):
+    """
+    볼 수 없는 비공개 계정이면 피드는 빈 목록이고, 나눔 글은 그대로 보입니다.
+    """
+
     owner = get_object_or_404(get_user_model(), id=user_id)
+    query = UserPostQuerySerializer(data=request.query_params)
+    query.is_valid(raise_exception=True)
+
+    if query.validated_data["board"] == Post.Board.SHARE:
+        return share_response(request, get_shares(request.user).filter(author=owner))
     return feed_response(request, get_feed(request.user).filter(author=owner))
 
 
@@ -71,6 +92,43 @@ def feed_response(request, posts):
     page = paginator.paginate_queryset(posts, request)
     serializer = FeedCardSerializer(page, many=True, context={"request": request})
     return paginator.get_paginated_response(serializer.data)
+
+
+# 나눔 목록 (GET) · 나눔 글 작성 (POST), /posts/share/
+@api_view(["GET", "POST"])
+def share_list(request):
+    if request.method == "POST":
+        serializer = ShareCreateSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        post = create_share(request.user, serializer.validated_data)
+        return post_response(request, post.post_id, status.HTTP_201_CREATED)
+
+    query = ShareQuerySerializer(data=request.query_params, context={"request": request})
+    query.is_valid(raise_exception=True)
+
+    # 활동 지역이 없는 사용자는 전체 지역을 보여 주고, 화면에서 지역 설정을 안내
+    region = query.validated_data["region_code"]
+    response = share_response(request, get_shares(request.user, **query.get_filters()))
+    response.data["region"] = region_summary(region)
+    response.data["region_required"] = request.user.region is None
+    return response
+
+
+# 나눔 글 10개 응답
+def share_response(request, posts):
+    paginator = SharePagination()
+    page = paginator.paginate_queryset(posts, request)
+    serializer = ShareRowSerializer(page, many=True, context={"request": request})
+    return paginator.get_paginated_response(serializer.data)
+
+
+# 거래 상태 변경 (POST /posts/{post_id}/trade-status/)
+@api_view(["POST"])
+def trade_status(request, post_id):
+    post = get_my_post(request.user, post_id)
+    serializer = TradeStatusSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    return Response(change_trade_status(post, serializer.validated_data["trade_status"]))
 
 
 # 자랑 글에 연결할 수 있는 완료 기록 (GET /posts/feed/completions/, 최근 7일이라 나누지 않고 전부)
@@ -84,6 +142,9 @@ def linkable_completion_list(request):
 def post_response(request, post_id, status_code=status.HTTP_200_OK):
     post = get_visible_post(request.user, post_id)
     data = PostDetailSerializer(post, context={"request": request}).data
+
+    if post.board == Post.Board.SHARE:
+        return Response(data, status=status_code)
 
     # 내 레시피 공유 글이면 수정 화면에 채울 값도 함께 (아니면 null)
     data["feed"]["recipe_form"] = None
@@ -137,6 +198,14 @@ def post_detail(request, post_id):
         serializer = RecipePostSerializer(data=request.data, context={"request": request})
         serializer.is_valid(raise_exception=True)
         update_recipe_post(post, recipe, serializer.validated_data)
+        return post_response(request, post_id)
+
+    if post.board == Post.Board.SHARE:
+        serializer = ShareUpdateSerializer(
+            data=request.data, partial=True, context={"request": request, "post": post}
+        )
+        serializer.is_valid(raise_exception=True)
+        update_share(post, serializer.validated_data)
         return post_response(request, post_id)
 
     serializer = PostUpdateSerializer(
