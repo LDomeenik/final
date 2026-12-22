@@ -1,5 +1,5 @@
 /*
- * 캡처 API 함수 모음입니다. (INV-01)
+ * 캡처 API 함수 모음입니다. (INV-01·02)
  * 결제내역 캡처를 올리면 서버가 비전 LLM으로 품목·구매일을 읽어 돌려줍니다.
  */
 
@@ -24,5 +24,16 @@ export async function fetchCapture(id) {
 // POST /captures/{id}/retry/ -> 실패한 캡처를 저장된 원본으로 다시 인식
 export async function retryCapture(id) {
   const { data } = await client.post(`/captures/${id}/retry/`)
+  return data
+}
+
+// POST /captures/{id}/confirm/ -> { capture_id, status, created_items: [{ item_id, event_id, ... }], warnings }
+// purchaseDate: 'YYYY-MM-DD', items: 캡처의 모든 품목 (제외한 품목도 포함)
+//   [{ capture_item_id, is_excluded, ingredient_id 또는 group_id }]
+export async function confirmCapture(id, purchaseDate, items) {
+  const { data } = await client.post(`/captures/${id}/confirm/`, {
+    purchase_date: purchaseDate,
+    items,
+  })
   return data
 }
