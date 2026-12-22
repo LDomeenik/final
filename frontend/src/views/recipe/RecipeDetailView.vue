@@ -1,7 +1,7 @@
 <!--
   레시피 상세 화면입니다. (REC-03, 비회원도 볼 수 있음)
   보유 표시와 "내 재료 N/M"은 로그인했을 때만 응답에 들어 있습니다.
-  TODO(REC-01): 추천에서 들어온 경우 추천 이유 표시·클릭 기록
+  추천 카드(REC-01)에서 들어오면(?impression_id=) 추천 이유를 보여 주고 클릭을 기록합니다.
 -->
 <template>
   <section>
@@ -34,6 +34,10 @@
           <!-- 비회원은 total_cnt가 null이라 표시하지 않음 -->
           <p v-if="recipe.total_cnt" class="fw-bold mb-0">
             내 재료 {{ recipe.owned_cnt }}/{{ recipe.total_cnt }}
+          </p>
+          <!-- 추천에서 들어온 경우만 -->
+          <p v-if="recipe.recommendation" class="recommend-reason rounded-3 px-3 py-2 mt-3 mb-0">
+            <span class="fw-bold">추천 이유</span> {{ recipe.recommendation.reason }}
           </p>
 
           <!-- 삭제된 레시피는 요리 완료를 할 수 없음 -->
@@ -96,7 +100,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { fetchRecipe } from '@/api/recipes'
+import { fetchRecipe, recordImpressionClick } from '@/api/recipes'
 import BaseButton from '@/components/common/BaseButton.vue'
 import { useToastStore } from '@/stores/toast'
 
@@ -130,13 +134,20 @@ async function load(id) {
   loading.value = true
   errorMessage.value = ''
   try {
-    recipe.value = await fetchRecipe(id)
+    recipe.value = await fetchRecipe(id, route.query.impression_id)
+    recordClick()
   } catch (error) {
     // 없는 번호면 서버 문구 대신 화면에 맞는 문구
     errorMessage.value = error.status === 404 ? '레시피를 찾을 수 없어요' : error.message
   } finally {
     loading.value = false
   }
+}
+
+// 추천에서 들어온 경우 클릭 기록 (실패해도 화면에는 영향이 없어서 알리지 않음)
+function recordClick() {
+  const recommendation = recipe.value.recommendation
+  if (recommendation) recordImpressionClick(recommendation.impression_id).catch(() => {})
 }
 
 // 재료 옆 표시 (없으면 null)
@@ -155,7 +166,12 @@ function complete() {
     router.push({ name: 'login', query: { redirect: route.fullPath } })
     return
   }
-  router.push({ name: 'recipe-complete', params: { id: recipe.value.recipe_id } })
+  // 추천에서 들어왔으면 노출 번호도 넘김 (추천이 요리로 이어졌는지 기록하는 데 씀)
+  router.push({
+    name: 'recipe-complete',
+    params: { id: recipe.value.recipe_id },
+    query: { impression_id: recipe.value.recommendation?.impression_id },
+  })
 }
 </script>
 
@@ -166,6 +182,10 @@ function complete() {
   height: 280px;
   object-fit: cover;
   background: var(--color-avatar-bg);
+}
+
+.recommend-reason {
+  background: var(--color-primary-soft);
 }
 
 /* 조리 순서 이미지: 글이 길어도 줄어들지 않게 크기 고정 */

@@ -15,8 +15,9 @@ export async function fetchRecipes(params) {
 
 // GET /recipes/{id}/ -> 레시피 상세
 // 비회원이면 owned_cnt·total_cnt와 재료의 owned_status가 null, can_complete는 false
-export async function fetchRecipe(id) {
-  const { data } = await client.get(`/recipes/${id}/`)
+// impressionId: 추천 카드에서 들어온 경우만 (응답의 recommendation에 추천 이유, 아니면 null)
+export async function fetchRecipe(id, impressionId) {
+  const { data } = await client.get(`/recipes/${id}/`, { params: { impression_id: impressionId } })
   return data
 }
 
@@ -25,6 +26,11 @@ export async function fetchRecipe(id) {
 export async function createRecommendation(trigger) {
   const { data } = await client.post('/recommendations/', { trigger })
   return data
+}
+
+// POST /recommendations/impressions/{id}/click/ -> 204 (추천에서 상세로 들어왔음을 기록)
+export async function recordImpressionClick(impressionId) {
+  await client.post(`/recommendations/impressions/${impressionId}/click/`)
 }
 
 // GET /recipes/{id}/completion-preview/ -> { recipe_id, recipe_name, impression_id, ingredients }
