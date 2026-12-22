@@ -1,0 +1,518 @@
+[
+  {
+    "model": "accounts.user",
+    "fields": {
+      "email": "mina@fridge.example",
+      "password": "!",
+      "nickname": "미나네부엌",
+      "bio": "퇴근하고 30분 요리",
+      "is_public": true,
+      "is_active": true,
+      "date_joined": "2026-12-10T10:00:00+09:00"
+    }
+  },
+  {
+    "model": "accounts.user",
+    "fields": {
+      "email": "joonho@fridge.example",
+      "password": "!",
+      "nickname": "자취생준호",
+      "bio": "자취 3년 차",
+      "is_public": true,
+      "is_active": true,
+      "date_joined": "2026-12-10T10:00:00+09:00"
+    }
+  },
+  {
+    "model": "accounts.user",
+    "fields": {
+      "email": "sora@fridge.example",
+      "password": "!",
+      "nickname": "소라의한끼",
+      "bio": "냉털이 취미예요",
+      "is_public": true,
+      "is_active": true,
+      "date_joined": "2026-12-10T10:00:00+09:00"
+    }
+  },
+  {
+    "model": "accounts.user",
+    "fields": {
+      "email": "taeyang@fridge.example",
+      "password": "!",
+      "nickname": "태양식탁",
+      "bio": "주말에 몰아서 만들어요",
+      "is_public": true,
+      "is_active": true,
+      "date_joined": "2026-12-10T10:00:00+09:00"
+    }
+  },
+  {
+    "model": "recipes.recipecompletion",
+    "pk": 9001,
+    "fields": {
+      "user": [
+        "taeyang@fridge.example"
+      ],
+      "recipe": 467,
+      "request_key": "e898989f-d4cf-5d5b-b2dd-cbacca63b604",
+      "use_first_used_cnt": 2,
+      "created_at": "2026-12-13T11:40:00+09:00"
+    }
+  },
+  {
+    "model": "recipes.recipecompletion",
+    "pk": 9003,
+    "fields": {
+      "user": [
+        "sora@fridge.example"
+      ],
+      "recipe": 608,
+      "request_key": "9da9ff62-ee88-5afa-8fb9-b25332e46488",
+      "use_first_used_cnt": 1,
+      "created_at": "2026-12-15T07:10:00+09:00"
+    }
+  },
+  {
+    "model": "recipes.recipecompletion",
+    "pk": 9004,
+    "fields": {
+      "user": [
+        "joonho@fridge.example"
+      ],
+      "recipe": 1096,
+      "request_key": "a7cff451-7f20-5b60-a6cd-74d4e2900780",
+      "use_first_used_cnt": 0,
+      "created_at": "2026-12-16T20:05:00+09:00"
+    }
+  },
+  {
+    "model": "recipes.recipecompletion",
+    "pk": 9005,
+    "fields": {
+      "user": [
+        "mina@fridge.example"
+      ],
+      "recipe": 956,
+      "request_key": "1a90f8e8-e3c2-5fbf-86e0-c970c96699da",
+      "use_first_used_cnt": 3,
+      "created_at": "2026-12-17T19:15:00+09:00"
+    }
+  },
+  {
+    "model": "recipes.recipecompletion",
+    "pk": 9006,
+    "fields": {
+      "user": [
+        "taeyang@fridge.example"
+      ],
+      "recipe": 276,
+      "request_key": "315d709a-cb4e-521f-a9cc-87c14dd206da",
+      "use_first_used_cnt": 2,
+      "created_at": "2026-12-18T18:50:00+09:00"
+    }
+  },
+  {
+    "model": "recipes.recipecompletion",
+    "pk": 9008,
+    "fields": {
+      "user": [
+        "sora@fridge.example"
+      ],
+      "recipe": 292,
+      "request_key": "398cc2e7-6739-5fa0-b949-7e815f22cb3e",
+      "use_first_used_cnt": 2,
+      "created_at": "2026-12-20T17:45:00+09:00"
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 9001,
+    "fields": {
+      "author": [
+        "taeyang@fridge.example"
+      ],
+      "board": "feed",
+      "content": "주말 점심은 파프리카볶음밥이요. 색깔별로 하나씩 남은 파프리카를 다 털었더니 냉장고 야채칸이 텅 비었어요. 속이 다 시원하네요.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-13T12:40:00+09:00",
+      "updated_at": "2026-12-13T12:40:00+09:00"
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 9002,
+    "fields": {
+      "author": [
+        "mina@fridge.example"
+      ],
+      "board": "feed",
+      "content": "오늘 저녁은 그냥 있는 걸로 비빔밥! 레시피 없이 손 가는 대로 했는데 제일 맛있는 건 왜일까요.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-14T19:25:00+09:00",
+      "updated_at": "2026-12-14T19:25:00+09:00"
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 9003,
+    "fields": {
+      "author": [
+        "sora@fridge.example"
+      ],
+      "board": "feed",
+      "content": "아침부터 미역국 한 냄비 끓였어요. 황태가 반 봉지 남아 있던 걸 드디어 썼습니다. 국물이 진해서 밥 말아 먹기 딱 좋아요.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-15T08:10:00+09:00",
+      "updated_at": "2026-12-15T08:10:00+09:00"
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 9004,
+    "fields": {
+      "author": [
+        "joonho@fridge.example"
+      ],
+      "board": "feed",
+      "content": "자취생 필살기 계란말이. 세 번 만에 처음으로 안 터졌어요!!",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-16T21:05:00+09:00",
+      "updated_at": "2026-12-16T21:05:00+09:00"
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 9005,
+    "fields": {
+      "author": [
+        "mina@fridge.example"
+      ],
+      "board": "feed",
+      "content": "두부 유통기한이 오늘내일해서 급하게 볶음밥으로 변신시켰어요. 두부를 먼저 바싹 볶아서 물기를 날리는 게 포인트예요. 당근이랑 양파도 자투리로 남은 걸 다 넣었더니 생각보다 양이 많아져서 내일 점심 도시락까지 해결했습니다. 냉장고 파먹기 이번 주도 성공!",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-17T20:15:00+09:00",
+      "updated_at": "2026-12-17T20:15:00+09:00"
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 9006,
+    "fields": {
+      "author": [
+        "taeyang@fridge.example"
+      ],
+      "board": "feed",
+      "content": "해물토마토김치찌개라니 이름만 듣고 반신반의했는데, 토마토가 들어가니까 국물이 훨씬 깔끔해요. 김치가 좀 시었을 때 해 보세요.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-18T19:50:00+09:00",
+      "updated_at": "2026-12-18T19:50:00+09:00"
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 9007,
+    "fields": {
+      "author": [
+        "joonho@fridge.example"
+      ],
+      "board": "feed",
+      "content": "토요일 점심. 냉동실에 있던 식빵으로 프렌치토스트 했어요. 우유 조금 남은 것도 같이 처리 완료.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-19T13:30:00+09:00",
+      "updated_at": "2026-12-19T13:30:00+09:00"
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 9008,
+    "fields": {
+      "author": [
+        "sora@fridge.example"
+      ],
+      "board": "feed",
+      "content": "추운 날엔 된장찌개죠. 순두부 넣으니까 부드러워서 아이도 잘 먹네요.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-20T18:45:00+09:00",
+      "updated_at": "2026-12-20T18:45:00+09:00"
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 9009,
+    "fields": {
+      "author": [
+        "mina@fridge.example"
+      ],
+      "board": "feed",
+      "content": "일주일치 반찬 만들기 끝.\n\n- 시금치나물\n- 감자조림\n- 멸치볶음\n\n이번 주는 배달 안 시키는 게 목표예요.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-21T12:20:00+09:00",
+      "updated_at": "2026-12-21T12:20:00+09:00"
+    }
+  },
+  {
+    "model": "community.post",
+    "pk": 9010,
+    "fields": {
+      "author": [
+        "joonho@fridge.example"
+      ],
+      "board": "feed",
+      "content": "룸메랑 남은 재료 전부 꺼내서 전골 해 먹었어요. 설거지는 가위바위보로 졌습니다.",
+      "is_deleted": false,
+      "deleted_at": null,
+      "created_at": "2026-12-21T20:40:00+09:00",
+      "updated_at": "2026-12-21T20:40:00+09:00"
+    }
+  },
+  {
+    "model": "community.feeddetail",
+    "pk": 9001,
+    "fields": {
+      "feed_type": "brag",
+      "completion": 9001,
+      "recipe": 467
+    }
+  },
+  {
+    "model": "community.feeddetail",
+    "pk": 9002,
+    "fields": {
+      "feed_type": "brag",
+      "completion": null,
+      "recipe": null
+    }
+  },
+  {
+    "model": "community.feeddetail",
+    "pk": 9003,
+    "fields": {
+      "feed_type": "brag",
+      "completion": 9003,
+      "recipe": 608
+    }
+  },
+  {
+    "model": "community.feeddetail",
+    "pk": 9004,
+    "fields": {
+      "feed_type": "brag",
+      "completion": 9004,
+      "recipe": 1096
+    }
+  },
+  {
+    "model": "community.feeddetail",
+    "pk": 9005,
+    "fields": {
+      "feed_type": "brag",
+      "completion": 9005,
+      "recipe": 956
+    }
+  },
+  {
+    "model": "community.feeddetail",
+    "pk": 9006,
+    "fields": {
+      "feed_type": "brag",
+      "completion": 9006,
+      "recipe": 276
+    }
+  },
+  {
+    "model": "community.feeddetail",
+    "pk": 9007,
+    "fields": {
+      "feed_type": "brag",
+      "completion": null,
+      "recipe": null
+    }
+  },
+  {
+    "model": "community.feeddetail",
+    "pk": 9008,
+    "fields": {
+      "feed_type": "brag",
+      "completion": 9008,
+      "recipe": 292
+    }
+  },
+  {
+    "model": "community.feeddetail",
+    "pk": 9009,
+    "fields": {
+      "feed_type": "brag",
+      "completion": null,
+      "recipe": null
+    }
+  },
+  {
+    "model": "community.feeddetail",
+    "pk": 9010,
+    "fields": {
+      "feed_type": "brag",
+      "completion": null,
+      "recipe": null
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9001,
+    "fields": {
+      "post": 9001,
+      "image_path": "uploads/post/seed/01.png",
+      "sort_order": 1,
+      "created_at": "2026-12-13T12:40:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9002,
+    "fields": {
+      "post": 9002,
+      "image_path": "uploads/post/seed/02.png",
+      "sort_order": 1,
+      "created_at": "2026-12-14T19:25:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9003,
+    "fields": {
+      "post": 9003,
+      "image_path": "uploads/post/seed/03.png",
+      "sort_order": 1,
+      "created_at": "2026-12-15T08:10:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9004,
+    "fields": {
+      "post": 9003,
+      "image_path": "uploads/post/seed/04.png",
+      "sort_order": 2,
+      "created_at": "2026-12-15T08:10:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9005,
+    "fields": {
+      "post": 9004,
+      "image_path": "uploads/post/seed/05.png",
+      "sort_order": 1,
+      "created_at": "2026-12-16T21:05:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9006,
+    "fields": {
+      "post": 9005,
+      "image_path": "uploads/post/seed/06.png",
+      "sort_order": 1,
+      "created_at": "2026-12-17T20:15:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9007,
+    "fields": {
+      "post": 9005,
+      "image_path": "uploads/post/seed/07.png",
+      "sort_order": 2,
+      "created_at": "2026-12-17T20:15:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9008,
+    "fields": {
+      "post": 9005,
+      "image_path": "uploads/post/seed/08.png",
+      "sort_order": 3,
+      "created_at": "2026-12-17T20:15:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9009,
+    "fields": {
+      "post": 9006,
+      "image_path": "uploads/post/seed/09.png",
+      "sort_order": 1,
+      "created_at": "2026-12-18T19:50:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9010,
+    "fields": {
+      "post": 9007,
+      "image_path": "uploads/post/seed/10.png",
+      "sort_order": 1,
+      "created_at": "2026-12-19T13:30:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9011,
+    "fields": {
+      "post": 9008,
+      "image_path": "uploads/post/seed/11.png",
+      "sort_order": 1,
+      "created_at": "2026-12-20T18:45:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9012,
+    "fields": {
+      "post": 9008,
+      "image_path": "uploads/post/seed/12.png",
+      "sort_order": 2,
+      "created_at": "2026-12-20T18:45:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9013,
+    "fields": {
+      "post": 9009,
+      "image_path": "uploads/post/seed/13.png",
+      "sort_order": 1,
+      "created_at": "2026-12-21T12:20:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9014,
+    "fields": {
+      "post": 9009,
+      "image_path": "uploads/post/seed/14.png",
+      "sort_order": 2,
+      "created_at": "2026-12-21T12:20:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9015,
+    "fields": {
+      "post": 9010,
+      "image_path": "uploads/post/seed/15.png",
+      "sort_order": 1,
+      "created_at": "2026-12-21T20:40:00+09:00"
+    }
+  }
+]
