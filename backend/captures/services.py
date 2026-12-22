@@ -16,13 +16,13 @@ from pydantic import ValidationError
 from rest_framework import serializers
 
 from common.exceptions import ConflictError, DuplicateCapture, InvalidFile
-from ingredients.models import Ingredient, ProductAlias
+from ingredients.models import Ingredient, IngredientGroup, ProductAlias
 from inventory.models import InventoryItem
 from inventory.services import create_inventory_items
 
 from .llm import RecognizeError, call_vision_llm
 from .models import Capture, CaptureItem
-from .prompts import PROMPT_VERSION
+from .prompts import PROMPT_VERSION, build_system_prompt
 from .schemas import RecognizedCapture
 
 # 상품명 끝의 개수 (쉼표·하이픈 뒤의 "1개", "2팩", "1개입" 등)
@@ -44,10 +44,6 @@ IMAGE_KEEP_DAYS = timedelta(days=7)
 # 상품명에 이 말이 있으면 냉동 (LLM이 냉동 표시를 놓쳤을 때 대비)
 FROZEN_KEYWORD = "냉동"
 
-# 재료 이름 찾기용: 브랜드 괄호, 단어 경계 글자
-BRAND = re.compile(r"\[[^\]]*\]")
-WORD_EDGE = re.compile(r"[\s,()/·]")
-
 
 # 상품명 다듬기: 상품 별칭(product_alias) 비교와 중복 판정에 쓰는 값
 def normalize_product_name(raw):
@@ -67,61 +63,50 @@ def normalize_product_name(raw):
     return trimmed or name
 
 
-# 상품명 → 표준 재료 이름 (상품명 안에 들어 있는 재료 이름 중 하나, 없으면 None)
-def match_ingredient_name(product_name, ingredient_names):
+# 프롬프트에 넣을 재료 그룹 목록
+def get_group_choices():
     """
-    - product_name: 상품명 원문
-    - ingredient_names: 표준 재료 이름 목록
-    - 반환: 고른 재료 이름 또는 None
-
-    규칙 (실험 캡처 13장의 상품명으로 정함)
-    - pg_trgm 유사도는 "무항생제 → 무", "떡갈비 → 떡"처럼 잘못 골라서 쓰지 않음
-    - 브랜드 괄호([풀무원] 등)는 지우고 봄
-    - 긴 이름 먼저 (소고기등심 > 소고기), 길이가 같으면 뒤에 나온 이름 (우유 듬뿍 식빵 → 식빵)
-    - 한 글자 이름(무·밤·떡 등)은 앞뒤가 띄어쓰기·쉼표·괄호인 따로 떨어진 단어일 때만
+    - 반환: [(분류, 그룹 이름), ...] (분류·이름순이라 같은 목록이면 프롬프트도 같음)
     """
 
-    text = f" {BRAND.sub(' ', product_name)} "
-    best = None  # ((이름 길이, 위치), 이름)
-    for name in ingredient_names:
-        if not name:
-            continue
-        for found in re.finditer(re.escape(name), text):
-            if len(name) == 1 and not (
-                WORD_EDGE.match(text[found.start() - 1]) and WORD_EDGE.match(text[found.end()])
-            ):
-                continue
-            key = (len(name), found.start())
-            if best is None or key > best[0]:
-                best = (key, name)
-    return best[1] if best else None
+    return list(
+        IngredientGroup.objects.order_by("category", "group_name").values_list(
+            "category", "group_name"
+        )
+    )
 
 
-# 상품명 목록 → 표준 재료 목록 (같은 순서, 못 찾으면 None)
-def predict_ingredients(product_names):
+# 품목 목록 → 표준 재료 목록 (같은 순서, 못 찾으면 None)
+def predict_ingredients(items):
     """
+    - items: [(상품명, LLM이 고른 재료 그룹 이름 또는 None), ...]
+
     1. 상품 별칭(product_alias)에 다듬은 상품명이 있으면 그 재료 (사용자가 확정한 매핑)
-    2. 없으면 상품명에 들어 있는 재료 이름 (match_ingredient_name)
+    2. 없으면 LLM이 고른 그룹의 대표 재료 (get_representative_ingredient와 같은 기준)
+    3. LLM이 고르지 않았거나 목록에 없는 이름이면 None (확인 화면에서 직접 선택)
     쿼리는 품목 수와 상관없이 2번 (별칭 1번, 표준 재료 1번)
     """
 
-    normalized = [normalize_product_name(name) for name in product_names]
+    names = [normalize_product_name(product_name) for product_name, _ in items]
     aliases = {
         alias.alias_text: alias.ingredient
-        for alias in ProductAlias.objects.filter(alias_text__in=normalized).select_related(
-            "ingredient"
-        )
+        for alias in ProductAlias.objects.filter(alias_text__in=names).select_related("ingredient")
     }
-    ingredients = {item.ingredient_name: item for item in Ingredient.objects.all()}
 
-    predicted = []
-    for raw, key in zip(product_names, normalized, strict=True):
-        if key in aliases:
-            predicted.append(aliases[key])
-        else:
-            name = match_ingredient_name(raw, ingredients)
-            predicted.append(ingredients[name] if name else None)
-    return predicted
+    # 그룹의 대표 재료: 그룹과 이름이 같은 재료, 없으면 먼저 등록한 재료
+    representatives = {}
+    ingredients = Ingredient.objects.filter(
+        group__group_name__in={group for _, group in items if group}
+    ).select_related("group")
+    for ingredient in ingredients.order_by("ingredient_id"):
+        group_name = ingredient.group.group_name
+        if group_name not in representatives or ingredient.ingredient_name == group_name:
+            representatives[group_name] = ingredient
+
+    return [
+        aliases.get(name) or representatives.get(group)
+        for name, (_, group) in zip(names, items, strict=True)
+    ]
 
 
 # LLM 응답 글자 → 검증된 인식 결과 (코드 블록으로 감싸 오면 벗겨 냄)
@@ -159,7 +144,9 @@ def recognize_capture(capture, image_bytes, mime, today=None):
 
     # LLM 호출은 트랜잭션 밖에서 (응답을 기다리는 몇 초 동안 DB를 잡고 있지 않게)
     try:
-        result = parse_recognition(call_vision_llm(image_bytes, mime, today), today)
+        system_prompt = build_system_prompt(get_group_choices())
+        text = call_vision_llm(image_bytes, mime, today, system_prompt)
+        result = parse_recognition(text, today)
     except RecognizeError as error:
         with transaction.atomic():
             capture.items.all().delete()
@@ -172,8 +159,8 @@ def recognize_capture(capture, image_bytes, mime, today=None):
         return capture
 
     # 식재료만 재료를 예측 (식재료가 아닌 품목은 확인 화면에서 제외로 시작)
-    food_names = [item.product_name for item in result.items if item.is_food]
-    predicted = iter(predict_ingredients(food_names))
+    foods = [(item.product_name, item.group) for item in result.items if item.is_food]
+    predicted = iter(predict_ingredients(foods))
 
     with transaction.atomic():
         capture.items.all().delete()  # 재시도면 이전 결과를 지움

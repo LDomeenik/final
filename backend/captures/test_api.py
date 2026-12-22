@@ -36,7 +36,7 @@ LLM_RESPONSE = json.dumps(
         "platform": "coupang",
         "purchase_date": "2026-12-18",
         "items": [
-            {"product_name": "국내산 양파, 300g, 3개", "is_food": True},
+            {"product_name": "국내산 양파, 300g, 3개", "is_food": True, "group": "양파"},
             {"product_name": "키친타월 (130매 X 6롤)", "is_food": False},
         ],
     },
