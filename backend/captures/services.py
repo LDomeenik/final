@@ -1,5 +1,5 @@
 """
-캡처 인식(INV-01) 계산·저장 로직입니다.
+캡처 인식(INV-01)과 확정(INV-02) 계산·저장 로직입니다.
 """
 
 import hashlib
@@ -13,9 +13,11 @@ from django.core.files.storage import default_storage
 from django.db import transaction
 from django.utils import timezone
 from pydantic import ValidationError
+from rest_framework import serializers
 
 from common.exceptions import ConflictError, DuplicateCapture, InvalidFile
 from ingredients.models import Ingredient, ProductAlias
+from inventory.services import create_inventory_items
 
 from .llm import RecognizeError, call_vision_llm
 from .models import Capture, CaptureItem
@@ -260,6 +262,101 @@ def retry_capture(capture, today=None):
         data = file.read()
     mime = next(mime for mime, _, matches in IMAGE_SIGNATURES if matches(data))
     return recognize_capture(capture, data, mime, today=today)
+
+
+# 확정한 상품명 → 표준 재료를 상품 별칭(product_alias)에 누적
+@transaction.atomic
+def record_alias(raw_product_name, ingredient):
+    """
+    - raw_product_name: 상품명 원문 (다듬은 상품명으로 저장)
+    - ingredient: 사용자가 확정한 표준 재료
+
+    별칭은 모든 사용자가 같이 쓰므로, 한 번의 다른 선택으로 바로 바뀌지 않게 횟수로 정함
+    - 처음 보는 상품명: 새로 만들고 1회
+    - 같은 재료: +1
+    - 다른 재료: -1, 0이 되면 새 재료로 바꾸고 1회
+    """
+
+    alias, is_new = ProductAlias.objects.select_for_update().get_or_create(
+        alias_text=normalize_product_name(raw_product_name),
+        defaults={
+            "ingredient": ingredient,
+            "source": ProductAlias.Source.USER,
+            "confirmed_count": 1,
+        },
+    )
+    if is_new:
+        return
+
+    if alias.ingredient_id == ingredient.pk:
+        alias.confirmed_count += 1
+    elif alias.confirmed_count > 1:
+        alias.confirmed_count -= 1
+    else:
+        alias.ingredient = ingredient
+        alias.source = ProductAlias.Source.USER
+        alias.confirmed_count = 1
+    alias.save(update_fields=["ingredient", "source", "confirmed_count"])
+
+
+# 인식 결과 확정 → 재고 저장 (POST /captures/{id}/confirm/)
+@transaction.atomic
+def confirm_capture(capture, purchase_date, items):
+    """
+    - capture: 내 캡처 (주인 확인은 뷰에서 마침)
+    - purchase_date: 사용자가 확인한 구매일 (재고의 넣은 날짜)
+    - items: [{capture_item_id, is_excluded, ingredient}], 제외한 품목은 ingredient 없음
+    - 반환: 만든 재고 목록 (list[InventoryItem], 제외한 품목은 빠짐)
+    - 인식 완료 상태가 아니면 ConflictError (409), 품목이 캡처와 다르면 ValidationError (400)
+
+    하나의 트랜잭션: 중간에 실패하면 재고·별칭·확정값이 모두 저장되지 않음
+    """
+
+    # 캡처 행을 잠그면서 다시 읽기 (인자로 받은 capture의 status는 잠그기 전 값이라 믿지 않음)
+    locked = Capture.objects.select_for_update().get(pk=capture.pk)
+    if locked.status != Capture.Status.RECOGNIZED:
+        raise ConflictError("이미 저장했거나 저장할 수 없는 캡처예요.")
+
+    # 캡처의 모든 품목이 한 번씩 왔는지 (정렬한 목록끼리 비교해야 중복도 걸림)
+    lines = {line.pk: line for line in locked.items.all()}
+    if sorted(row["capture_item_id"] for row in items) != sorted(lines):
+        raise serializers.ValidationError(
+            {"items": ["캡처의 품목과 맞지 않아요. 새로고침한 뒤 다시 시도해 주세요."]}
+        )
+
+    # 품목마다 확정값 저장 (predicted_*는 인식 평가에 쓰므로 고치지 않음)
+    included = []
+    for row in items:
+        line = lines[row["capture_item_id"]]
+        line.is_excluded = row["is_excluded"]
+        line.confirmed_ingredient = None if line.is_excluded else row["ingredient"]
+        line.save(update_fields=["is_excluded", "confirmed_ingredient"])
+        if not line.is_excluded:
+            included.append(line)
+
+    # 재고 + created 이벤트 (재료 직접 추가와 같은 함수)
+    created_items = create_inventory_items(
+        locked.user,
+        [
+            {
+                "ingredient": line.confirmed_ingredient,
+                "purchase_date": purchase_date,
+                "capture_item": line,
+            }
+            for line in included
+        ],
+    )
+
+    # 별칭 누적: 항상 같은 순서로 잠가서 동시에 저장해도 서로 기다리다 멈추지 않게
+    for line in sorted(included, key=lambda line: normalize_product_name(line.raw_product_name)):
+        record_alias(line.raw_product_name, line.confirmed_ingredient)
+
+    # 캡처 확정 (confirmed_at은 7일 뒤 원본 삭제의 기준)
+    locked.status = Capture.Status.CONFIRMED
+    locked.purchase_date = purchase_date
+    locked.confirmed_at = timezone.now()
+    locked.save(update_fields=["status", "purchase_date", "confirmed_at"])
+    return created_items
 
 
 # 확정 후 7일 지난 캡처 원본 삭제 (관리 명령 purge_capture_images, BAT-04)
