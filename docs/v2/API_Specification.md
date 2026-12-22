@@ -577,7 +577,6 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - `is_food = false`는 확인 화면에서 기본 제외 상태
 - `warnings`
   - `no_items_found`: 품목을 하나도 찾지 못함 (`items = []`) → 화면에서 직접 추가 버튼
-  - `possible_duplicate_order`: v1은 구매처·구매일·총 결제 금액 기준, v2는 금액을 인식하지 않으므로 판정 기준 추후 결정
 
 **Response `201`** (인식 실패, 이미지는 저장됨)
 
@@ -621,7 +620,6 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 
 ```json
 {
-  "platform": "coupang",
   "purchase_date": "2026-11-26",
   "items": [
     { "capture_item_id": 501, "is_excluded": false, "ingredient_id": 3 },
@@ -635,7 +633,8 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 | purchase_date | O | 오늘 또는 그 이전 날짜 (미래 날짜 불가) |
 | items[] | O | 캡처의 모든 capture_item을 빠짐없이 포함 |
 | items[].is_excluded | O | `true`면 나머지 필드 생략 가능 |
-| items[].ingredient_id | 제외 안 함이면 O | 표준 재료 (확인 화면은 그룹 검색으로 고르고 그룹의 대표 표준 재료 ID를 보냄) |
+| items[].ingredient_id | 제외 안 함이면 `group_id`와 둘 중 하나 | 표준 재료 (예측한 재료를 그대로 쓸 때) |
+| items[].group_id | 제외 안 함이면 `ingredient_id`와 둘 중 하나 | 재료 그룹 (검색으로 바꿨을 때), 그룹의 대표 표준 재료로 저장 |
 
 - v2 제외 필드: `order_discount_amount`, `delivery_fee`, `items[].quantity`, `unit`, `price`, `storage` (와도 무시, 0.4 참고)
 - 할인·배송비의 식재료 몫 계산은 v2 제외
@@ -657,7 +656,7 @@ DRF 기본 Throttling으로 설정합니다. 값은 개발하면서 조정합니
 - v2 제외 필드: `food_discount_amount`, `food_delivery_fee`, `created_items[].expiry`, `most_urgent`
 - `warnings`
   - `amount_mismatch`: v2 제외 (금액 검증 없음)
-  - `possible_duplicate_order`: 같은 주문으로 보이는 확정 캡처가 있음 (저장은 됨, 판정 기준 추후 결정)
+  - `possible_duplicate_order`: 구매일과 품목(다듬은 상품명, 제외 품목 빼고)이 모두 같은 확정 캡처가 있음 (저장은 됨)
 - **Errors**: `400 validation_error` (재료 미선택 품목, 미래 구매일), `409 conflict` (이미 확정·실패 상태)
 
 #### `POST /inventory-items/`: 재료 직접 추가 (INV-03)

@@ -1,6 +1,6 @@
 """
-캡처 API입니다. (INV-01)
-입력 확인·저장·인식은 services에 맡기고, 여기서는 요청과 응답만 다룹니다.
+캡처 API입니다. (INV-01·02)
+입력 확인·저장·인식·확정은 services에 맡기고, 여기서는 요청과 응답만 다룹니다.
 """
 
 from django.db.models import Prefetch
@@ -11,8 +11,8 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
 from .models import Capture, CaptureItem
-from .serializers import CaptureSerializer, CaptureUploadSerializer
-from .services import retry_capture, upload_capture
+from .serializers import CaptureConfirmSerializer, CaptureSerializer, CaptureUploadSerializer
+from .services import confirm_capture, has_same_order, retry_capture, upload_capture
 
 # 품목과 재료(그룹 이름까지)를 한 번에 불러오기
 ITEMS = Prefetch(
@@ -61,3 +61,31 @@ def capture_detail(request, capture_id):
 def capture_retry(request, capture_id):
     capture = retry_capture(get_my_capture(request, capture_id))
     return capture_response(request, capture)
+
+
+# 인식 결과 확정·재고 저장 (POST /captures/{id}/confirm/)
+@api_view(["POST"])
+def capture_confirm(request, capture_id):
+    capture = get_my_capture(request, capture_id)
+    serializer = CaptureConfirmSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+
+    created_items = confirm_capture(capture, **serializer.validated_data)
+    return Response(
+        {
+            "capture_id": capture.capture_id,
+            "status": Capture.Status.CONFIRMED,
+            "created_items": [
+                {
+                    "item_id": item.item_id,
+                    "event_id": item.created_event_id,
+                    "ingredient_name": item.ingredient.ingredient_name,
+                    "purchase_date": item.purchase_date,
+                }
+                for item in created_items
+            ],
+            "warnings": ["possible_duplicate_order"] if has_same_order(capture) else [],
+            "badges_earned": [],  # 뱃지(SCR-03, P1)를 만들 때 연결
+        },
+        status=status.HTTP_201_CREATED,
+    )

@@ -382,3 +382,37 @@ def purge_capture_images(now=None):
         capture.save(update_fields=["image_path", "image_deleted_at"])
         purged += 1
     return purged
+
+
+# 같은 주문으로 보이는 확정 캡처가 또 있는지 (확정 응답의 possible_duplicate_order 경고)
+def has_same_order(capture):
+    """
+    - capture: 방금 확정한 캡처
+    - 반환: 같은 사용자의 다른 확정 캡처 중 구매일과 품목이 모두 같은 것이 있으면 True
+
+    같은 주문을 다시 캡처하면 이미지 해시가 달라서, 구매일 + 다듬은 상품명으로 한 번 더 확인
+    제외한 품목은 비교하지 않음 (모두 제외했으면 False)
+    """
+
+    def product_names(target):
+        return {
+            normalize_product_name(item.raw_product_name)
+            for item in target.items.all()
+            if not item.is_excluded
+        }
+
+    capture = Capture.objects.prefetch_related("items").get(pk=capture.pk)
+    names = product_names(capture)
+    if not names:
+        return False
+
+    others = (
+        Capture.objects.filter(
+            user=capture.user_id,
+            status=Capture.Status.CONFIRMED,
+            purchase_date=capture.purchase_date,
+        )
+        .exclude(pk=capture.pk)
+        .prefetch_related("items")
+    )
+    return any(product_names(other) == names for other in others)

@@ -10,4 +10,5 @@ urlpatterns = [
     path("captures/", views.capture_create, name="capture_create"),
     path("captures/<int:capture_id>/", views.capture_detail, name="capture_detail"),
     path("captures/<int:capture_id>/retry/", views.capture_retry, name="capture_retry"),
+    path("captures/<int:capture_id>/confirm/", views.capture_confirm, name="capture_confirm"),
 ]
