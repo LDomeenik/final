@@ -52,6 +52,9 @@
           :status="profile.follow_status"
           @change="load(false)"
         />
+        <BaseButton v-else variant="outline" size="sm" :to="{ name: 'profile-edit' }">
+          프로필 수정
+        </BaseButton>
       </div>
 
       <!-- 받은 뱃지 (여러 번 받은 뱃지는 횟수도) -->
@@ -119,7 +122,11 @@
 import { ref, watch } from 'vue'
 
 import { fetchProfile, fetchUserPosts } from '@/api/users'
+
+import BaseButton from '@/components/common/BaseButton.vue'
+
 import BadgeIcon from '@/components/badge/BadgeIcon.vue'
+
 import ShareList from '@/components/community/ShareList.vue'
 import { useToastStore } from '@/stores/toast'
 

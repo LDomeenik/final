@@ -2,10 +2,15 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
+from common.uploads import is_own_image
+
 from .models import Region, User
 
 # 선호 요리: 공공 레시피(COOKRCP01)의 요리 종류와 같은 값
 CUISINE_CHOICES = ["밥", "국&찌개", "반찬", "일품", "후식"]
+
+# 탈퇴한 계정의 닉네임 앞부분 (뒤에 #{id}를 붙임, 다른 사용자는 쓸 수 없음)
+WITHDRAWN_NICKNAME = "탈퇴한 사용자"
 
 
 # 활동 지역 응답 모양 (없으면 null)
@@ -17,6 +22,24 @@ def region_summary(region):
         "sido_name": region.sido_name,
         "sigungu_name": region.sigungu_name,
     }
+
+
+# 닉네임을 쓸 수 없는 이유 (회원가입·중복 확인·프로필 수정 공용)
+def get_nickname_error(nickname, user=None):
+    """
+    - user: 닉네임을 바꾸는 사용자 (지금 쓰는 내 닉네임은 중복으로 보지 않음)
+    - 반환: 화면에 보여줄 문구, 쓸 수 있으면 빈 문자열
+    """
+
+    if nickname.startswith(WITHDRAWN_NICKNAME):
+        return "사용할 수 없는 닉네임이에요."
+
+    users = User.objects.filter(nickname__iexact=nickname)
+    if user is not None:
+        users = users.exclude(pk=user.pk)
+    if users.exists():
+        return "이미 사용 중인 닉네임이에요."
+    return ""
 
 
 # 회원가입 입력 검증
@@ -53,8 +76,9 @@ class SignupSerializer(serializers.Serializer):
         return value
 
     def validate_nickname(self, value):
-        if User.objects.filter(nickname__iexact=value).exists():
-            raise serializers.ValidationError("이미 사용 중인 닉네임이에요.")
+        error = get_nickname_error(value)
+        if error:
+            raise serializers.ValidationError(error)
         return value
 
     def validate_region_code(self, value):
@@ -94,6 +118,43 @@ class LogoutSerializer(serializers.Serializer):
     refresh = serializers.CharField()
 
 
-# 내 정보 수정 입력 검증 (PATCH /users/me/, 지금은 공개 여부만)
+# 내 정보 수정 입력 검증 (PATCH /users/me/)
 class MeUpdateSerializer(serializers.Serializer):
+    """
+    보낸 값만 검사합니다. MeUpdateSerializer(내 계정, data=..., partial=True)로 사용합니다.
+
+    - profile_image_path: 업로드 API가 준 경로, 빈 문자열이면 사진 삭제
+    - region_code, household_size: null이면 비움
+    - 통과하면 region_code는 Region 객체로 바뀌어 validated_data의 region에 담김
+    """
+
+    nickname = serializers.CharField(min_length=2, max_length=20)
+    profile_image_path = serializers.CharField(max_length=300, allow_blank=True)
+    bio = serializers.CharField(max_length=100, allow_blank=True)
+    region_code = serializers.PrimaryKeyRelatedField(
+        source="region",
+        queryset=Region.objects.filter(is_active=True),
+        allow_null=True,
+        error_messages={"does_not_exist": "지역을 다시 선택해 주세요."},
+    )
+    household_size = serializers.IntegerField(min_value=1, max_value=10, allow_null=True)
+    preferred_cuisines = serializers.ListField(
+        child=serializers.ChoiceField(choices=CUISINE_CHOICES)
+    )
     is_public = serializers.BooleanField()
+
+    def validate_nickname(self, value):
+        error = get_nickname_error(value, self.instance)
+        if error:
+            raise serializers.ValidationError(error)
+        return value
+
+    def validate_profile_image_path(self, value):
+        if value and not is_own_image(self.instance, value, "profile"):
+            raise serializers.ValidationError("사진을 다시 올려 주세요.")
+        return value
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError("바꿀 값을 보내 주세요.")
+        return attrs

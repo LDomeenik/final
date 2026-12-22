@@ -57,9 +57,14 @@ export async function rejectFollowRequest(id) {
   await client.post(`/users/me/follow-requests/${id}/reject/`)
 }
 
-// PATCH /users/me/ -> 내 정보 + auto_accepted_cnt (공개로 바꾸면 자동 승인된 요청 수)
-export async function updateVisibility(isPublic) {
-  const { data } = await client.patch('/users/me/', { is_public: isPublic })
+// PATCH /users/me/ -> 내 정보 + auto_accepted_cnt (보낸 값만 바뀜, 헤더의 사용자 정보도 바로 바꿈)
+export async function updateProfile(body) {
+  const { data } = await client.patch('/users/me/', body)
   useAuthStore().user = data
   return data
+}
+
+// 공개 여부 변경 (공개로 바꾸면 auto_accepted_cnt에 자동 승인된 요청 수)
+export function updateVisibility(isPublic) {
+  return updateProfile({ is_public: isPublic })
 }

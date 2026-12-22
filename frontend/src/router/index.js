@@ -130,6 +130,12 @@ const routes = [
         component: () => import('@/views/profile/ProfileView.vue'),
       },
       { path: 'mypage', name: 'mypage', component: () => import('@/views/mypage/MyPageView.vue') },
+      {
+        // 프로필 수정 (AUTH-03)
+        path: 'mypage/edit',
+        name: 'profile-edit',
+        component: () => import('@/views/mypage/ProfileEditView.vue'),
+      },
     ],
   },
 

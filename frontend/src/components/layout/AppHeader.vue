@@ -66,12 +66,8 @@
             {{ unreadCount > 99 ? '99+' : unreadCount }}
           </span>
         </RouterLink>
-        <RouterLink
-          to="/mypage"
-          class="profile d-flex align-items-center justify-content-center rounded-circle fw-bolder"
-          aria-label="마이페이지"
-        >
-          {{ profileInitial }}
+        <RouterLink to="/mypage" class="profile rounded-circle" aria-label="마이페이지">
+          <UserAvatar v-if="auth.user" :user="auth.user" size="38px" />
         </RouterLink>
       </div>
 
@@ -99,6 +95,7 @@ import { useRoute } from 'vue-router'
 
 import { loadMe } from '@/api/auth'
 import { getRefresh } from '@/api/token'
+import UserAvatar from '@/components/profile/UserAvatar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useNotificationStore } from '@/stores/notification'
 
@@ -132,12 +129,6 @@ const { unreadCount } = storeToRefs(notification)
 watch(() => route.path, notification.refresh, { immediate: true })
 const timer = setInterval(notification.refresh, 30 * 1000)
 onBeforeUnmount(() => clearInterval(timer))
-
-// 프로필 원에 보여줄 닉네임 첫 글자 (사용자 정보가 없으면 빈칸)
-const profileInitial = computed(() => {
-  if (!auth.user) return ''
-  return Array.from(auth.user.nickname)[0] // 이모지도 깨지지 않게 글자 단위로 나눔
-})
 
 // 새로고침하면 스토어가 비므로, 로그인 상태(refresh 있음)면 사용자 정보를 다시 받아 옴
 onMounted(async () => {
@@ -187,12 +178,10 @@ onMounted(async () => {
   font-size: 11px;
 }
 
-/* 프로필 원 */
+/* 프로필 원 (사용자 정보를 받기 전에는 빈 원) */
 .profile {
   width: 38px;
   height: 38px;
   background: var(--color-avatar-bg);
-  color: var(--color-primary-dark);
-  font-size: 13px;
 }
 </style>
