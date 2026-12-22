@@ -1185,7 +1185,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
       "post_id": 9005,
       "author": { "id": 2, "nickname": "미나네부엌", "profile_image_url": null },
       "feed_type": "brag",
-      "thumbnail_url": "http://localhost:8000/media/uploads/post/seed/06.png",
+      "thumbnail_url": "http://localhost:8000/media/uploads/post/seed/06.jpg",
       "content_preview": "두부를 먼저 바싹 볶아서 물기를 날리는 게 포인트예요.",
       "completion_badge": { "use_first_used_cnt": 3 },
       "recipe": { "recipe_id": 956, "recipe_name": "두부 채소 볶음밥" },
@@ -1217,8 +1217,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
   "content": "두부를 먼저 바싹 볶아서 물기를 날리는 게 포인트예요.",
   "images": [
     {
-      "image_path": "uploads/post/seed/06.png",
-      "url": "http://localhost:8000/media/uploads/post/seed/06.png"
+      "image_path": "uploads/post/seed/06.jpg",
+      "url": "http://localhost:8000/media/uploads/post/seed/06.jpg"
     }
   ],
   "reaction_cnt": 3,

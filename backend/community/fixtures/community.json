@@ -253,7 +253,7 @@
         "mina@fridge.example"
       ],
       "board": "feed",
-      "content": "일주일치 반찬 만들기 끝.\n\n- 시금치나물\n- 감자조림\n- 멸치볶음\n\n이번 주는 배달 안 시키는 게 목표예요.",
+      "content": "일주일치 반찬 만들기 끝.\n\n- 시금치나물\n- 멸치볶음\n- 두부조림\n\n이번 주는 배달 안 시키는 게 목표예요.",
       "is_deleted": false,
       "deleted_at": null,
       "created_at": "2026-12-21T12:20:00+09:00",
@@ -370,7 +370,7 @@
     "pk": 9001,
     "fields": {
       "post": 9001,
-      "image_path": "uploads/post/seed/01.png",
+      "image_path": "uploads/post/seed/01.jpg",
       "sort_order": 1,
       "created_at": "2026-12-13T12:40:00+09:00"
     }
@@ -380,7 +380,7 @@
     "pk": 9002,
     "fields": {
       "post": 9002,
-      "image_path": "uploads/post/seed/02.png",
+      "image_path": "uploads/post/seed/02.jpg",
       "sort_order": 1,
       "created_at": "2026-12-14T19:25:00+09:00"
     }
@@ -390,7 +390,7 @@
     "pk": 9003,
     "fields": {
       "post": 9003,
-      "image_path": "uploads/post/seed/03.png",
+      "image_path": "uploads/post/seed/03.jpg",
       "sort_order": 1,
       "created_at": "2026-12-15T08:10:00+09:00"
     }
@@ -399,10 +399,10 @@
     "model": "community.postimage",
     "pk": 9004,
     "fields": {
-      "post": 9003,
-      "image_path": "uploads/post/seed/04.png",
-      "sort_order": 2,
-      "created_at": "2026-12-15T08:10:00+09:00"
+      "post": 9004,
+      "image_path": "uploads/post/seed/04.jpg",
+      "sort_order": 1,
+      "created_at": "2026-12-16T21:05:00+09:00"
     }
   },
   {
@@ -410,8 +410,8 @@
     "pk": 9005,
     "fields": {
       "post": 9004,
-      "image_path": "uploads/post/seed/05.png",
-      "sort_order": 1,
+      "image_path": "uploads/post/seed/05.jpg",
+      "sort_order": 2,
       "created_at": "2026-12-16T21:05:00+09:00"
     }
   },
@@ -420,7 +420,7 @@
     "pk": 9006,
     "fields": {
       "post": 9005,
-      "image_path": "uploads/post/seed/06.png",
+      "image_path": "uploads/post/seed/06.jpg",
       "sort_order": 1,
       "created_at": "2026-12-17T20:15:00+09:00"
     }
@@ -429,88 +429,68 @@
     "model": "community.postimage",
     "pk": 9007,
     "fields": {
-      "post": 9005,
-      "image_path": "uploads/post/seed/07.png",
-      "sort_order": 2,
-      "created_at": "2026-12-17T20:15:00+09:00"
-    }
-  },
-  {
-    "model": "community.postimage",
-    "pk": 9008,
-    "fields": {
-      "post": 9005,
-      "image_path": "uploads/post/seed/08.png",
-      "sort_order": 3,
-      "created_at": "2026-12-17T20:15:00+09:00"
-    }
-  },
-  {
-    "model": "community.postimage",
-    "pk": 9009,
-    "fields": {
       "post": 9006,
-      "image_path": "uploads/post/seed/09.png",
+      "image_path": "uploads/post/seed/07.jpg",
       "sort_order": 1,
       "created_at": "2026-12-18T19:50:00+09:00"
     }
   },
   {
     "model": "community.postimage",
-    "pk": 9010,
+    "pk": 9008,
     "fields": {
       "post": 9007,
-      "image_path": "uploads/post/seed/10.png",
+      "image_path": "uploads/post/seed/08.jpg",
       "sort_order": 1,
       "created_at": "2026-12-19T13:30:00+09:00"
     }
   },
   {
     "model": "community.postimage",
-    "pk": 9011,
+    "pk": 9009,
     "fields": {
       "post": 9008,
-      "image_path": "uploads/post/seed/11.png",
+      "image_path": "uploads/post/seed/09.jpg",
       "sort_order": 1,
       "created_at": "2026-12-20T18:45:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9010,
+    "fields": {
+      "post": 9009,
+      "image_path": "uploads/post/seed/10.jpg",
+      "sort_order": 1,
+      "created_at": "2026-12-21T12:20:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 9011,
+    "fields": {
+      "post": 9009,
+      "image_path": "uploads/post/seed/11.jpg",
+      "sort_order": 2,
+      "created_at": "2026-12-21T12:20:00+09:00"
     }
   },
   {
     "model": "community.postimage",
     "pk": 9012,
     "fields": {
-      "post": 9008,
-      "image_path": "uploads/post/seed/12.png",
-      "sort_order": 2,
-      "created_at": "2026-12-20T18:45:00+09:00"
+      "post": 9009,
+      "image_path": "uploads/post/seed/12.jpg",
+      "sort_order": 3,
+      "created_at": "2026-12-21T12:20:00+09:00"
     }
   },
   {
     "model": "community.postimage",
     "pk": 9013,
     "fields": {
-      "post": 9009,
-      "image_path": "uploads/post/seed/13.png",
-      "sort_order": 1,
-      "created_at": "2026-12-21T12:20:00+09:00"
-    }
-  },
-  {
-    "model": "community.postimage",
-    "pk": 9014,
-    "fields": {
-      "post": 9009,
-      "image_path": "uploads/post/seed/14.png",
-      "sort_order": 2,
-      "created_at": "2026-12-21T12:20:00+09:00"
-    }
-  },
-  {
-    "model": "community.postimage",
-    "pk": 9015,
-    "fields": {
       "post": 9010,
-      "image_path": "uploads/post/seed/15.png",
+      "image_path": "uploads/post/seed/13.jpg",
       "sort_order": 1,
       "created_at": "2026-12-21T20:40:00+09:00"
     }

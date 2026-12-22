@@ -236,6 +236,18 @@ class SeedCommunityTests(MediaTestCase):
         for image in PostImage.objects.all():
             self.assertTrue(default_storage.exists(image.image_path), image.image_path)
 
+    def test_예전_예시_사진은_지우고_새로_넣음(self):
+        call_command("seed_community", stdout=StringIO())
+        # 사진이 더 많던 예전 예시 데이터처럼 남는 행을 만듦
+        old = PostImage.objects.create(
+            post_id=9001, image_path="uploads/post/seed/99.png", sort_order=2
+        )
+
+        call_command("seed_community", stdout=StringIO())
+
+        self.assertFalse(PostImage.objects.filter(image_id=old.image_id).exists())
+        self.assertEqual(PostImage.objects.count(), 13)
+
     def test_직접_쓴_글과_사용자는_그대로(self):
         user = get_user_model().objects.create_user(
             email="mine@example.com", password="pass1234!", nickname="원래있던사람"
