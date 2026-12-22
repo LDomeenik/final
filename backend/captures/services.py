@@ -41,6 +41,9 @@ IMAGE_SIGNATURES = [
 # 캡처 원본 보관 기간 (확정 후, 기획서 "확정 후 7일 뒤 삭제")
 IMAGE_KEEP_DAYS = timedelta(days=7)
 
+# 상품명에 이 말이 있으면 냉동 (LLM이 냉동 표시를 놓쳤을 때 대비)
+FROZEN_KEYWORD = "냉동"
+
 # 재료 이름 찾기용: 브랜드 괄호, 단어 경계 글자
 BRAND = re.compile(r"\[[^\]]*\]")
 WORD_EDGE = re.compile(r"[\s,()/·]")
@@ -179,6 +182,7 @@ def recognize_capture(capture, image_bytes, mime, today=None):
                 capture=capture,
                 raw_product_name=item.product_name,
                 predicted_is_food=item.is_food,
+                predicted_is_frozen=item.is_frozen or FROZEN_KEYWORD in item.product_name,
                 predicted_ingredient=next(predicted) if item.is_food else None,
             )
             for item in result.items
@@ -300,13 +304,30 @@ def record_alias(raw_product_name, ingredient):
     alias.save(update_fields=["ingredient", "source", "confirmed_count"])
 
 
+# 캡처 품목 → 재고 저장에 넘길 값 (처음 확정·빠뜨린 품목 추가 공통)
+def build_inventory_data(line, purchase_date, is_frozen=None):
+    """
+    - line: 재료를 확정한 캡처 품목 (CaptureItem)
+    - purchase_date: 넣은 날짜
+    - is_frozen: 확인 화면에서 고른 냉동 여부 (보내지 않았으면 None → 인식한 값)
+    - 반환: create_inventory_items()에 넘길 재고 1건 (dict)
+    """
+    return {
+        "ingredient": line.confirmed_ingredient,
+        "purchase_date": purchase_date,
+        "capture_item": line,
+        "is_frozen": line.predicted_is_frozen if is_frozen is None else is_frozen,
+    }
+
+
 # 인식 결과 확정 → 재고 저장 (POST /captures/{id}/confirm/)
 @transaction.atomic
 def confirm_capture(capture, purchase_date, items):
     """
     - capture: 내 캡처 (주인 확인은 뷰에서 마침)
     - purchase_date: 사용자가 확인한 구매일 (재고의 넣은 날짜)
-    - items: [{capture_item_id, is_excluded, ingredient}], 제외한 품목은 ingredient 없음
+    - items: [{capture_item_id, is_excluded, ingredient, (is_frozen)}]
+      제외한 품목은 ingredient·is_frozen 없음
     - 반환: 만든 재고 목록 (list[InventoryItem], 제외한 품목은 빠짐)
     - 인식 완료 상태가 아니면 ConflictError (409), 품목이 캡처와 다르면 ValidationError (400)
 
@@ -327,6 +348,7 @@ def confirm_capture(capture, purchase_date, items):
 
     # 품목마다 확정값 저장 (predicted_*는 인식 평가에 쓰므로 고치지 않음)
     included = []
+    frozen = {}  # {품목 ID: 확인 화면에서 고른 냉동 여부}
     for row in items:
         line = lines[row["capture_item_id"]]
         line.is_excluded = row["is_excluded"]
@@ -334,18 +356,12 @@ def confirm_capture(capture, purchase_date, items):
         line.save(update_fields=["is_excluded", "confirmed_ingredient"])
         if not line.is_excluded:
             included.append(line)
+            frozen[line.pk] = row.get("is_frozen")
 
     # 재고 + created 이벤트 (재료 직접 추가와 같은 함수)
     created_items = create_inventory_items(
         locked.user,
-        [
-            {
-                "ingredient": line.confirmed_ingredient,
-                "purchase_date": purchase_date,
-                "capture_item": line,
-            }
-            for line in included
-        ],
+        [build_inventory_data(line, purchase_date, frozen[line.pk]) for line in included],
     )
 
     # 별칭 누적: 항상 같은 순서로 잠가서 동시에 저장해도 서로 기다리다 멈추지 않게
@@ -441,7 +457,7 @@ def get_registered_item_ids(capture):
 def add_capture_items(capture, items):
     """
     - capture: 내 캡처 (주인 확인은 뷰에서 마침)
-    - items: 추가할 품목만 [{capture_item_id, ingredient}]
+    - items: 추가할 품목만 [{capture_item_id, ingredient, (is_frozen)}]
     - 반환: 만든 재고 목록 (list[InventoryItem]), 넣은 날짜는 처음 확정한 구매일
     - 확정된 캡처가 아니거나 이미 등록된 품목이 있으면 ConflictError (409)
     - 이 캡처의 품목이 아니거나 같은 품목이 두 번 오면 ValidationError (400)
@@ -462,8 +478,10 @@ def add_capture_items(capture, items):
         raise ConflictError("이미 등록된 재료가 있어요. 다시 확인해 주세요.")
 
     # 확정값을 바꾸고 재고로 저장
+    frozen = {}  # {품목 ID: 확인 화면에서 고른 냉동 여부}
     for row in items:
         line = lines[row["capture_item_id"]]
+        frozen[line.pk] = row.get("is_frozen")
         line.is_excluded = False
         line.confirmed_ingredient = row["ingredient"]
         line.save(update_fields=["is_excluded", "confirmed_ingredient"])
@@ -471,14 +489,7 @@ def add_capture_items(capture, items):
     added = [lines[item_id] for item_id in item_ids]
     created_items = create_inventory_items(
         locked.user,
-        [
-            {
-                "ingredient": line.confirmed_ingredient,
-                "purchase_date": locked.purchase_date,
-                "capture_item": line,
-            }
-            for line in added
-        ],
+        [build_inventory_data(line, locked.purchase_date, frozen[line.pk]) for line in added],
     )
 
     # 별칭 누적 (confirm_capture와 같은 순서로 잠금)

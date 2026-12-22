@@ -1,7 +1,7 @@
 <!--
   내 재료 화면입니다. (INV-04)
   재고를 분류별 칩으로 보여 주고, 최근 14일 안에 다 쓴 재료는 빈 칩으로 보여 줍니다.
-  칩을 누르면 메뉴(1건 다 씀·전부 없음), 빈 칩을 누르면 오늘 날짜로 다시 넣고, 처리 직후 토스트에서 되돌립니다.
+  칩을 누르면 메뉴(1건 다 씀·전부 없음·얼림 표시), 빈 칩을 누르면 오늘 날짜로 다시 넣고, 처리 직후 토스트에서 되돌립니다.
   "캡처로 재료 체크"는 캡처 업로드 화면(INV-01)으로 이동합니다.
   "이 재료로 추천받기"는 추천 모달(REC-01)을 엽니다. 열림 여부는 주소(?recommend=1)에 두어, 상세에서 뒤로 오면 다시 열립니다.
 -->
@@ -88,6 +88,7 @@
       @close="isMenuOpen = false"
       @use-oldest="useOldest"
       @turn-off="turnOff"
+      @set-frozen="setFrozen"
     />
     <BaseModal
       :open="isRecommendOpen"
@@ -109,6 +110,7 @@ import {
   createInventoryItems,
   fetchInventory,
   revertEvents,
+  setGroupFrozen,
   turnOffGroup,
   useOldestItem,
 } from '@/api/inventory'
@@ -199,14 +201,15 @@ function onSelectChip(chip) {
 }
 
 // 칩 처리 공통 흐름: 중복 방지 → 요청 → 되돌리기 토스트 → 다시 불러오기
-// request: API 호출 함수, 성공하면 { message, eventIds }를 돌려줌
+// request: API 호출 함수, 성공하면 { message, eventIds }를 돌려줌 (eventIds가 없으면 되돌리기 버튼도 없음)
 async function runChipAction(request) {
   if (isProcessing.value) return
   isProcessing.value = true
   try {
     const { message, eventIds } = await request()
     isMenuOpen.value = false
-    toast.show(message, { action: { label: '되돌리기', onClick: () => undo(eventIds) } })
+    const action = eventIds ? { label: '되돌리기', onClick: () => undo(eventIds) } : null
+    toast.show(message, { action })
   } catch (error) {
     // 409(다른 탭에서 이미 처리됨 등): 이유를 보여 주고 최신 상태로
     isMenuOpen.value = false
@@ -217,7 +220,7 @@ async function runChipAction(request) {
   }
 }
 
-// 가장 오래된 1건만 다 씀
+// 1건만 다 씀 (어느 건인지는 서버가 고름)
 function useOldest(chip) {
   runChipAction(async () => {
     const data = await useOldestItem(chip.groupId)
@@ -233,6 +236,15 @@ function turnOff(chip) {
       message: `${withJosa(chip.name, '을', '를')} 없음 처리했어요.`,
       eventIds: data.turned_off.map((row) => row.event_id),
     }
+  })
+}
+
+// 얼림 표시·해제 (그 재료의 모든 건, 다시 눌러 바꿀 수 있어서 되돌리기 버튼은 없음)
+function setFrozen(chip, isFrozen) {
+  runChipAction(async () => {
+    await setGroupFrozen(chip.groupId, isFrozen)
+    const state = isFrozen ? '얼린' : '녹인'
+    return { message: `${withJosa(chip.name, '을', '를')} ${state} 재료로 표시했어요.` }
   })
 }
 
