@@ -1,6 +1,7 @@
 <!--
   요리 완료 확인 화면입니다. (REC-05, 로그인 필요)
-  다 쓴 재료를 체크하면 그룹마다 가장 오래된 건 하나가 내 재료에서 빠지고, 결과(점수·이번 주 요리한 날)를 보여 줍니다.
+  다 쓴 재료를 체크하면 그룹마다 한 건(얼리지 않은 것 중 가장 오래된 건부터)이 내 재료에서 빠지고, 
+  결과(점수·이번 주 요리한 날)를 보여 줍니다.
   - 양념은 요리 한 번에 다 쓰지 않으므로 체크할 수 없음
   - "재료 추가": 레시피에 없지만 같이 쓴 내 재료를 목록에 더함 (화면에서만, 서버는 내 재료 그룹이면 받음)
   - 같은 화면에서 저장을 두 번 눌러도 request_key가 같아 한 번만 저장됨
@@ -244,7 +245,7 @@ async function load() {
   }
 }
 
-// 줄 오른쪽 안내: "넣은 지 N일째" (가장 오래된 건 기준), 여러 건이면 "· N건 더 있음"
+// 줄 오른쪽 안내: "넣은 지 N일째" (다 씀 처리될 건 기준), 여러 건이면 "· N건 더 있음"
 function rowNote(row) {
   if (row.is_seasoning) return '양념 · 계속 있음'
   const days = `넣은 지 ${daysSince(row.oldest_purchase_date, todayString())}일째`
@@ -261,7 +262,7 @@ function addExtra(chip) {
     lot_cnt: chip.count,
     is_seasoning: false,
     is_added: true,
-    oldest_purchase_date: chip.oldestDate,
+    oldest_purchase_date: chip.nextUseDate,
   })
   checkedIds.value.push(chip.groupId)
   isAddOpen.value = false

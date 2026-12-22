@@ -46,7 +46,10 @@ export function buildChips(items, todayString) {
     const chip = chipsByGroup.get(groupId)
 
     if (chip) {
+      // 얼린 건만 있던 칩에 처음 나온 얼리지 않은 건 → 이 건을 먼저 씀 (건수를 올리기 전에 비교)
+      if (!item.is_frozen && chip.frozenCount === chip.count) chip.nextUseDate = item.purchase_date
       chip.count += 1
+      if (item.is_frozen) chip.frozenCount += 1
       continue
     }
 
@@ -56,8 +59,10 @@ export function buildChips(items, todayString) {
       category: item.ingredient.category,
       icon: item.ingredient.icon,
       oldestDate: item.purchase_date,
+      nextUseDate: item.purchase_date, // 다음에 다 씀 처리될 건의 날짜 (얼리지 않은 건 먼저)
       days: daysSince(item.purchase_date, todayString),
       count: 1,
+      frozenCount: item.is_frozen ? 1 : 0, // 얼린 건수 (count와 같으면 전부 얼림)
       isUseFirst: item.is_use_first,
       isSeasoning: isSeasoning(item.ingredient.category),
       isEmpty: false,
@@ -65,6 +70,20 @@ export function buildChips(items, todayString) {
   }
 
   return [...chipsByGroup.values()]
+}
+
+// 칩 글자: "대파 · 6일째 ×2" / 양념 "간장" / 빈 칩 "당근"
+// 얼린 재료는 "돼지고기 · 6일째 · 냉동", 일부만 얼렸으면 "돼지고기 · 6일째 ×2 · 냉동 1건"
+export function chipLabel(chip) {
+  const { name, days, count, frozenCount, isSeasoning, isEmpty } = chip
+  if (isEmpty) return name
+
+  const countText = count > 1 ? ` ×${count}` : ''
+  if (isSeasoning) return `${name}${countText}`
+
+  let frozenText = ''
+  if (frozenCount > 0) frozenText = frozenCount === count ? ' · 냉동' : ` · 냉동 ${frozenCount}건`
+  return `${name} · ${days}일째${countText}${frozenText}`
 }
 
 // 빈 칩 (최근 14일 안에 다 쓴 그룹, 서버가 최신순으로 줌)
