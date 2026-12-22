@@ -96,7 +96,8 @@ class InventoryItemBulkCreateSerializer(serializers.Serializer):
 class InventoryItemSerializer(serializers.ModelSerializer):
     """
     재고 1건을 API 명세의 내 재료 형식으로 내보냅니다.
-    먼저 쓸 재료 그룹은 뷰가 한 번 계산해 context["use_first_group_ids"]로 넘깁니다.
+    먼저 쓸 재료 그룹과 나눔 중인 재고는 뷰가 한 번 계산해
+    context["use_first_group_ids"], context["sharing_item_ids"]로 넘깁니다.
     """
 
     ingredient = serializers.SerializerMethodField()
@@ -131,9 +132,9 @@ class InventoryItemSerializer(serializers.ModelSerializer):
     def get_is_use_first(self, obj):
         return obj.ingredient.group_id in self.context.get("use_first_group_ids", set())
 
-    # 나눔 중 여부 (나눔은 P1 단계에서 개발, 그 전까지는 항상 False)
+    # 나눔 중 여부 (context가 없으면 False, 예: 재료 추가 응답)
     def get_is_sharing(self, obj):
-        return False
+        return obj.item_id in self.context.get("sharing_item_ids", set())
 
 
 # 빈 칩 응답 (최근 14일 안에 다 쓴 재료 그룹)

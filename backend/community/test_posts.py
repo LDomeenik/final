@@ -57,6 +57,7 @@ class PostDetailTests(CommunityTestBase):
                     "recipe": {"recipe_id": self.recipe.recipe_id, "recipe_name": "두부조림"},
                     "recipe_form": None,
                 },
+                "share": None,
             },
         )
 

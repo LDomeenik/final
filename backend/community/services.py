@@ -41,8 +41,8 @@ def count_by_post(rows):
     return Coalesce(Subquery(counts.values("cnt")), 0, output_field=IntegerField())
 
 
-# 화면에 필요한 값을 한 번에 불러오는 피드 글 (글 수와 상관없이 쿼리 2번: 글, 사진)
-def get_feed_posts(user):
+# 화면에 필요한 값을 한 번에 불러오는 글 (피드·나눔 공통, 글 수와 상관없이 쿼리 2번: 글, 사진)
+def get_posts(user):
     """
     - user: 보는 사람 (내 반응 여부 확인용)
     - 글마다 붙이는 값: reaction_cnt, is_reacted, comment_cnt (삭제된 댓글은 세지 않음),
@@ -55,14 +55,19 @@ def get_feed_posts(user):
 
     my_reactions = PostReaction.objects.filter(post=OuterRef("pk"), user=user)
     return (
-        Post.objects.filter(board=Post.Board.FEED)
-        .annotate(
+        Post.objects.annotate(
             reaction_cnt=count_by_post(PostReaction.objects.all()),
             is_reacted=Exists(my_reactions),
             comment_cnt=count_by_post(Comment.objects.filter(is_deleted=False)),
             is_recipe_visible=Exists(visible_recipes),
         )
-        .select_related("author", "feed_detail__completion", "feed_detail__recipe")
+        .select_related(
+            "author",
+            "feed_detail__completion",
+            "feed_detail__recipe",
+            "share_detail__region",
+            "share_detail__item__ingredient",
+        )
         .defer(*RECIPE_LARGE_COLUMNS)
         .prefetch_related("images")
     )
@@ -77,7 +82,7 @@ def get_feed(user, feed_type="all", scope="all"):
     - 반환: 삭제된 글과 볼 권한이 없는 비공개 글을 뺀 글 (정렬은 FeedPagination)
     """
 
-    posts = get_feed_posts(user).filter(is_deleted=False)
+    posts = get_posts(user).filter(board=Post.Board.FEED, is_deleted=False)
     if scope == "following":
         posts = posts.filter(author_id__in=get_following_ids(user))
     else:
@@ -93,12 +98,13 @@ def get_visible_post(user, post_id):
     - user: 보는 사람
     - post_id: 게시글 번호
     - 없는 글과 삭제된 글은 404, 볼 권한이 없는 비공개 글은 403
+    - 나눔 글은 비공개 계정이 써도 모두 볼 수 있음
     """
 
-    post = get_object_or_404(get_feed_posts(user), post_id=post_id)
+    post = get_object_or_404(get_posts(user), post_id=post_id)
     if post.is_deleted:
         raise NotFound("삭제된 게시글이에요")
-    if not can_view_user(user, post.author):
+    if post.board == Post.Board.FEED and not can_view_user(user, post.author):
         raise PermissionDenied("비공개 계정의 게시글이에요")
     return post
 

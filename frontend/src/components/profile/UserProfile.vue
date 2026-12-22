@@ -58,8 +58,25 @@
     <!-- 마이페이지에서만 끼워 넣는 내용 (받은 요청, 공개 설정) -->
     <slot />
 
-    <h2 class="h5 fw-bolder mb-3">피드 글</h2>
-    <div v-if="!profile.can_view" class="card">
+    <!-- 글 종류: 나눔 글은 비공개 계정이어도 모두에게 보임 -->
+    <div class="d-flex gap-2 mb-3" role="group" aria-label="글 종류">
+      <button
+        v-for="tab in BOARDS"
+        :key="tab.value"
+        type="button"
+        :class="['btn btn-sm rounded-pill', board === tab.value ? 'btn-primary' : 'btn-white']"
+        :aria-pressed="board === tab.value"
+        @click="board = tab.value"
+      >
+        {{ tab.label }}
+      </button>
+    </div>
+    <ShareList
+      v-if="board === 'share'"
+      :fetch-page="fetchSharePage"
+      empty-text="아직 올린 나눔 글이 없어요"
+    />
+    <div v-else-if="!profile.can_view" class="card">
       <div class="card-body text-center py-5">
         <p class="fw-bold mb-1">비공개 계정입니다</p>
         <p class="small text-body-secondary mb-0">
@@ -82,7 +99,8 @@
 <script setup>
 import { ref, watch } from 'vue'
 
-import { fetchProfile } from '@/api/users'
+import { fetchProfile, fetchUserPosts } from '@/api/users'
+import ShareList from '@/components/community/ShareList.vue'
 import { useToastStore } from '@/stores/toast'
 
 import FollowButton from './FollowButton.vue'
@@ -94,7 +112,14 @@ const props = defineProps({
   userId: { type: Number, required: true },
 })
 
+// 글 종류 (value: API의 board)
+const BOARDS = [
+  { label: '피드 글', value: 'feed' },
+  { label: '나눔 글', value: 'share' },
+]
+
 const toast = useToastStore()
+const board = ref('feed')
 const profile = ref(null)
 const loading = ref(true)
 const errorMessage = ref('')
@@ -104,6 +129,7 @@ watch(
   () => props.userId,
   () => {
     listKind.value = ''
+    board.value = 'feed'
     load(true)
   },
   { immediate: true },
@@ -128,6 +154,11 @@ async function load(first) {
   } finally {
     if (id === props.userId) loading.value = false
   }
+}
+
+// 나눔 글 한 페이지 (ShareList가 부름)
+function fetchSharePage(cursor) {
+  return fetchUserPosts(props.userId, 'share', cursor)
 }
 
 // 마이페이지에서 요청을 승인하거나 공개 설정을 바꾼 뒤 숫자를 다시 맞춤

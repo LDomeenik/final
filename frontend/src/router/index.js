@@ -90,6 +90,24 @@ const routes = [
         component: () => import('@/views/community/RecipePostFormView.vue'),
       },
       {
+        // 나눔 목록 (COM-05)
+        path: 'community/share',
+        name: 'share',
+        component: () => import('@/views/community/ShareListView.vue'),
+      },
+      {
+        // 나눔 글 작성 (COM-06, ?group_id=로 내 재료에서 고른 재료 연결)
+        path: 'community/new/share',
+        name: 'share-new',
+        component: () => import('@/views/community/ShareFormView.vue'),
+      },
+      {
+        // 나눔 글 수정 (COM-06)
+        path: 'community/posts/:id/edit-share',
+        name: 'share-edit',
+        component: () => import('@/views/community/ShareFormView.vue'),
+      },
+      {
         // 게시글 상세 (COM-04)
         path: 'community/posts/:id',
         name: 'post-detail',

@@ -5,7 +5,7 @@
 
 from django.contrib import admin
 
-from .models import Comment, FeedDetail, Post, PostImage
+from .models import Comment, FeedDetail, Post, PostImage, ShareDetail
 
 
 # 게시글 화면 안에서 보여줄 피드 정보
@@ -17,6 +17,17 @@ class FeedDetailInline(admin.StackedInline):
     model = FeedDetail
     extra = 0  # 빈 입력 줄을 추가로 띄우지 않음
     raw_id_fields = ("completion", "recipe")
+
+
+# 게시글 화면 안에서 보여줄 나눔 정보
+class ShareDetailInline(admin.StackedInline):
+    """
+    제목·지역·거래 상태와 연결된 재고를 보여줍니다.
+    """
+
+    model = ShareDetail
+    extra = 0
+    raw_id_fields = ("region", "item")
 
 
 # 게시글 화면 안에서 보여줄 사진 목록
@@ -42,7 +53,7 @@ class PostAdmin(admin.ModelAdmin):
     search_fields = ("content", "author__nickname", "author__email")
     list_select_related = ("author",)
     raw_id_fields = ("author",)
-    inlines = (FeedDetailInline, PostImageInline)
+    inlines = (FeedDetailInline, ShareDetailInline, PostImageInline)
 
 
 # 댓글 관리 화면

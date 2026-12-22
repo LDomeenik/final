@@ -2,6 +2,7 @@
   칩을 눌렀을 때 뜨는 메뉴 창입니다. (INV-06)
   ×1 칩은 "다 썼어요", ×2 이상은 "가장 오래된 1건만 다 씀"·"전부 없음"을 보여 줍니다.
   일부만 얼린 재료는 얼리지 않은 건부터 쓰므로 "얼리지 않은 1건만 다 씀"으로 바꿔 보여 줍니다.
+  "나눔하기"를 누르면 이 재료를 연결한 나눔 글 작성 화면으로 이동합니다. (COM-06)
   양념이 아니면 "얼려 뒀어요"·"녹였어요"도 보여 줍니다. (그 재료의 모든 건에 적용)
   무엇을 골랐는지만 알리고(use-oldest / turn-off / set-frozen), API 호출은 쓰는 화면이 합니다.
 -->
@@ -46,6 +47,15 @@
           녹였어요{{ allText }}
         </BaseButton>
       </template>
+
+      <BaseButton
+        v-if="chip"
+        variant="outline"
+        :to="{ name: 'share-new', query: { group_id: chip.groupId } }"
+        :disabled="processing"
+      >
+        나눔하기
+      </BaseButton>
 
       <BaseButton variant="soft" :disabled="processing" @click="emit('close')">닫기</BaseButton>
     </div>

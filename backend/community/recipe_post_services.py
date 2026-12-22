@@ -12,8 +12,10 @@ from .models import FeedDetail, Post
 from .services import delete_post, save_post_images, update_post
 
 
-# 이 글이 등록한 레시피 (자랑 글, 남의 레시피나 공공 레시피를 연결한 글이면 None)
+# 이 글이 등록한 레시피 (나눔 글, 자랑 글, 남의 레시피나 공공 레시피를 연결한 글이면 None)
 def get_shared_recipe(post):
+    if post.board != Post.Board.FEED:
+        return None
     detail = post.feed_detail
     if detail.feed_type != FeedDetail.FeedType.RECIPE or detail.recipe is None:
         return None

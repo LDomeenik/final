@@ -1,5 +1,5 @@
 <!--
-  좋아요 버튼입니다. (COM-08) 피드 카드와 게시글 상세에서 사용합니다.
+  좋아요 버튼입니다. (COM-08) 피드 카드와 게시글 상세에서 사용하고, 나눔 글에서는 관심으로 읽힙니다.
   요청 중에는 눌리지 않고, 끝나면 서버가 보낸 현재 상태를 change 이벤트로 넘깁니다.
 
   사용 예:
@@ -10,7 +10,7 @@
     type="button"
     :class="['like-button d-inline-flex align-items-center gap-1', { liked }]"
     :aria-pressed="liked"
-    :aria-label="`좋아요 ${count}개`"
+    :aria-label="`${label} ${count}개`"
     :disabled="sending"
     @click="toggle"
   >
@@ -44,6 +44,8 @@ const props = defineProps({
   liked: { type: Boolean, required: true },
   // 좋아요 수
   count: { type: Number, required: true },
+  // 화면 낭독기가 읽을 이름 (나눔 글이면 관심)
+  label: { type: String, default: '좋아요' },
 })
 
 // change: { is_reacted, reaction_cnt }

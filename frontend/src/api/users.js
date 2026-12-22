@@ -13,9 +13,10 @@ export async function fetchProfile(id) {
   return data
 }
 
-// GET /users/{id}/posts/ -> 그 사용자의 피드 글 { results, next, has_next } (볼 수 없으면 빈 목록)
-export async function fetchUserPosts(id, cursor) {
-  const { data } = await client.get(`/users/${id}/posts/`, { params: { cursor } })
+// GET /users/{id}/posts/ -> 그 사용자의 글 { results, next, has_next }
+// board: 'feed'(볼 수 없는 비공개 계정이면 빈 목록) | 'share'(비공개 계정이어도 보임)
+export async function fetchUserPosts(id, board, cursor) {
+  const { data } = await client.get(`/users/${id}/posts/`, { params: { board, cursor } })
   return data
 }
 

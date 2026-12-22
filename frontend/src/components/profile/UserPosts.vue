@@ -57,7 +57,7 @@ async function load() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const data = await fetchUserPosts(props.userId, nextCursor.value ?? undefined)
+    const data = await fetchUserPosts(props.userId, 'feed', nextCursor.value ?? undefined)
     posts.value.push(...data.results)
     nextCursor.value = data.next
     hasNext.value = data.has_next

@@ -22,6 +22,7 @@ from .services import (
     create_inventory_items,
     get_active_items,
     get_recently_used_groups,
+    get_sharing_item_ids,
     get_use_first_group_ids,
     revert_events,
     set_group_frozen,
@@ -38,7 +39,10 @@ def inventory_item_list(request):
         items = list(get_active_items(request.user))
 
         # 먼저 쓸 재료는 한 번만 계산해서 모든 건이 같은 결과를 씀 (추천·점수와 같은 함수)
-        context = {"use_first_group_ids": get_use_first_group_ids(request.user)}
+        context = {
+            "use_first_group_ids": get_use_first_group_ids(request.user),
+            "sharing_item_ids": get_sharing_item_ids(request.user),
+        }
 
         response_data = {
             "summary": {"total_count": len(items)},
