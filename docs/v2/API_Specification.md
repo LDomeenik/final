@@ -1591,7 +1591,7 @@ MVP 시연은 명령을 직접 실행하며, 스케줄러(cron 등)는 배포(�
 | 기능 ID | 실행 방식 | 명령 (예시) | 주기 |
 | :--- | --- | --- | --- |
 | ADM-01 | 관리 명령 + Django Admin (django-import-export) | `python manage.py seed_reference` (시·군·구, 재료 그룹·표준 재료·그림 키, 상품명 매핑, 시작 화면 칩은 v2 제외), 재료 그룹·표준 재료 시드는 `ingredients/seed_data/` CSV로 관리, 이후 CSV 가져오기 | 최초 1회, 기준값 수정은 Admin |
-| ADM-02 | 관리 명령 | `import_recipes` → `split_recipe_ingredients` → `embed_recipes` | 최초 1회, 이후 필요 시 |
+| ADM-02 | 관리 명령 | `import_recipes` → `split_recipe_ingredients` → `embed_recipes`, 재료 그룹을 추가한 뒤에는 `link_recipe_groups` | 최초 1회, 이후 필요 시 |
 | ADM-03 | Django Admin | 매칭 실패 재료 모아 보기, 일괄 그룹 연결 액션 | 수시 |
 | ADM-04 | 데이터 마이그레이션 + Django Admin | 점수 규칙: `scores/0002_seed_score_rules` (`migrate` 때 적용), 뱃지: SCR-03 구현 때 추가 | 최초 1회, 값 조정은 Admin |
 | NOTI-01 | 서비스 내부 함수 | 댓글·반응·팔로우·팔로우 요청·승인·거래 상태·뱃지 처리 안에서 호출 | 이벤트 발생 시 |
