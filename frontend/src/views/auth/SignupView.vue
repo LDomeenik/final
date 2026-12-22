@@ -174,8 +174,7 @@ import { checkEmail, checkNickname, signup } from '@/api/auth'
 import { getRegions } from '@/api/regions'
 import BaseButton from '@/components/common/BaseButton.vue'
 
-// 선호 요리 (백엔드 CUISINE_CHOICES와 같은 값)
-const CUISINES = ['밥', '국&찌개', '반찬', '일품', '후식']
+import { CUISINES } from '@/utils/cuisines'
 
 const router = useRouter()
 

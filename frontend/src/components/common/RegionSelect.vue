@@ -19,7 +19,14 @@
           {{ sido.sido_name }}
         </option>
       </select>
-      <select v-model="regionCode" class="form-select" aria-label="시·군·구" :disabled="!sidoName">
+      <!-- 폼 안에서는 시·도만 고르고 저장할 수 없게 함 -->
+      <select
+        v-model="regionCode"
+        class="form-select"
+        aria-label="시·군·구"
+        :disabled="!sidoName"
+        :required="sidoName !== ''"
+      >
         <option value="">시·군·구</option>
         <option v-for="row in sigunguList" :key="row.region_code" :value="row.region_code">
           {{ row.sigungu_name }}

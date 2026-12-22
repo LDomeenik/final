@@ -12,6 +12,7 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from common.exceptions import InvalidCredentials
+from common.uploads import get_image_url
 
 from .follow_services import change_visibility, get_follow_requests
 from .models import Region, User
@@ -20,6 +21,7 @@ from .serializers import (
     LogoutSerializer,
     MeUpdateSerializer,
     SignupSerializer,
+    get_nickname_error,
     region_summary,
 )
 
@@ -111,19 +113,20 @@ def check_nickname(request):
         return Response({"available": False, "message": "닉네임은 2~20자로 입력해 주세요."})
 
     # 2. 중복 확인
-    if User.objects.filter(nickname__iexact=nickname).exists():
-        return Response({"available": False, "message": "이미 사용 중인 닉네임이에요."})
+    error = get_nickname_error(nickname)
+    if error:
+        return Response({"available": False, "message": error})
 
     return Response({"available": True, "message": "사용할 수 있는 닉네임이에요."})
 
 
 # 응답에 담을 사용자 기본 정보 (회원가입·로그인·내 정보 공용)
-def user_summary(user):
+def user_summary(user, request):
     return {
         "id": user.id,
         "email": user.email,
         "nickname": user.nickname,
-        "profile_image_url": None,  # shortcut: 프로필 사진 등록(AUTH-03) 전이라 항상 None
+        "profile_image_url": get_image_url(user.profile_image_path, request),
         "region": region_summary(user.region),
     }
 
@@ -157,7 +160,7 @@ def signup(request):
     # 3. 명세의 응답 모양으로 옮겨 담음
     return Response(
         {
-            "user": user_summary(user),
+            "user": user_summary(user, request),
             "access": str(refresh.access_token),
             "refresh": str(refresh),
         },
@@ -187,7 +190,7 @@ def login(request):
 
     return Response(
         {
-            "user": user_summary(user),
+            "user": user_summary(user, request),
             "access": str(refresh.access_token),
             "refresh": str(refresh),
         }
@@ -212,8 +215,8 @@ def logout(request):
 
 
 # 내 정보 응답 모양
-def my_info(user):
-    data = user_summary(user)
+def my_info(user, request):
+    data = user_summary(user, request)
     data["bio"] = user.bio or None
     data["household_size"] = user.household_size
     data["preferred_cuisines"] = user.preferred_cuisines
@@ -223,16 +226,32 @@ def my_info(user):
     return data
 
 
-# 내 정보 (GET) · 공개 여부 변경 (PATCH), /users/me/
+# 내 정보 (GET) · 프로필 수정 (PATCH, 보낸 값만 바꿈), /users/me/
 @api_view(["GET", "PATCH"])
 def me(request):
     if request.method == "GET":
-        return Response(my_info(request.user))
+        return Response(my_info(request.user, request))
 
-    serializer = MeUpdateSerializer(data=request.data)
+    # 1. 입력 검사 (partial=True: 보내지 않은 값은 검사하지 않음)
+    user = request.user
+    serializer = MeUpdateSerializer(user, data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
-    auto_accepted_cnt = change_visibility(request.user, serializer.validated_data["is_public"])
+    changes = serializer.validated_data
+    is_public = changes.pop("is_public", None)
 
-    data = my_info(request.user)
+    # 2. 보낸 값만 저장 (공개 여부는 받은 요청 자동 승인까지 함께 처리)
+    auto_accepted_cnt = 0
+    try:
+        with transaction.atomic():
+            for name, value in changes.items():
+                setattr(user, name, value)
+            user.save(update_fields=list(changes))
+            if is_public is not None:
+                auto_accepted_cnt = change_visibility(user, is_public)
+    except IntegrityError:
+        # 검사 통과 후 저장 사이에 다른 사용자가 같은 닉네임을 먼저 쓴 경우
+        raise serializers.ValidationError({"nickname": "이미 사용 중인 닉네임이에요."})
+
+    data = my_info(user, request)
     data["auto_accepted_cnt"] = auto_accepted_cnt
     return Response(data)

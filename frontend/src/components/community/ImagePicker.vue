@@ -44,7 +44,7 @@
     />
 
     <p class="small text-body-secondary mb-0">
-      {{ images.length }}/{{ max }}장 · jpg, png, webp, 한 장에 10MB 이하
+      {{ images.length }}/{{ max }}장 · jpg, png, webp, 한 장에 {{ maxMb }}MB 이하
     </p>
     <p v-if="errorMessage" class="small text-danger mb-0" role="alert">{{ errorMessage }}</p>
   </div>
@@ -56,18 +56,19 @@ import { ref } from 'vue'
 import { uploadImage } from '@/api/uploads'
 
 // 서버와 같은 기준 (서버도 한 번 더 확인)
-const MAX_BYTES = 10 * 1024 * 1024
 const TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 const props = defineProps({
   // 최대 장수
   max: { type: Number, default: 5 },
-  // 업로드 용도 (post | recipe_step)
+  // 업로드 용도 (post | recipe_step | profile)
   purpose: { type: String, default: 'post' },
   // 첫 번째 사진에 "대표" 표시
   showMain: { type: Boolean, default: true },
   addLabel: { type: String, default: '+ 사진 추가' },
 })
+
+const maxMb = props.purpose === 'profile' ? 5 : 10
 
 // [{ image_path, url }]
 const images = defineModel({ type: Array, required: true })
@@ -114,7 +115,7 @@ async function onPick(event) {
 // 보내기 전에 형식·용량 확인 (문제가 없으면 빈 글자)
 function checkFile(file) {
   if (!TYPES.includes(file.type)) return 'jpg, png, webp 이미지만 올릴 수 있어요.'
-  if (file.size > MAX_BYTES) return '10MB 이하의 이미지만 올릴 수 있어요.'
+  if (file.size > maxMb * 1024 * 1024) return `${maxMb}MB 이하의 이미지만 올릴 수 있어요.`
   return ''
 }
 

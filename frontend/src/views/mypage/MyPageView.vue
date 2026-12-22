@@ -1,7 +1,7 @@
 <!--
   마이페이지 화면입니다. (AUTH-05)
   내 프로필에 받은 팔로우 요청, 계정 공개 설정, 로그아웃을 더해 보여 줍니다.
-  TODO(AUTH-03): 닉네임·프로필 사진·비밀번호 수정
+  TODO(AUTH-03): 비밀번호 수정
 -->
 <template>
   <section class="mypage mx-auto">
