@@ -6,7 +6,7 @@
 import client from './client'
 
 // GET /posts/feed/ -> { results, next, has_next }
-// params: { type, cursor } (값이 없는 항목은 보내지 않음, cursor는 이전 응답의 next)
+// params: { scope, type, cursor } (scope: all | following, 값이 없는 항목은 보내지 않음, cursor는 이전 응답의 next)
 export async function fetchFeed(params) {
   const { data } = await client.get('/posts/feed/', { params })
   return data

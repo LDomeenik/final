@@ -23,12 +23,12 @@ DELETED_COMMENT = "삭제된 댓글입니다"
 # 피드 목록 query string 검증
 class FeedQuerySerializer(serializers.Serializer):
     """
-    - scope: 범위 (지금은 all만, following은 팔로우 기능 COM-09에서 추가)
+    - scope: 범위 (all: 전체 / following: 팔로잉, 기본값: all)
     - type: 글 종류 (all / brag / recipe, 기본값: all)
     cursor는 FeedPagination이 확인합니다.
     """
 
-    scope = serializers.ChoiceField(choices=["all"], default="all")
+    scope = serializers.ChoiceField(choices=["all", "following"], default="all")
     type = serializers.ChoiceField(choices=["all", *FeedDetail.FeedType.values], default="all")
 
 

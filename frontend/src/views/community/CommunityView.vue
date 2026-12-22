@@ -1,7 +1,6 @@
 <!--
   커뮤니티 피드 화면입니다. (COM-01, 로그인 필요)
-  고른 탭은 주소(?type=brag)에 두어 새로고침해도 남고, 아래로 내리면 다음 10개를 이어서 불러옵니다.
-  TODO(COM-09): 범위(전체 / 팔로잉) 선택 추가
+  고른 범위와 탭은 주소(?scope=following&type=brag)에 두어 새로고침해도 남고, 아래로 내리면 다음 10개를 이어서 불러옵니다.
 -->
 <template>
   <section class="feed mx-auto">
@@ -9,6 +8,19 @@
       <h1 class="h4 fw-bolder mb-0">커뮤니티</h1>
       <BaseButton size="sm" :to="{ name: 'post-new' }">글쓰기</BaseButton>
     </div>
+
+    <!-- 범위: 전체 글 / 팔로잉 -->
+    <ul class="nav nav-underline mb-3" aria-label="글 범위">
+      <li v-for="scope in SCOPES" :key="scope.label" class="nav-item">
+        <RouterLink
+          :to="{ query: { ...route.query, scope: scope.value } }"
+          :class="['nav-link', { active: route.query.scope === scope.value }]"
+          :aria-current="route.query.scope === scope.value ? 'page' : undefined"
+        >
+          {{ scope.label }}
+        </RouterLink>
+      </li>
+    </ul>
 
     <!-- 글 종류 탭 -->
     <div class="d-flex gap-2 mb-3" role="group" aria-label="글 종류">
@@ -44,7 +56,11 @@
       class="text-body-secondary text-center py-5 mb-0"
       role="status"
     >
-      아직 올라온 글이 없어요
+      {{
+        route.query.scope === 'following'
+          ? '팔로우한 사람의 글이 아직 없어요. 전체 글에서 마음에 드는 사람을 팔로우해 보세요.'
+          : '아직 올라온 글이 없어요'
+      }}
     </p>
     <p v-else-if="!hasNext" class="small text-body-secondary text-center mb-0">마지막 글이에요</p>
 
@@ -64,6 +80,12 @@ import FeedCard from '@/components/community/FeedCard.vue'
 const route = useRoute()
 const router = useRouter()
 
+// 글 범위 (value: API의 scope, 전체는 보내지 않음)
+const SCOPES = [
+  { label: '전체 글', value: undefined },
+  { label: '팔로잉', value: 'following' },
+]
+
 // 글 종류 탭 (value: API의 type, 전체는 보내지 않음)
 const TABS = [
   { label: '전체', value: undefined },
@@ -81,8 +103,8 @@ const bottom = ref(null) // 목록 맨 아래 자리
 let requestId = 0 // 탭을 바꾸면 늘려서, 이전 탭의 늦은 응답을 버림
 let observer = null
 
-// 탭이 바뀔 때마다 처음부터 다시 불러옴 (처음 열 때 포함)
-watch(() => route.query.type, reset, { immediate: true })
+// 범위나 탭이 바뀔 때마다 처음부터 다시 불러옴 (처음 열 때 포함)
+watch(() => [route.query.scope, route.query.type], reset, { immediate: true })
 
 function reset() {
   // 다른 화면으로 나갈 때도 주소가 바뀌므로 그때는 요청하지 않음
@@ -104,6 +126,7 @@ async function loadMore() {
   errorMessage.value = ''
   try {
     const data = await fetchFeed({
+      scope: route.query.scope,
       type: route.query.type,
       cursor: nextCursor.value ?? undefined,
     })
@@ -153,7 +176,7 @@ function isSelected(tab) {
 }
 
 function selectTab(tab) {
-  router.push({ query: { type: tab.value } })
+  router.push({ query: { ...route.query, type: tab.value } })
 }
 </script>
 

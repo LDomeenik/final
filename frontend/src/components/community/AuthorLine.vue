@@ -1,19 +1,16 @@
 <!--
   작성자 한 줄입니다. (프로필 원 + 닉네임 + 작성 시각)
-  피드 카드, 게시글 상세에서 사용합니다. 프로필 사진이 없으면 닉네임 첫 글자를 보여 줍니다.
+  피드 카드, 게시글 상세, 댓글에서 사용합니다. 누르면 그 사용자의 프로필로 이동합니다.
 -->
 <template>
   <div class="d-flex align-items-center gap-2">
-    <img v-if="author.profile_image_url" :src="author.profile_image_url" alt="" class="avatar" />
-    <span
-      v-else
-      class="avatar d-flex align-items-center justify-content-center fw-bolder"
-      aria-hidden="true"
-    >
-      {{ initial }}
-    </span>
+    <RouterLink :to="profileLink" tabindex="-1" aria-hidden="true">
+      <UserAvatar :user="author" />
+    </RouterLink>
     <div>
-      <p class="fw-bold mb-0">{{ author.nickname }}</p>
+      <RouterLink :to="profileLink" class="d-block fw-bold text-body">
+        {{ author.nickname }}
+      </RouterLink>
       <time class="small text-body-secondary" :datetime="createdAt">
         {{ formatDateTime(createdAt) }}
       </time>
@@ -24,6 +21,7 @@
 <script setup>
 import { computed } from 'vue'
 
+import UserAvatar from '@/components/profile/UserAvatar.vue'
 import { formatDateTime } from '@/utils/format'
 
 const props = defineProps({
@@ -33,19 +31,5 @@ const props = defineProps({
   createdAt: { type: String, required: true },
 })
 
-// 이모지도 깨지지 않게 글자 단위로 나눔
-const initial = computed(() => Array.from(props.author.nickname)[0])
+const profileLink = computed(() => ({ name: 'user-profile', params: { id: props.author.id } }))
 </script>
-
-<style scoped>
-.avatar {
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  object-fit: cover;
-  background: var(--color-avatar-bg);
-  color: var(--color-primary-dark);
-  font-size: 14px;
-}
-</style>

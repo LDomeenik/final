@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import Region, User
+from .models import Follow, Region, User
 
 
 # 시·군·구 관리 화면
@@ -65,3 +65,18 @@ class UserAdmin(BaseUserAdmin):
             },
         ),
     )
+
+
+# 팔로우 관리 화면
+@admin.register(Follow)
+class FollowAdmin(admin.ModelAdmin):
+    """
+    팔로우 관계와 대기 중인 요청을 조회합니다.
+    """
+
+    # 목록 화면 설정
+    list_display = ("follow_id", "follower", "following", "status", "accepted_at", "created_at")
+    list_filter = ("status",)
+    search_fields = ("follower__nickname", "following__nickname")
+    list_select_related = ("follower", "following")
+    raw_id_fields = ("follower", "following")

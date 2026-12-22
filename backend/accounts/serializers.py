@@ -8,6 +8,17 @@ from .models import Region, User
 CUISINE_CHOICES = ["밥", "국&찌개", "반찬", "일품", "후식"]
 
 
+# 활동 지역 응답 모양 (없으면 null)
+def region_summary(region):
+    if region is None:
+        return None
+    return {
+        "region_code": region.region_code,
+        "sido_name": region.sido_name,
+        "sigungu_name": region.sigungu_name,
+    }
+
+
 # 회원가입 입력 검증
 class SignupSerializer(serializers.Serializer):
     """
@@ -81,3 +92,8 @@ class LoginSerializer(serializers.Serializer):
 # 로그아웃 입력 검증
 class LogoutSerializer(serializers.Serializer):
     refresh = serializers.CharField()
+
+
+# 내 정보 수정 입력 검증 (PATCH /users/me/, 지금은 공개 여부만)
+class MeUpdateSerializer(serializers.Serializer):
+    is_public = serializers.BooleanField()

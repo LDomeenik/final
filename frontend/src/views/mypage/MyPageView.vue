@@ -1,24 +1,125 @@
 <!--
-  마이페이지 화면입니다.
-  TODO(AUTH-05): 실제 화면 구현
+  마이페이지 화면입니다. (AUTH-05)
+  내 프로필에 받은 팔로우 요청, 계정 공개 설정, 로그아웃을 더해 보여 줍니다.
+  TODO(AUTH-03): 닉네임·프로필 사진·비밀번호 수정
 -->
 <template>
-  <section>
-    <h1>마이페이지</h1>
-    <p>AUTH-05에서 구현할 화면이에요.</p>
+  <section class="mypage mx-auto">
+    <p v-if="errorMessage" class="alert alert-warning" role="alert">{{ errorMessage }}</p>
 
-    <!-- TODO(AUTH-03): 설정 화면이 생기면 그쪽으로 옮김 -->
-    <BaseButton variant="outline" @click="onLogout">로그아웃</BaseButton>
+    <UserProfile v-if="auth.user" ref="profile" :user-id="auth.user.id">
+      <FollowRequests :key="requestsKey" @changed="profile.reload()" />
+
+      <!-- 공개 설정은 내 정보 전체를 받은 뒤에 (로그인 직후의 사용자 정보에는 공개 여부가 없음) -->
+      <div v-if="isLoaded" class="card mb-4">
+        <div class="card-body p-4">
+          <h2 class="h5 fw-bolder mb-3">계정 공개</h2>
+          <div class="form-check form-switch">
+            <input
+              id="is-public"
+              class="form-check-input"
+              type="checkbox"
+              role="switch"
+              :checked="auth.user.is_public"
+              :disabled="saving"
+              aria-describedby="is-public-help"
+              @click.prevent="onSwitch"
+            />
+            <label class="form-check-label fw-bold" for="is-public">공개 계정</label>
+          </div>
+          <p id="is-public-help" class="small text-body-secondary mt-2 mb-0">
+            {{
+              auth.user.is_public
+                ? '누구나 내 피드 글과 점수를 볼 수 있어요.'
+                : '승인한 팔로워만 내 피드 글과 점수를 볼 수 있어요.'
+            }}
+          </p>
+        </div>
+      </div>
+    </UserProfile>
+
+    <div class="text-end mt-4">
+      <BaseButton variant="outline" size="sm" @click="onLogout">로그아웃</BaseButton>
+    </div>
+
+    <!-- 공개로 바꿀 때: 받은 요청이 있으면 자동 승인된다고 미리 확인 -->
+    <BaseModal
+      :open="isConfirmOpen"
+      title="공개 계정으로 바꿀까요?"
+      :closable="!saving"
+      @close="isConfirmOpen = false"
+    >
+      누구나 내 피드 글과 점수를 볼 수 있게 되고, 받은 팔로우 요청은 모두 승인돼요.
+      <template #footer>
+        <BaseButton variant="outline" :disabled="saving" @click="isConfirmOpen = false">
+          취소
+        </BaseButton>
+        <BaseButton :disabled="saving" @click="changeVisibility(true)">공개로 바꾸기</BaseButton>
+      </template>
+    </BaseModal>
   </section>
 </template>
 
 <script setup>
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 
-import { logout } from '@/api/auth'
+import { loadMe, logout } from '@/api/auth'
+import { updateVisibility } from '@/api/users'
 import BaseButton from '@/components/common/BaseButton.vue'
+import BaseModal from '@/components/common/BaseModal.vue'
+import FollowRequests from '@/components/profile/FollowRequests.vue'
+import UserProfile from '@/components/profile/UserProfile.vue'
+import { useAuthStore } from '@/stores/auth'
+import { useToastStore } from '@/stores/toast'
 
 const router = useRouter()
+const auth = useAuthStore()
+const toast = useToastStore()
+
+const profile = ref(null)
+const isLoaded = ref(false)
+const errorMessage = ref('')
+const isConfirmOpen = ref(false)
+const saving = ref(false)
+const requestsKey = ref(0) // 늘리면 받은 요청 목록을 다시 불러옴
+
+load()
+
+async function load() {
+  try {
+    await loadMe()
+    isLoaded.value = true
+  } catch (error) {
+    errorMessage.value = error.message
+  }
+}
+
+// 비공개 → 공개는 되돌리기 어려운 변화(자동 승인)가 있어 먼저 확인
+function onSwitch() {
+  if (auth.user.is_public) {
+    changeVisibility(false)
+  } else {
+    isConfirmOpen.value = true
+  }
+}
+
+async function changeVisibility(isPublic) {
+  saving.value = true
+  try {
+    const data = await updateVisibility(isPublic)
+    let message = isPublic ? '공개 계정으로 바꿨어요' : '비공개 계정으로 바꿨어요'
+    if (data.auto_accepted_cnt > 0) message += `. 요청 ${data.auto_accepted_cnt}개를 승인했어요`
+    toast.show(message, { type: 'success' })
+    requestsKey.value += 1
+    profile.value.reload()
+  } catch (error) {
+    toast.show(error.message, { type: 'warning' })
+  } finally {
+    saving.value = false
+    isConfirmOpen.value = false
+  }
+}
 
 async function onLogout() {
   try {
@@ -29,3 +130,9 @@ async function onLogout() {
   }
 }
 </script>
+
+<style scoped>
+.mypage {
+  max-width: 640px;
+}
+</style>

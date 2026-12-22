@@ -12,6 +12,7 @@ urlpatterns = [
         "posts/feed/completions/", views.linkable_completion_list, name="linkable_completion_list"
     ),
     path("posts/feed/brag/", views.brag_create, name="brag_create"),
+    path("users/<int:user_id>/posts/", views.user_post_list, name="user_post_list"),
     path("posts/<int:post_id>/", views.post_detail, name="post_detail"),
     path("posts/<int:post_id>/reaction/", views.post_reaction, name="post_reaction"),
     path("posts/<int:post_id>/comments/", views.comment_list, name="comment_list"),
