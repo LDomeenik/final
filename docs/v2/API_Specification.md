@@ -133,7 +133,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | 커서 (무한 스크롤) | 피드, 나눔 목록, 알림, 점수 내역, 팔로워·팔로잉, 받은 팔로우 요청 | `?cursor={next}` | `{ "results": [...], "next": "cD0yMDI2...", "has_next": true }` |
 | 페이지 번호 | 레시피 검색 (비회원 레시피 결과는 v2 제외) | `?page=1` | `{ "results": [...], "count": 132, "page": 1, "next": 2, "has_next": true }` |
 | 나누지 않음 | 댓글, 시·군·구, 재료 그룹, 냉장고 재고 | — | `{ "results": [...] }` |
-| 추후 결정 | 지역 랭킹 | — | — |
+| 상위 50명 | 지역 랭킹 | — | `{ "results": [...], "my_rank": {...} }` (3.5 참고) |
 
 - `next`가 `null`이면 마지막입니다. (커서 방식은 다음 커서 값, 페이지 방식은 다음 페이지 번호)
 - 한 번에 가져오는 개수: 피드·나눔 10개, 알림·점수 내역·팔로워 20개, 레시피 12개
@@ -1473,7 +1473,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `GET /scores/weekly/` | week_start (기본 이번 주) | current_score, gauge(0~100), is_full, daily[{date, score}], recent_events(5개) / 그 주 점수 이벤트가 없으면 current_score = 50(기본 점수)으로 응답 |
 | `GET /users/me/score-events/` | week_start(선택), cursor | score_event_id, delta, reason, rule_code, effective_date, created_at |
 | `GET /badges/` | — | code, name, description, icon, badge_type, earned_count, last_earned_at (못 받은 뱃지는 earned_count = 0) |
-| `GET /rankings/region/` (v2 신규) | week_start (기본 이번 주), region_code (기본 내 활동 지역) | 순위 항목 [rank, user{id, nickname, profile_image_url}, score], my_rank / 지역 미설정이면 처리 추후 결정 |
+| `GET /rankings/region/` (v2 신규) | week=`this`/`last` (기본 이번 주), region_code (기본 내 활동 지역) | 순위 항목 [rank, user{id, nickname, profile_image_url}, score, is_me], my_rank, my_status (아래 참고) |
 
 - 리포트 금액 규칙: v2 제외
 - 뱃지 (v2): 기한·폐기 기준 뱃지 2개를 교체, `streak_80_3weeks`, `first_capture`, `first_share` 유지
@@ -1482,8 +1482,47 @@ multipart로 `image`와 `purpose`를 보냅니다.
   - 새 뱃지의 코드명은 구현 시 결정
   - 뱃지 획득 시 +3~5 고정 보너스 (뱃지별 값, Admin 조정)
   - 챌린지는 별도 규칙 없이 "이번 주 요리한 날 N/4일" 뱃지 진행 표시로 합침 (`POST /recipe-completions/` 응답의 `challenge`)
-- 지역 랭킹: 회원 활동 지역(시·군·구) 기준 주간 점수 순위, 비공개 계정 제외. 표시 인원·페이지 나누기·동점 처리는 추후 결정
+- 지역 랭킹: 회원 활동 지역(시·군·구) 기준 주간 점수 순위, 비공개 계정 제외, 상위 50명
 - 상단 메뉴: 레시피 · 내 재료 · 커뮤니티 · 랭킹. 뱃지는 마이페이지와 랭킹 화면에서 보여 줍니다.
+
+#### `GET /rankings/region/`: 지역 랭킹 (SCR-04)
+
+- 같은 시·군·구 회원의 주간 점수 순위입니다. 화면의 "지난주 보기"는 `week=last`로 다시 호출합니다.
+
+| 파라미터 | 기본값 | 규칙 |
+| :--- | --- | --- |
+| week | `this` | `this`(이번 주) / `last`(지난주) |
+| region_code | 내 활동 지역 | `/regions/`의 코드 |
+
+**Response `200`**
+
+```json
+{
+  "week": "this",
+  "week_start": "2026-12-21",
+  "week_end": "2026-12-27",
+  "region": { "region_code": "30200", "sido_name": "대전광역시", "sigungu_name": "유성구" },
+  "participant_cnt": 23,
+  "results": [
+    {
+      "rank": 1,
+      "user": { "id": 2, "nickname": "미나네부엌", "profile_image_url": null },
+      "score": 96,
+      "is_me": false
+    }
+  ],
+  "my_rank": { "rank": 5, "score": 72, "next_rank": 4, "points_to_next": 8 },
+  "my_status": "ranked"
+}
+```
+
+- `results`: 점수 높은 순 상위 50명 (페이지 나누지 않음). 동점은 같은 순위이고 다음 순위는 건너뜀 (90·80·80·70 → 1·2·2·4위), 동점끼리는 닉네임 가나다순
+- 제외: 비공개 계정, 탈퇴한 회원, 그 주에 점수 기록이 없는 회원
+- `score`: 확정된 주는 확정 점수(`final_score`), 아직이면 현재 점수(`current_score`)
+- `my_rank`: 50위 밖이어도 응답, 순위에 없으면 `null`. `next_rank`·`points_to_next`는 바로 위 순위와 그 점수까지 남은 점수 (1위면 `null`)
+- `my_status`: `ranked` / `no_region`(활동 지역 없음) / `other_region`(다른 지역을 보는 중) / `private`(비공개 계정) / `no_score`(그 주 점수 기록 없음)
+- 활동 지역이 없고 `region_code`도 없으면 `region = null`, `results = []` → 화면에서 지역을 고르게 함
+- **Errors**: `400 validation_error` (`week` 값, 없는 지역 코드)
 
 ### 3.6 커뮤니티 (COM-01~09)
 

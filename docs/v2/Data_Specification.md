@@ -1649,10 +1649,11 @@ v2에서 새로 생긴 기능(지역 랭킹, 장보기 메모)의 데이터 기�
 	- source: weekly_score, users, region
 	- 같은 users.region_code의 회원을 weekly_score.current_score(확정 주는 final_score) 순으로 정렬
 	- region_code가 NULL인 회원, 비공개 계정(users.is_public = FALSE), 탈퇴 회원(is_active = FALSE)은 제외
-	- 활동이 없어 weekly_score 행이 없는 회원의 표시 방법은 추후 결정
+	- 활동이 없어 weekly_score 행이 없는 회원은 순위에 나오지 않음
+	- 동점은 같은 순위이고 다음 순위는 건너뜀 (SQL의 RANK), 이번 주와 지난주만 조회
 
 저장 방식:
-	- 새 테이블 필요 여부는 추후 결정, 우선 조회로 계산 (View 또는 API 쿼리)
+	- 새 테이블이나 View 없이 API에서 조회로 계산 (scores/ranking_services.py)
 ```
 
 | 컬럼명 | 설명 |
