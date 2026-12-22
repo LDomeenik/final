@@ -151,6 +151,7 @@ Unique: email, nickname
 	  (로그아웃·refresh 회전으로 무효화된 refresh 토큰은 simplejwt의 token_blacklist 테이블에 기록)
 	- 탈퇴 시 행을 삭제하지 않고 is_active = FALSE, withdrawn_at 기록,
 	  닉네임은 "탈퇴한 사용자#{id}"로 변경, 이메일은 NULL, 프로필 이미지·소개는 빈 문자열로 비움
+	  활동 지역·가구 인원은 NULL, 선호 요리는 [], 비밀번호는 사용할 수 없는 값으로 변경
 	- 비공개(is_public = FALSE)이면 피드 게시글·점수·뱃지는 승인된 팔로워(follow.status = accepted)와 본인에게만 노출 (나눔 게시글은 항상 공개)
 	- 비공개 계정에 대한 팔로우는 요청(requested) 후 승인해야 accepted가 됨
 	- 공개 → 비공개로 바꾸면 기존 팔로워는 유지, 비공개 → 공개로 바꾸면 대기 중인 요청을 모두 자동 승인
@@ -1517,7 +1518,7 @@ Indexes:
 	  (거래 상태 알림은 여러 사람이 받으므로 recipient_id 포함, 구분 값은 댓글·답글이면 comment_id, 거래 상태면 trade_status, 그 외는 빈 값)
 	- 배치 알림은 dedup_key = {notif_type}:{recipient_id}:{대상 id}:{날짜}로 배치 재실행 시 중복 방지
 	- 자기 자신의 행동에는 알림을 만들지 않음
-	- 데이터는 삭제하지 않고, 알림 목록에는 최근 30일만 표시
+	- 데이터는 삭제하지 않고, 알림 목록에는 최근 30일만 표시 (탈퇴한 사용자가 보낸 알림만 탈퇴할 때 삭제)
 	- 알림 종류별 끄기 설정, "○○님 외 N명" 묶음 표시는 확장 범위
 ```
 
