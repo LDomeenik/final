@@ -129,6 +129,7 @@ import CaptureItemRow from '@/components/capture/CaptureItemRow.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import { useToastStore } from '@/stores/toast'
+import { earnedBadgeText } from '@/utils/badge'
 import { todayString } from '@/utils/format'
 
 const PLATFORM_LABELS = {
@@ -161,6 +162,7 @@ const loadError = ref('')
 const saveError = ref('') // 칸에 속하지 않는 저장 에러
 const dateError = ref('')
 const rowErrors = ref({}) // { 품목 id: 문구 }
+const earnedBadges = ref([]) // 저장하고 받은 뱃지 (토스트에 함께 표시)
 const duplicateEventIds = ref([]) // 같은 주문 경고가 왔을 때 방금 넣은 이벤트 (비어 있으면 창 닫힘)
 
 const canEdit = computed(() => capture.value?.status === 'recognized')
@@ -265,16 +267,17 @@ async function save() {
     // 저장한 캡처면 새로 고른 품목만 추가
     if (isConfirmed.value) {
       const added = await addCaptureItems(captureId, newRows.value.map(toPayload))
-      goToFridge(added.created_items.length)
+      goToFridge(added.created_items.length, added.badges_earned)
       return
     }
 
     const data = await confirmAll()
+    earnedBadges.value = data.badges_earned
     if (data.warnings.includes('possible_duplicate_order')) {
       duplicateEventIds.value = data.created_items.map((item) => item.event_id)
       return
     }
-    goToFridge(data.created_items.length)
+    goToFridge(data.created_items.length, earnedBadges.value)
   } catch (error) {
     await showSaveError(error)
   } finally {
@@ -308,10 +311,9 @@ async function showSaveError(error) {
 }
 
 // 내 재료로 이동 (replace: 뒤로 가기로 끝난 확인 화면에 돌아오지 않게)
-function goToFridge(count) {
-  toast.show(count > 0 ? `재료 ${count}개를 넣었어요.` : '캡처 확인을 마쳤어요.', {
-    type: 'success',
-  })
+function goToFridge(count, badges) {
+  const message = count > 0 ? `재료 ${count}개를 넣었어요.` : '캡처 확인을 마쳤어요.'
+  toast.show(message + earnedBadgeText(badges), { type: 'success' })
   router.replace({ name: 'fridge' })
 }
 
@@ -319,7 +321,7 @@ function goToFridge(count) {
 function keepDuplicate() {
   const count = duplicateEventIds.value.length
   duplicateEventIds.value = []
-  goToFridge(count)
+  goToFridge(count, earnedBadges.value)
 }
 
 // 방금 넣은 재료 취소 (칩 되돌리기와 같은 API)

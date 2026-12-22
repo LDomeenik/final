@@ -26,7 +26,7 @@ export async function retryCapture(id) {
   return data
 }
 
-// POST /captures/{id}/confirm/ -> { capture_id, status, created_items: [{ item_id, event_id, ... }], warnings }
+// POST /captures/{id}/confirm/ -> { capture_id, status, created_items: [{ item_id, event_id, ... }], warnings, badges_earned }
 // purchaseDate: 'YYYY-MM-DD', items: 캡처의 모든 품목 (제외한 품목도 포함)
 //   [{ capture_item_id, is_excluded, ingredient_id 또는 group_id }]
 export async function confirmCapture(id, purchaseDate, items) {
@@ -37,7 +37,7 @@ export async function confirmCapture(id, purchaseDate, items) {
   return data
 }
 
-// POST /captures/{id}/add-items/ -> { capture_id, created_items }
+// POST /captures/{id}/add-items/ -> { capture_id, created_items, badges_earned }
 // 저장한 캡처에서 빠뜨린 품목만 추가: items [{ capture_item_id, ingredient_id 또는 group_id }]
 export async function addCaptureItems(id, items) {
   const { data } = await client.post(`/captures/${id}/add-items/`, { items })
