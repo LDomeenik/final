@@ -1,7 +1,6 @@
 <!--
   마이페이지 화면입니다. (AUTH-05)
-  내 프로필에 받은 팔로우 요청, 계정 공개 설정, 로그아웃을 더해 보여 줍니다.
-  TODO(AUTH-03): 비밀번호 수정
+  내 프로필에 받은 팔로우 요청, 계정 공개 설정, 비밀번호 변경, 로그아웃을 더해 보여 줍니다.
 -->
 <template>
   <section class="mypage mx-auto">
@@ -38,9 +37,19 @@
       </div>
     </UserProfile>
 
-    <div class="text-end mt-4">
-      <BaseButton variant="outline" size="sm" @click="onLogout">로그아웃</BaseButton>
+    <div class="card mt-4">
+      <div class="card-body p-4">
+        <h2 class="h5 fw-bolder mb-3">계정</h2>
+        <div class="d-flex flex-wrap gap-2">
+          <BaseButton variant="outline" size="sm" @click="isPasswordOpen = true">
+            비밀번호 변경
+          </BaseButton>
+          <BaseButton variant="outline" size="sm" @click="onLogout">로그아웃</BaseButton>
+        </div>
+      </div>
     </div>
+
+    <PasswordChangeModal v-if="isPasswordOpen" @close="isPasswordOpen = false" />
 
     <!-- 공개로 바꿀 때: 받은 요청이 있으면 자동 승인된다고 미리 확인 -->
     <BaseModal
@@ -69,6 +78,7 @@ import { updateVisibility } from '@/api/users'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import FollowRequests from '@/components/profile/FollowRequests.vue'
+import PasswordChangeModal from '@/components/profile/PasswordChangeModal.vue'
 import UserProfile from '@/components/profile/UserProfile.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
@@ -81,6 +91,7 @@ const profile = ref(null)
 const isLoaded = ref(false)
 const errorMessage = ref('')
 const isConfirmOpen = ref(false)
+const isPasswordOpen = ref(false)
 const saving = ref(false)
 const requestsKey = ref(0) // 늘리면 받은 요청 목록을 다시 불러옴
 

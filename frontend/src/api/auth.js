@@ -1,5 +1,5 @@
 /*
- * 회원가입·로그인·로그아웃 API입니다.
+ * 회원가입·로그인·로그아웃·비밀번호 변경 API입니다.
  * 받은 토큰은 여기서 저장하고 지우므로, 화면에서는 함수만 부르면 됩니다.
  */
 
@@ -48,4 +48,10 @@ export async function logout() {
     // 서버 요청이 실패해도 이 브라우저에서는 반드시 로그아웃
     clearTokens()
   }
+}
+
+// POST /users/me/password/ -> 204 (서버가 모든 refresh를 폐기하므로 이 브라우저의 토큰도 지움)
+export async function changePassword(form) {
+  await client.post('/users/me/password/', form)
+  clearTokens()
 }

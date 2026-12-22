@@ -20,10 +20,12 @@ from .serializers import (
     LoginSerializer,
     LogoutSerializer,
     MeUpdateSerializer,
+    PasswordChangeSerializer,
     SignupSerializer,
     get_nickname_error,
     region_summary,
 )
+from .services import blacklist_all_tokens
 
 
 # 시·군·구 목록 (회원가입 지역 선택용)
@@ -255,3 +257,18 @@ def me(request):
     data = my_info(user, request)
     data["auto_accepted_cnt"] = auto_accepted_cnt
     return Response(data)
+
+
+# 비밀번호 변경 (바꾸면 모든 기기에서 다시 로그인해야 함)
+@api_view(["POST"])
+def change_password(request):
+    user = request.user
+    serializer = PasswordChangeSerializer(user, data=request.data)
+    serializer.is_valid(raise_exception=True)
+
+    with transaction.atomic():
+        user.set_password(serializer.validated_data["new_password"])
+        user.save(update_fields=["password"])
+        blacklist_all_tokens(user)
+
+    return Response(status=status.HTTP_204_NO_CONTENT)
