@@ -121,7 +121,7 @@ def change_trade_status(post, trade_status):
     나눔중과 예약중은 서로 바꿀 수 있고, 완료한 뒤에는 바꿀 수 없습니다. (409)
     완료하면 연결된 재고가 아직 있을 때만 없음 처리하고 점수를 줍니다.
 
-    - 반환: API 명세의 거래 상태 변경 응답 (score는 점수가 없으면 None)
+    - 반환: 거래 상태 변경 응답에서 뱃지를 뺀 것 (score는 점수가 없으면 None)
     잠금 순서: 나눔 정보 → 재고 → 주간 점수
     """
 
@@ -151,7 +151,6 @@ def change_trade_status(post, trade_status):
         "trade_status": detail.trade_status,
         "item_status": item.status if item else None,
         "score": score,
-        "badges_earned": [],  # 뱃지는 SCR-03 (P1)
     }
 
 

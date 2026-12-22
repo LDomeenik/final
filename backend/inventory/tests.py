@@ -411,19 +411,19 @@ class CalculateRevertibleUntilTests(SimpleTestCase):
 
         self.assertEqual(result, datetime(2026, 12, 11, 10, 30, 15, tzinfo=self.KST))
 
-    def test_일요일이면_다음_월요일_00시_30분까지(self):
+    def test_일요일이면_다음_월요일_00시까지(self):
         processed = datetime(2026, 12, 13, 20, 0, tzinfo=self.KST)  # 일
 
         result = calculate_revertible_until(processed)
 
-        self.assertEqual(result, datetime(2026, 12, 14, 0, 30, tzinfo=self.KST))
+        self.assertEqual(result, datetime(2026, 12, 14, 0, 0, tzinfo=self.KST))
 
     def test_UTC로_들어와도_한국_시간으로_계산(self):
         processed = datetime(2026, 12, 13, 11, 0, tzinfo=ZoneInfo("UTC"))  # 한국 일 20:00
 
         result = calculate_revertible_until(processed)
 
-        self.assertEqual(result.isoformat(), "2026-12-14T00:30:00+09:00")
+        self.assertEqual(result.isoformat(), "2026-12-14T00:00:00+09:00")
 
 
 # 먼저 쓸 재료 규칙 (기능 명세서 INV-04 사례표)

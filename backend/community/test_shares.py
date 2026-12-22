@@ -342,7 +342,7 @@ class TradeStatusTests(ShareTestBase):
         self.assertEqual(response.data["score"]["reason"], "두부 나눔 완료")
         event = InventoryEvent.objects.get(item=item)
         self.assertEqual(event.event_type, "shared")
-        self.assertEqual(ScoreEvent.objects.get().inventory_event, event)
+        self.assertEqual(ScoreEvent.objects.get(rule__code="shared_done").inventory_event, event)
         self.assertIsNotNone(ShareDetail.objects.get(pk=post.pk).done_at)
 
     def test_완료한_뒤에는_바꿀_수_없고_점수도_한_번만(self):
@@ -350,7 +350,9 @@ class TradeStatusTests(ShareTestBase):
         self.change_status(post, "done")
         for trade_status in ["done", "open"]:
             self.assertEqual(self.change_status(post, trade_status).status_code, 409)
-        self.assertEqual(ScoreEvent.objects.count(), 1)
+        # 나눔 점수와 첫 나눔 뱃지 보너스가 한 번씩
+        codes = ScoreEvent.objects.values_list("rule__code", flat=True)
+        self.assertEqual(sorted(codes), ["badge_bonus", "shared_done"])
 
     def test_재고가_먼저_처리됐으면_점수_없이_완료됨(self):
         item = self.make_item(status="used_up")
@@ -362,7 +364,7 @@ class TradeStatusTests(ShareTestBase):
         self.assertEqual(response.data["item_status"], "used_up")
         self.assertIsNone(response.data["score"])
         self.assertFalse(InventoryEvent.objects.filter(item=item).exists())
-        self.assertFalse(ScoreEvent.objects.exists())
+        self.assertFalse(ScoreEvent.objects.filter(rule__code="shared_done").exists())
 
     def test_재고를_연결하지_않은_글도_완료할_수_있음(self):
         response = self.change_status(self.make_share(), "done")
