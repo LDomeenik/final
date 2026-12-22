@@ -20,6 +20,13 @@ export async function fetchRecipe(id) {
   return data
 }
 
+// POST /recommendations/ -> { basis, use_first_groups, recipes: [{ impression_id, section, recipe, reason, ... }] }
+// trigger: home(자동 추천) | refresh(새로 추천 받기, 오늘 보여 준 레시피는 뒤로)
+export async function createRecommendation(trigger) {
+  const { data } = await client.post('/recommendations/', { trigger })
+  return data
+}
+
 // GET /recipes/{id}/completion-preview/ -> { recipe_id, recipe_name, impression_id, ingredients }
 // ingredients: 레시피 재료 중 보관 중인 내 재료 그룹만 한 줄씩 (lot_cnt, is_seasoning 포함)
 export async function fetchCompletionPreview(id) {

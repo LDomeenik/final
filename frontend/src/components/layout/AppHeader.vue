@@ -75,10 +75,13 @@
         </RouterLink>
       </div>
 
-      <!-- 비회원: 로그인(지금 보던 화면으로 돌아오게) + 회원가입 -->
+      <!-- 비회원: 로그인(보던 화면으로 돌아오게, 레시피 목록에서는 내 재료 화면으로) + 회원가입 -->
       <div v-else class="d-flex align-items-center gap-2">
         <RouterLink
-          :to="{ name: 'login', query: { redirect: route.fullPath } }"
+          :to="{
+            name: 'login',
+            query: route.name === 'recipes' ? {} : { redirect: route.fullPath },
+          }"
           class="btn btn-sm btn-white"
         >
           로그인
