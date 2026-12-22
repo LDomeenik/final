@@ -14,6 +14,7 @@ from .completion_serializers import (
 )
 from .completion_services import build_completion_result, complete_recipe, get_completion_preview
 from .models import Recipe
+from .recommendation_services import find_impression
 
 
 # 완료 확인 화면 데이터 (GET /recipes/{recipe_id}/completion-preview/)
@@ -25,12 +26,17 @@ def completion_preview(request, recipe_id):
     )
     rows = get_completion_preview(request.user, recipe)
 
-    impression_id = request.query_params.get("impression_id")
+    # 추천에서 들어온 경우: 내 노출이고 레시피도 같을 때만 번호를 돌려줌
+    impression = None
+    impression_id = request.query_params.get("impression_id", "")
+    if impression_id.isdecimal():
+        impression = find_impression(request.user, impression_id, recipe)
+
     return Response(
         {
             "recipe_id": recipe.recipe_id,
             "recipe_name": recipe.recipe_name,
-            "impression_id": int(impression_id) if impression_id else None,
+            "impression_id": impression.impression_id if impression else None,
             "ingredients": CompletionPreviewIngredientSerializer(rows, many=True).data,
         }
     )
@@ -43,8 +49,17 @@ def recipe_completion_create(request):
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
 
+    # 추천 노출이 맞지 않아도 요리 완료는 그대로 저장
+    impression = None
+    if data.get("impression_id") is not None:
+        impression = find_impression(request.user, data["impression_id"], data["recipe"])
+
     completion, created = complete_recipe(
-        request.user, data["recipe"], data["used_up_group_ids"], data["request_key"]
+        request.user,
+        data["recipe"],
+        data["used_up_group_ids"],
+        data["request_key"],
+        impression=impression,
     )
 
     return Response(

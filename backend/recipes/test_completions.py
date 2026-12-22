@@ -18,7 +18,13 @@ from inventory.services import create_inventory_items
 from scores.models import ScoreEvent
 
 from .completion_services import count_cooked_days
-from .models import Recipe, RecipeCompletion, RecipeIngredient
+from .models import (
+    Recipe,
+    RecipeCompletion,
+    RecipeIngredient,
+    RecommendationImpression,
+    RecommendationRequest,
+)
 
 
 # 테스트용 표준 재료 (그룹도 같이 만듦)
@@ -301,3 +307,63 @@ class CountCookedDaysTests(CompletionTestBase):
         self.complete_at("2026-12-22 00:10")  # 한국 화요일 0시 10분 (UTC로는 월요일)
 
         self.assertEqual(count_cooked_days(self.user, date(2026, 12, 22)), 1)
+
+
+# 추천에서 들어온 요리 완료 (impression_id, REC-01)
+class CompletionImpressionTests(CompletionTestBase):
+    def make_impression(self, user, recipe):
+        recommendation = RecommendationRequest.objects.create(
+            user=user,
+            trigger=RecommendationRequest.Trigger.HOME,
+            input_snapshot={},
+            inventory_hash="test",
+            retrieval_version="test",
+            status=RecommendationRequest.Status.FALLBACK,
+        )
+        return RecommendationImpression.objects.create(
+            request=recommendation, user=user, recipe=recipe, rank=1
+        )
+
+    # 재료 처리 없이 완료하고, 저장된 완료 기록을 돌려줌
+    def complete(self, impression_id):
+        body = {
+            "request_key": str(uuid.uuid4()),
+            "recipe_id": self.recipe.pk,
+            "confirm_without_inventory": True,
+            "impression_id": impression_id,
+        }
+        response = self.client.post(reverse("recipe_completion_create"), body, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        return RecipeCompletion.objects.get(pk=response.json()["completion_id"])
+
+    # 완료 확인 화면이 돌려주는 노출 번호
+    def preview(self, impression_id):
+        url = reverse("completion_preview", args=[self.recipe.pk])
+        response = self.client.get(url, {"impression_id": impression_id})
+
+        self.assertEqual(response.status_code, 200)
+        return response.json()["impression_id"]
+
+    def test_내_추천이면_완료_기록에_연결(self):
+        impression = self.make_impression(self.user, self.recipe)
+
+        self.assertEqual(self.preview(impression.pk), impression.pk)
+        self.assertEqual(self.complete(impression.pk).impression, impression)
+
+    def test_맞지_않는_추천이면_연결_없이_완료(self):
+        other_recipe = Recipe.objects.create(
+            source=Recipe.Source.PUBLIC, recipe_name="계란찜", is_recommendable=False
+        )
+        others = self.make_impression(self.other, self.recipe)
+        wrong_recipe = self.make_impression(self.user, other_recipe)
+
+        for impression_id in [others.pk, wrong_recipe.pk, 999999]:
+            with self.subTest(impression_id=impression_id):
+                self.assertIsNone(self.preview(impression_id))
+                self.assertIsNone(self.complete(impression_id).impression)
+
+        self.assertIsNone(self.complete(None).impression)
+
+    def test_숫자가_아닌_번호여도_완료_확인_화면은_열림(self):
+        self.assertIsNone(self.preview("abc"))

@@ -75,9 +75,7 @@
         <BaseButton :to="{ name: 'fridge' }">내 재료 보기</BaseButton>
         <!-- COM-02 전까지 자리만 -->
         <BaseButton variant="soft" disabled>피드에 자랑하기 (준비 중)</BaseButton>
-        <BaseButton variant="outline" :to="{ name: 'recipe-detail', params: { id: recipeId } }">
-          레시피로 돌아가기
-        </BaseButton>
+        <BaseButton variant="outline" :to="detailLink">레시피로 돌아가기</BaseButton>
       </div>
     </template>
 
@@ -145,13 +143,7 @@
 
       <div class="d-grid gap-2">
         <BaseButton :disabled="isSaving" @click="save">{{ saveLabel }}</BaseButton>
-        <BaseButton
-          variant="outline"
-          :to="{ name: 'recipe-detail', params: { id: recipeId } }"
-          :disabled="isSaving"
-        >
-          취소
-        </BaseButton>
+        <BaseButton variant="outline" :to="detailLink" :disabled="isSaving">취소</BaseButton>
       </div>
     </template>
   </section>
@@ -172,11 +164,18 @@ const route = useRoute()
 const toast = useToastStore()
 const recipeId = Number(route.params.id)
 
+// 상세로 돌아가는 링크 (추천에서 들어왔으면 추천 이유가 다시 보이게 노출 번호도 넘김)
+const detailLink = {
+  name: 'recipe-detail',
+  params: { id: recipeId },
+  query: { impression_id: route.query.impression_id },
+}
+
 // 중복 제출 방지 키: 화면을 열 때 한 번 만들고, 저장을 다시 눌러도 같은 키를 보냄
 const requestKey = makeRequestKey()
 
 // 서버 응답
-const preview = ref(null) // { recipe_name, ingredients }
+const preview = ref(null) // { recipe_name, impression_id, ingredients }
 const myChips = ref([]) // 내 재료 칩 ("재료 추가" 후보)
 const result = ref(null) // 완료 결과
 
@@ -224,7 +223,7 @@ async function load() {
   errorMessage.value = ''
   try {
     const [previewData, inventoryData] = await Promise.all([
-      fetchCompletionPreview(recipeId),
+      fetchCompletionPreview(recipeId, route.query.impression_id),
       fetchInventory(),
     ])
     preview.value = previewData
@@ -271,6 +270,7 @@ async function save() {
     result.value = await completeRecipe({
       request_key: requestKey,
       recipe_id: recipeId,
+      impression_id: preview.value.impression_id,
       used_up_group_ids: checkedIds.value,
       confirm_without_inventory: checkedIds.value.length === 0,
     })
