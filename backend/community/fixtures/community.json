@@ -1651,5 +1651,65 @@
       ],
       "created_at": "2026-12-22T21:00:00+09:00"
     }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 8011,
+    "fields": {
+      "post": 8011,
+      "image_path": "uploads/post/seed/14.jpg",
+      "sort_order": 1,
+      "created_at": "2026-12-18T10:20:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 8012,
+    "fields": {
+      "post": 8012,
+      "image_path": "uploads/post/seed/15.jpg",
+      "sort_order": 1,
+      "created_at": "2026-12-20T14:05:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 8013,
+    "fields": {
+      "post": 8013,
+      "image_path": "uploads/post/seed/16.jpg",
+      "sort_order": 1,
+      "created_at": "2026-12-21T18:15:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 8014,
+    "fields": {
+      "post": 8014,
+      "image_path": "uploads/post/seed/17.jpg",
+      "sort_order": 1,
+      "created_at": "2026-12-22T11:40:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 8015,
+    "fields": {
+      "post": 8015,
+      "image_path": "uploads/post/seed/18.jpg",
+      "sort_order": 1,
+      "created_at": "2026-12-22T16:30:00+09:00"
+    }
+  },
+  {
+    "model": "community.postimage",
+    "pk": 8016,
+    "fields": {
+      "post": 8016,
+      "image_path": "uploads/post/seed/19.jpg",
+      "sort_order": 1,
+      "created_at": "2026-12-22T20:10:00+09:00"
+    }
   }
 ]

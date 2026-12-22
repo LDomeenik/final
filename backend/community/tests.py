@@ -243,7 +243,7 @@ class SeedCommunityTests(MediaTestCase):
         self.assertEqual(ShareDetail.objects.count(), 6)
         self.assertEqual(Recipe.objects.filter(source=Recipe.Source.USER).count(), 2)
         _, files = default_storage.listdir("uploads/post/seed")
-        self.assertEqual(len(files), 13)
+        self.assertEqual(len(files), PostImage.objects.values("image_path").distinct().count())
         for image in PostImage.objects.all():
             self.assertTrue(default_storage.exists(image.image_path), image.image_path)
 
@@ -257,7 +257,7 @@ class SeedCommunityTests(MediaTestCase):
         call_command("seed_community", stdout=StringIO())
 
         self.assertFalse(PostImage.objects.filter(image_id=old.image_id).exists())
-        self.assertEqual(PostImage.objects.count(), 15)
+        self.assertEqual(PostImage.objects.count(), 21)
 
     def test_직접_쓴_글과_사용자는_그대로(self):
         user = get_user_model().objects.create_user(
