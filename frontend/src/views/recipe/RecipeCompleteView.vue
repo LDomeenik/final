@@ -5,7 +5,7 @@
   - "재료 추가": 레시피에 없지만 같이 쓴 내 재료를 목록에 더함 (화면에서만, 서버는 내 재료 그룹이면 받음)
   - 같은 화면에서 저장을 두 번 눌러도 request_key가 같아 한 번만 저장됨
   TODO(REC-07, P1): 결과 화면의 요리 완료 취소
-  TODO(COM-02): 피드에 자랑하기 연결
+  - "피드에 자랑하기": 자랑 글 작성 화면(COM-02)으로 완료 기록 번호를 넘김
 -->
 <template>
   <section class="complete-page mx-auto">
@@ -73,8 +73,12 @@
 
       <div class="d-grid gap-2">
         <BaseButton :to="{ name: 'fridge' }">내 재료 보기</BaseButton>
-        <!-- COM-02 전까지 자리만 -->
-        <BaseButton variant="soft" disabled>피드에 자랑하기 (준비 중)</BaseButton>
+        <BaseButton
+          variant="soft"
+          :to="{ name: 'post-new', query: { completion_id: result.completion_id } }"
+        >
+          피드에 자랑하기
+        </BaseButton>
         <BaseButton variant="outline" :to="detailLink">레시피로 돌아가기</BaseButton>
       </div>
     </template>

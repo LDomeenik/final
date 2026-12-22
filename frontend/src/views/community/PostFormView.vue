@@ -2,7 +2,6 @@
   자랑 글 작성·수정 화면입니다. (COM-02, 로그인 필요)
   - 작성: /community/new (요리 완료 화면에서 오면 ?completion_id=3 으로 완료 기록을 연결)
   - 수정: /community/posts/3/edit (본문·사진만 바꿀 수 있고, 완료 기록 연결은 그대로)
-  TODO(REC-05): 요리 완료 화면의 "피드에 자랑하기" 버튼이 completion_id를 넘기도록 연결
 -->
 <template>
   <section class="post-form mx-auto">
