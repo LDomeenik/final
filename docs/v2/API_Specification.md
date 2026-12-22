@@ -1042,6 +1042,8 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
   - 양념은 `is_seasoning = true`로 구분하고, 화면에는 보유 여부와 관계없이 "양념"으로 표시
 - `owned_cnt`·`total_cnt`·`recommendation`: 비회원은 `null`
 - `can_complete`: 비회원이면 `false` → "요리 완료"를 누르면 로그인 안내, 비활성 레시피도 `false` → 버튼 숨김
+- `author`·`feed_post_id`: 사용자가 공유한 레시피면 작성자 닉네임과 원본 글 번호, 공공 레시피는 `null` (글이 삭제됐으면 `feed_post_id`도 `null`)
+- 비공개 계정이 공유한 레시피는 본인과 승인된 팔로워가 아니면 `403` (비회원 포함, `completion-preview`와 요리 완료도 같음)
 - 비활성 레시피는 `is_active = false`로 내용과 함께 응답 (화면에서 "삭제된 레시피예요", 완료 기록에서 들어온 경우 내용 표시)
 - **Errors**: `404 not_found`, `429 too_many_requests` (비회원, 목록과 합산)
 
@@ -1232,7 +1234,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 ```
 
 - `content_preview`: 본문 앞 100자, 더 길면 끝에 `…`
-- `completion_badge`, `recipe`: 연결된 완료 기록이 없으면 `null`. `use_first_used_cnt`가 0이면 화면에 배지를 그리지 않음
+- `completion_badge`, `recipe`: 연결된 완료 기록이 없으면 `null`. `recipe`는 볼 수 없는 비공개 계정의 레시피여도 `null`. `use_first_used_cnt`가 0이면 화면에 배지를 그리지 않음
 - 삭제된 글과 볼 권한이 없는 비공개 글은 제외
 - 잘못된 `cursor`는 `404`
 
@@ -1426,7 +1428,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `POST /recommendations/{request_id}/next/` | v2 제외 | — |
 | `POST /recommendations/{request_id}/dismiss/` | v2 제외 | — |
 | `POST /recommendations/` (trigger=`ingredient`) | item_id | 추천 응답과 같음 / 후보 없으면 recipes = [] |
-| `GET /recipes/` | q, dish_type, source=`all`/`public`/`user`, sort=`relevance`/`owned_ratio`, page | recipe_id, recipe_name, image_url, dish_type, source, owned_cnt, total_cnt |
+| `GET /recipes/` | q, dish_type, source=`all`/`public`/`user`(최근에 올린 것 먼저), sort=`relevance`/`owned_ratio`, page | recipe_id, recipe_name, image_url, dish_type, source, owned_cnt, total_cnt (비공개 계정이 공유한 레시피는 본인과 승인된 팔로워에게만) |
 
 - `GET /recipes/` (v2, P0): 인증 `선택`, 메인(첫 화면)이자 비회원 기본 화면(레시피 목록)
   - `q`: 메뉴명 포함 또는 유사도 0.3 이상, 재료명 일치, 재료 그룹명 일치 중 하나면 찾음. 띄어 쓴 검색어는 단어마다 찾아 모두 맞는 레시피만
@@ -1489,9 +1491,9 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | :--- | --- | --- |
 | `GET /posts/feed/` | scope=`all`/`following`, type=`all`/`brag`/`recipe`, cursor | post_id, author{id, nickname, profile_image_url}, feed_type, thumbnail_url, content_preview, completion_badge{use_first_used_cnt} (v1 `expiring_used_cnt`·`used_value` 대체), recipe{recipe_id, recipe_name}, like_cnt, comment_cnt, is_liked, created_at (볼 권한이 없는 비공개 글은 제외) |
 | `POST /posts/feed/brag/` | content, image_paths(1~5), completion_id(선택, 최근 7일 내 내 완료) | 게시글 상세 |
-| `POST /posts/feed/recipe/` | recipe_name, image_path, servings, dish_type, content, ingredients[{ingredient_name, amount_text, group_id}], steps[{text, image_path}] | 게시글 상세 (recipe_id 포함) |
+| `POST /posts/feed/recipe/` | recipe_name(100자), image_path(완성 사진 1장, 레시피 탭의 대표 사진), image_paths(자유 사진 0~4장, 글에서만 표시), servings(1~20), dish_type(선택), content(선택, 2000자), ingredients 1~50개[{ingredient_name, amount_text, group_id(목록에 없는 재료면 `null`)}], steps 1~20개[{text(500자), image_path(선택, 업로드 용도 `recipe_step`)}] | 게시글 상세. `images`의 첫 장이 완성 사진, `feed.recipe`에 recipe_id. 레시피 탭에도 바로 표시 |
 | `GET /posts/{post_id}/` | — | 공통(post_id, board, author, content, images, reaction_cnt, is_reacted, comment_cnt, is_mine, created_at) + feed{feed_type, completion_badge, recipe} 또는 share{title, share_type, region, trade_status, item{item_id, ingredient_name, is_active}} / 삭제 글 `404`, 볼 권한이 없는 비공개 글 `403` |
-| `PATCH /posts/{post_id}/` | 작성 필드 중 바꿀 값 (자랑 글의 completion_id는 변경 불가) | 게시글 상세 / `403` |
+| `PATCH /posts/{post_id}/` | 작성 필드 중 바꿀 값 (자랑 글의 completion_id는 변경 불가). 레시피 공유 글은 작성과 같은 양식 전체 (내 글 상세의 `feed.recipe_form`에 채울 값이 있음, 남의 글·자랑 글이면 `null`) | 게시글 상세 / `403` |
 | `DELETE /posts/{post_id}/` | — | `204` (소프트 삭제, 레시피 글은 레시피 비활성화) |
 | `GET /posts/share/` | region_code(기본 내 지역), trade_status, share_type, cursor | post_id, title, thumbnail_url, region, trade_status, interest_cnt, comment_cnt, created_at / 지역 미설정이면 region_required = true와 전체 지역 목록 |
 | `POST /posts/share/` | title, content, share_type=`give`/`exchange`, region_code, image_paths(0~5), item_id(선택) | 게시글 상세 / `409` (이미 진행 중인 다른 나눔 글에 연결된 재고, active가 아닌 재고) |

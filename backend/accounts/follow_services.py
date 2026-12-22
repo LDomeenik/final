@@ -25,10 +25,12 @@ def get_following_ids(user):
 # 비공개 계정을 뺀 조회 조건 (목록용)
 def visible_author_condition(user):
     """
-    - user: 보는 사람
+    - user: 보는 사람 (비회원이면 공개 계정이 쓴 것만)
     - 반환: 공개 계정, 본인, 승인된 팔로우 대상이 쓴 것만 남기는 조건 (author 필드가 있는 모델용)
     """
 
+    if not user.is_authenticated:
+        return Q(author__is_public=True)
     return Q(author__is_public=True) | Q(author=user) | Q(author_id__in=get_following_ids(user))
 
 
@@ -36,6 +38,8 @@ def visible_author_condition(user):
 def can_view_user(viewer, owner):
     if owner.is_public or owner == viewer:
         return True
+    if not viewer.is_authenticated:
+        return False
     return Follow.objects.filter(
         follower=viewer, following=owner, status=Follow.Status.ACCEPTED
     ).exists()

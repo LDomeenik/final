@@ -32,7 +32,15 @@ export async function createBrag(body) {
   return data
 }
 
-// PATCH /posts/{id}/ -> 게시글 상세
+// POST /posts/feed/recipe/ -> 201 게시글 상세 (레시피 탭에도 추가됨)
+// body: { recipe_name, servings, dish_type, image_path, image_paths, content, ingredients, steps }
+// ingredients: [{ ingredient_name, amount_text, group_id }], steps: [{ text, image_path }]
+export async function createRecipePost(body) {
+  const { data } = await client.post('/posts/feed/recipe/', body)
+  return data
+}
+
+// PATCH /posts/{id}/ -> 게시글 상세 (레시피 공유 글은 createRecipePost와 같은 양식 전체를 보냄)
 // body: { content, image_paths } 중 바꿀 값 (image_paths는 남길 사진까지 포함한 전체 목록)
 export async function updatePost(id, body) {
   const { data } = await client.patch(`/posts/${id}/`, body)

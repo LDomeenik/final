@@ -9,7 +9,7 @@
           <img
             v-if="post.thumbnail_url"
             :src="post.thumbnail_url"
-            :alt="post.content_preview"
+            :alt="post.content_preview || post.recipe?.recipe_name || '요리 사진'"
             loading="lazy"
             class="post-thumbnail"
           />

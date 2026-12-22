@@ -6,7 +6,7 @@
 import client from './client'
 
 // GET /recipes/ -> { results, count, page, next, has_next }
-// params: { q, dish_type, page } (값이 없는 항목은 보내지 않음)
+// params: { q, dish_type, source, page } (source: public | user, 값이 없는 항목은 보내지 않음)
 // 비회원이면 results의 owned_cnt·total_cnt가 null
 export async function fetchRecipes(params) {
   const { data } = await client.get('/recipes/', { params })

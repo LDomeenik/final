@@ -55,6 +55,7 @@ class PostDetailTests(CommunityTestBase):
                     "feed_type": "brag",
                     "completion_badge": {"use_first_used_cnt": 2},
                     "recipe": {"recipe_id": self.recipe.recipe_id, "recipe_name": "두부조림"},
+                    "recipe_form": None,
                 },
             },
         )

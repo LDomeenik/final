@@ -51,14 +51,12 @@ def get_completion_badge(feed_detail):
     return {"use_first_used_cnt": feed_detail.completion.use_first_used_cnt}
 
 
-# 연결된 레시피 (없으면 null)
-def get_recipe_summary(feed_detail):
-    if feed_detail.recipe is None:
+# 연결된 레시피 (없거나 볼 수 없는 비공개 계정의 레시피면 null)
+def get_recipe_summary(post):
+    if not post.is_recipe_visible:
         return None
-    return {
-        "recipe_id": feed_detail.recipe.recipe_id,
-        "recipe_name": feed_detail.recipe.recipe_name,
-    }
+    recipe = post.feed_detail.recipe
+    return {"recipe_id": recipe.recipe_id, "recipe_name": recipe.recipe_name}
 
 
 # 피드 카드 한 장
@@ -106,7 +104,7 @@ class FeedCardSerializer(serializers.ModelSerializer):
         return get_completion_badge(post.feed_detail)
 
     def get_recipe(self, post):
-        return get_recipe_summary(post.feed_detail)
+        return get_recipe_summary(post)
 
 
 # 게시글 상세 (GET /posts/{post_id}/, 작성·수정 응답도 같은 모양)
@@ -156,7 +154,7 @@ class PostDetailSerializer(serializers.ModelSerializer):
         return {
             "feed_type": post.feed_detail.feed_type,
             "completion_badge": get_completion_badge(post.feed_detail),
-            "recipe": get_recipe_summary(post.feed_detail),
+            "recipe": get_recipe_summary(post),
         }
 
 

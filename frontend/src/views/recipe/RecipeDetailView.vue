@@ -31,6 +31,14 @@
         <div class="col-7 d-flex flex-column">
           <h1 class="h3 fw-bolder mb-2">{{ recipe.recipe_name }}</h1>
           <p class="text-body-secondary mb-2">{{ info }}</p>
+          <!-- 사용자가 공유한 레시피만 -->
+          <RouterLink
+            v-if="recipe.feed_post_id"
+            :to="{ name: 'post-detail', params: { id: recipe.feed_post_id } }"
+            class="small fw-bold mb-2"
+          >
+            원본 글 보기
+          </RouterLink>
           <!-- 비회원은 total_cnt가 null이라 표시하지 않음 -->
           <p v-if="recipe.total_cnt" class="fw-bold mb-0">
             내 재료 {{ recipe.owned_cnt }}/{{ recipe.total_cnt }}

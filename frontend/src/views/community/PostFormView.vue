@@ -5,6 +5,7 @@
 -->
 <template>
   <section class="post-form mx-auto">
+    <PostTypeTabs v-if="!isEdit" />
     <h1 class="h4 fw-bolder mb-3">{{ isEdit ? '자랑 글 수정' : '요리 자랑하기' }}</h1>
 
     <!-- 수정: 기존 글 불러오는 중 / 실패 -->
@@ -89,6 +90,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { createBrag, fetchLinkableCompletions, fetchPost, updatePost } from '@/api/community'
 import BaseButton from '@/components/common/BaseButton.vue'
 import ImagePicker from '@/components/community/ImagePicker.vue'
+import PostTypeTabs from '@/components/community/PostTypeTabs.vue'
 import { useToastStore } from '@/stores/toast'
 import { formatDateTime } from '@/utils/format'
 
