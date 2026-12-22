@@ -186,12 +186,13 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 - 가점 조건을 채우지 못하면 `delta`는 0이고 `reason`에 이유를 담습니다. (예: `"등록 당일 처리는 점수가 없어요"`)
 - 점수 규칙이 적용되지 않는 동작(등록 취소 등)은 `"score": null`
 - `capped`: 하루 가점 상한으로 잘렸으면 `true` (화면에 "오늘 가점 상한 도달" 표시)
+- 점수 집계 시간(월요일 00:00~05:00)에는 `delta`가 0이고 `reason`에 집계 중이라는 안내를 담습니다.
 - 여러 규칙이 함께 적용되면 `delta`는 합계, `reason`은 대표 사유 1개
 
-**badges_earned**: 뱃지를 판정하는 API 응답에 포함 (없으면 빈 배열, 뱃지(SCR-03, P1)를 구현하기 전에는 항상 빈 배열)
+**badges_earned**: 뱃지를 판정하는 API 응답에 포함 (`POST /captures/{id}/confirm/`·`add-items/`, `POST /recipe-completions/`, `POST /posts/{id}/trade-status/`, 없으면 빈 배열). 이번 요청으로 받은 뱃지만 담고, `score.delta`에는 뱃지 보너스를 더하지 않습니다.
 
 ```json
-{ "badges_earned": [{ "code": "first_capture", "name": "첫 캡처 등록", "icon": "badge_first_capture" }] }
+{ "badges_earned": [{ "code": "first_capture", "name": "첫 캡처 등록", "icon": "capture", "bonus_points": 3 }] }
 ```
 
 **quantity**: v2 제외 (수량·단위·사용량 입력 제외, 모든 재료 presence)
@@ -659,7 +660,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
     { "item_id": 1201, "event_id": 9001, "ingredient_name": "계란", "purchase_date": "2026-11-26" }
   ],
   "warnings": [],
-  "badges_earned": [{ "code": "first_capture", "name": "첫 캡처 등록", "icon": "badge_first_capture" }]
+  "badges_earned": [{ "code": "first_capture", "name": "첫 캡처 등록", "icon": "capture", "bonus_points": 3 }]
 }
 ```
 
@@ -681,7 +682,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 
 - `ingredient_id`와 `group_id` 중 하나, `is_frozen`은 선택 (`confirm/`과 같음)
 
-**Response `201`**: `{ "capture_id": 88, "created_items": [ ...confirm/과 같은 형식... ] }`
+**Response `201`**: `{ "capture_id": 88, "created_items": [ ...confirm/과 같은 형식... ], "badges_earned": [] }`
 
 - **Errors**: `400 validation_error` (재료 미선택, 이 캡처의 품목이 아님, 중복), `409 conflict` (확정 전, 이미 등록된 품목)
 
@@ -1121,6 +1122,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
     { "event_id": 9060, "item_id": 1203, "group_id": 25, "ingredient_name": "두부", "item_status": "used_up", "remaining_lot_cnt": 1 }
   ],
   "score": { "delta": 3, "reason": "먼저 쓸 재료 1개 소진", "current_score": 72, "capped": false },
+  "is_settling": false,
   "badges_earned": [],
   "challenge": { "cooked_days": 3, "target_days": 4 },
   "revertible_until": "2026-11-28T12:40:00+09:00"
@@ -1131,8 +1133,9 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 - `use_first_used_cnt` (v1 `expiring_used_cnt` 대체): 다 쓴 재료 중 먼저 쓸 재료 수
 - `consumed[].remaining_lot_cnt` (v2 신규): 처리 후 그 그룹에 남은 건수 (1 이상이면 "1건 더 있음")
 - `score.delta`: 다 쓴 그룹마다 먼저 쓸 재료면 +3(선입재고 소진, 고정), 아니면 +2(used_up), 두 조건이 겹치면 큰 쪽만 (2.5 참고)
-- `badges_earned`: 뱃지 판정 결과 (뱃지 조건은 3.5 참고)
-- `challenge` (v2 신규, 필드 이름은 구현 시 결정): "이번 주 요리한 날 N/4일" 뱃지 진행. `cooked_days` = 이번 주 요리한 날 수 (하루 여러 번 요리해도 1일, 이번 완료 포함), `target_days` = 4. 챌린지는 별도 규칙 없이 이 진행 표시로 합침. 마이·랭킹 화면에서 같은 진행을 보여 줄 때 어느 응답에 넣을지는 구현 시 결정
+- `is_settling`: 점수 집계 시간(월요일 00:00~05:00)에 완료해서 점수가 없는지
+- `badges_earned`: 이 완료로 받은 뱃지 (뱃지 조건은 3.5 참고, 같은 `request_key`의 재요청에서는 빈 배열)
+- `challenge` (v2 신규, 필드 이름은 구현 시 결정): "이번 주 요리한 날 N/4일" 뱃지 진행. `cooked_days` = 이번 주 요리한 날 수 (하루 여러 번 요리해도 1일, 이번 완료 포함), `target_days` = 뱃지 조건 값(기본 4). 챌린지는 별도 규칙 없이 이 진행 표시로 합침. 랭킹 화면은 같은 진행을 `GET /badges/`의 `progress`로 보여 줌
 - 화면: 결과 메시지 + 점수·챌린지 진행 표시(`challenge`, "이번 주 요리한 날 3/4일") + "피드에 자랑하기"(`completion_id`로 COM-02 연결) + 취소 버튼 (`POST /recipe-completions/{completion_id}/revert/`, P1)
 - **Errors**: `400 validation_error` (그룹 ID 중복, 보유 재료 없이 확인 안 함, `request_key` 없음), `404 not_found` (내 active 재고가 없는 그룹), `409 conflict` (다른 탭에서 재고가 바뀜 → "재고가 바뀌었어요. 다시 확인해 주세요")
 
@@ -1154,11 +1157,11 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | discarded | v2 제외 (`is_active = FALSE`) | 감점 제거 |
 | shared_done | +3 | 연결된 재고가 active일 때 (P1) |
 | neglected | v2 제외 (`is_active = FALSE`) | 감점 제거, BAT-02 제외 |
-| 뱃지 획득 보너스 (v2 신규) | +3~5 고정 (뱃지별 값, Admin 조정) | 뱃지(SCR-03)를 받을 때. 값 저장 위치(badge 컬럼 또는 score_rule)는 구현 시 결정 |
+| badge_bonus (뱃지 획득 보너스, v2 신규) | +3~5 고정 (뱃지별 `badge.bonus_points`, Admin 조정) | 뱃지(SCR-03)를 받을 때. 하루 가점 상한에 넣지 않음 |
 | 이번 주 챌린지 (v2 신규) | 없음 | 별도 규칙 없음. "이번 주 요리한 날 N/4일" 뱃지 진행 표시로 합침 (`POST /recipe-completions/` 응답의 `challenge`) |
 
-- **하루 가점 상한**: 가점 규칙 전체 합계 +20 (서비스 상수 `DAILY_BONUS_CAP`, v2는 감점 규칙 없음), 넘으면 남은 만큼만 반영하고 `capped = true`, `reason` 뒤에 " (오늘 가점 상한 도달)"
-- 실제 반영 점수가 0이면(조건 미충족, 상한 도달, 꺼진 규칙) 점수 이벤트를 만들지 않습니다.
+- **하루 가점 상한**: 뱃지 보너스를 뺀 가점 규칙 전체 합계 +20 (서비스 상수 `DAILY_BONUS_CAP`, v2는 감점 규칙 없음), 넘으면 남은 만큼만 반영하고 `capped = true`, `reason` 뒤에 " (오늘 가점 상한 도달)"
+- 실제 반영 점수가 0이면(조건 미충족, 상한 도달, 꺼진 규칙, 점수 집계 시간) 점수 이벤트를 만들지 않습니다.
 - 이번 주 점수 행을 잠근 뒤 계산하므로, 같은 사용자의 처리가 동시에 들어와도 하루 상한이 깨지지 않습니다.
 
 | 점수가 바뀌는 API | 적용 규칙 |
@@ -1409,7 +1412,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 
 | API | 요청 | 응답 |
 | :--- | --- | --- |
-| `POST /inventory-events/revert/` (P0 API 확장) | event_ids | P0 형식 + score / 점수가 걸린 이벤트도 허용, 조건에 "원래 주 확정 전" 추가 (MIN(처리 + 24시간, 다음 월요일 00:30)) |
+| `POST /inventory-events/revert/` (P0 API 확장) | event_ids | P0 형식 + score / 점수가 걸린 이벤트도 허용, 조건에 "원래 주 확정 전" 추가 (MIN(처리 + 24시간, 다음 월요일 00:00)) |
 | `POST /recipe-completions/{completion_id}/revert/` | — | reverted_event_ids, score (완료의 consumed 이벤트 전체 취소 = 다 씀 체크 취소, 조건은 위와 같음) |
 | `POST /inventory-items/{item_id}/cancel/` | — | item_id, status = `cancelled` / `409 revert_not_allowed` (등록 이후 다른 처리 있음) |
 | `POST /inventory-items/{item_id}/check/` | v2 제외 (소비기한 기준 확인 요청 제외) | — |
@@ -1472,15 +1475,15 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `GET /reports/monthly/` | v2 제외 | — |
 | `GET /scores/weekly/` | week_start (기본 이번 주) | current_score, gauge(0~100), is_full, daily[{date, score}], recent_events(5개) / 그 주 점수 이벤트가 없으면 current_score = 50(기본 점수)으로 응답 |
 | `GET /users/me/score-events/` | week_start(선택), cursor | score_event_id, delta, reason, rule_code, effective_date, created_at |
-| `GET /badges/` | — | code, name, description, icon, badge_type, earned_count, last_earned_at (못 받은 뱃지는 earned_count = 0) |
+| `GET /badges/` | — | results[{code, name, description, icon, badge_type, bonus_points, is_earned, earned_count, last_earned_at, progress{current, target}}] (아래 참고) |
 | `GET /rankings/region/` (v2 신규) | week=`this`/`last` (기본 이번 주), region_code (기본 내 활동 지역) | 순위 항목 [rank, user{id, nickname, profile_image_url}, score, is_me], my_rank, my_status (아래 참고) |
 
 - 리포트 금액 규칙: v2 제외
-- 뱃지 (v2): 기한·폐기 기준 뱃지 2개를 교체, `streak_80_3weeks`, `first_capture`, `first_share` 유지
-  - `weekly_zero_waste` → "이번 주 먼저 쓸 재료 모두 소진"
-  - `weekly_all_expiring_used` → "이번 주 요리한 날 4일" (하루 여러 번 요리해도 1일)
-  - 새 뱃지의 코드명은 구현 시 결정
-  - 뱃지 획득 시 +3~5 고정 보너스 (뱃지별 값, Admin 조정)
+- 뱃지 (v2): `first_capture`, `first_share`, `weekly_cooked_days`, `weekly_use_first`, `streak_80_3weeks` (조건과 점수는 기능 명세서 SCR-03)
+  - 못 받은 뱃지도 모두 응답 (사용하지 않는 뱃지는 제외)
+  - `is_earned`: 첫 달성 뱃지는 받은 적이 있는지, 주간·연속 뱃지는 이번 주에 받았는지. `earned_count`는 지금까지 받은 횟수, `last_earned_at`은 받은 적이 없으면 `null`
+  - `progress`: 지금 값과 목표 (예: 3/4일, 1/3주, 첫 달성 뱃지는 0/1 또는 1/1)
+  - `icon`: 그림 키 (`capture`, `share`, `cook`, `use_first`, `streak`), 그림은 화면이 고름
   - 챌린지는 별도 규칙 없이 "이번 주 요리한 날 N/4일" 뱃지 진행 표시로 합침 (`POST /recipe-completions/` 응답의 `challenge`)
 - 지역 랭킹: 회원 활동 지역(시·군·구) 기준 주간 점수 순위, 비공개 계정 제외, 상위 50명
 - 상단 메뉴: 레시피 · 내 재료 · 커뮤니티 · 랭킹. 뱃지는 마이페이지와 랭킹 화면에서 보여 줍니다.
@@ -1501,6 +1504,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
   "week": "this",
   "week_start": "2026-12-21",
   "week_end": "2026-12-27",
+  "is_settling": false,
   "region": { "region_code": "30200", "sido_name": "대전광역시", "sigungu_name": "유성구" },
   "participant_cnt": 23,
   "results": [
@@ -1516,6 +1520,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 }
 ```
 
+- `is_settling`: 점수 집계 시간(월요일 00:00~05:00)인지. 이때 `week=this`는 아직 지난주, `week=last`는 지지난주이고 05:00에 새 주로 바뀜
 - `results`: 점수 높은 순 상위 50명 (페이지 나누지 않음). 동점은 같은 순위이고 다음 순위는 건너뜀 (90·80·80·70 → 1·2·2·4위), 동점끼리는 닉네임 가나다순
 - 제외: 비공개 계정, 탈퇴한 회원, 그 주에 점수 기록이 없는 회원
 - `score`: 확정된 주는 확정 점수(`final_score`), 아직이면 현재 점수(`current_score`)
@@ -1536,7 +1541,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `DELETE /posts/{post_id}/` | — | `204` (소프트 삭제, 레시피 글은 레시피 비활성화) |
 | `GET /posts/share/` | region_code(기본 내 지역, `all`이면 전체), trade_status, share_type, cursor | post_id, title, share_type, thumbnail_url, region, trade_status, interest_cnt, comment_cnt, created_at + 목록과 함께 region(적용된 지역, 전체면 `null`), region_required / 활동 지역 미설정이면 region_required = true와 전체 지역 목록. 최신순이고 완료 글은 아래로, 비공개 계정의 글도 포함 |
 | `POST /posts/share/` | title(50자), content(2000자), share_type=`give`/`exchange`, region_code(기본 내 지역, 활동 지역이 없으면 필수), image_paths(0~5), item_id(선택) | 게시글 상세 / `404` (내 재고가 아님), `409` (이미 진행 중인 다른 나눔 글에 연결된 재고, active가 아닌 재고) |
-| `POST /posts/{post_id}/trade-status/` | trade_status=`open`/`reserved`/`done` | trade_status, item_status(연결한 재고가 없으면 `null`), score(점수가 없으면 `null`), badges_earned(SCR-03 전까지 빈 목록) / `409` (done 이후 변경) (done이면 연결 재료 없음 처리 + shared_done) |
+| `POST /posts/{post_id}/trade-status/` | trade_status=`open`/`reserved`/`done` | trade_status, item_status(연결한 재고가 없으면 `null`), score(점수가 없으면 `null`), badges_earned / `409` (done 이후 변경) (done이면 연결 재료 없음 처리 + shared_done) |
 | `GET /posts/{post_id}/comments/` | — (나누지 않고 전부) | comment_id, author, content, is_deleted, is_mine, created_at, replies[...] |
 | `POST /posts/{post_id}/comments/` | content(1~500자), parent_id(선택, 최상위 댓글만) | 댓글 / `409` (삭제된 게시글) |
 | `PATCH /comments/{comment_id}/` | content | 댓글 / `403` |
@@ -1593,11 +1598,11 @@ MVP 시연은 명령을 직접 실행하며, 스케줄러(cron 등)는 배포(�
 | ADM-01 | 관리 명령 + Django Admin (django-import-export) | `python manage.py seed_reference` (시·군·구, 재료 그룹·표준 재료·그림 키, 상품명 매핑, 시작 화면 칩은 v2 제외), 재료 그룹·표준 재료 시드는 `ingredients/seed_data/` CSV로 관리, 이후 CSV 가져오기 | 최초 1회, 기준값 수정은 Admin |
 | ADM-02 | 관리 명령 | `import_recipes` → `split_recipe_ingredients` → `embed_recipes`, 재료 그룹을 추가한 뒤에는 `link_recipe_groups` | 최초 1회, 이후 필요 시 |
 | ADM-03 | Django Admin | 매칭 실패 재료 모아 보기, 일괄 그룹 연결 액션 | 수시 |
-| ADM-04 | 데이터 마이그레이션 + Django Admin | 점수 규칙: `scores/0002_seed_score_rules` (`migrate` 때 적용), 뱃지: SCR-03 구현 때 추가 | 최초 1회, 값 조정은 Admin |
+| ADM-04 | 데이터 마이그레이션 + Django Admin | 점수 규칙: `scores/0002_seed_score_rules` (`migrate` 때 적용), 뱃지: `scores/0007_seed_badges` (`migrate` 때 적용) | 최초 1회, 값 조정은 Admin |
 | NOTI-01 | 서비스 내부 함수 | 댓글·반응·팔로우·팔로우 요청·승인·거래 상태·뱃지 처리 안에서 호출 | 이벤트 발생 시 |
 | BAT-01 | 관리 명령 | `notify_expiring` — v2 제외 (소비기한 제외) | — |
 | BAT-02 | 관리 명령 | `check_expired` (확인 요청·재요청·방치 감점) — v2 제외 (소비기한·감점 제외) | — |
-| BAT-03 | 관리 명령 | `finalize_week` | 매주 월요일 00:30 |
+| BAT-03 | 관리 명령 | `finalize_week` (지난주 점수 확정) | 매주 월요일 00:00 |
 | BAT-04 | 관리 명령 | `purge_capture_images` (확정 후 7일 지난 원본 삭제) | 매일 00:10 |
 
 - 관리 명령과 배치는 두 번 실행해도 결과가 중복되지 않게 작성합니다. (이미 있으면 갱신, 알림 dedup_key, 확정 여부 확인)
