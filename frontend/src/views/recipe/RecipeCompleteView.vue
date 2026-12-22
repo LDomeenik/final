@@ -31,8 +31,24 @@
         </p>
         <p v-else class="text-body-secondary mb-0">{{ scoreText }}</p>
         <p v-if="result.score.capped" class="small text-body-secondary mt-1 mb-0">
-          이번 주 받을 수 있는 점수를 다 받았어요
+          오늘 받을 수 있는 점수를 다 받았어요
         </p>
+      </div>
+
+      <!-- 이 요리로 받은 뱃지 -->
+      <div
+        v-for="badge in result.badges_earned"
+        :key="badge.code"
+        class="card border-primary rounded-4 mb-3"
+      >
+        <div class="card-body d-flex align-items-center gap-3 p-3">
+          <BadgeIcon :icon="badge.icon" />
+          <div class="flex-grow-1">
+            <p class="small text-body-secondary mb-0">뱃지를 받았어요</p>
+            <p class="fw-bold mb-0">{{ badge.name }}</p>
+          </div>
+          <span class="fw-bold text-primary text-nowrap">+{{ badge.bonus_points }}점</span>
+        </div>
       </div>
 
       <!-- 이번 주 요리한 날 -->
@@ -160,6 +176,7 @@ import { useRoute } from 'vue-router'
 
 import { fetchInventory } from '@/api/inventory'
 import { completeRecipe, fetchCompletionPreview } from '@/api/recipes'
+import BadgeIcon from '@/components/badge/BadgeIcon.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
 import { useToastStore } from '@/stores/toast'
 import { buildChips, daysSince } from '@/utils/chips'
@@ -212,6 +229,7 @@ const scoreText = computed(() => {
   const { delta } = result.value.score
   if (delta > 0) return `+${delta}점`
   if (delta < 0) return `${delta}점`
+  if (result.value.is_settling) return result.value.score.reason
   return '이번엔 점수 변화가 없어요'
 })
 

@@ -18,7 +18,7 @@
 | 재료 추가 검색은 그룹 검색 (pg_trgm 유사도) | 칩 화면에서 표준 재료 자동완성을 쓰지 않음 | ingredient_group (idx_group_name_trgm) |
 | 임박 소진(expiring_used) → 선입재고 소진 점수로 판정 기준 변경 (+3 고정, used_up과 겹치면 큰 쪽만), 먼저 쓸 재료 비율(상위 30%)은 params로 관리, 다 씀 점수는 요리 완료의 다 쓴 재료 체크에만 (칩 끄기는 점수 없음) | 소비기한 제외에 따른 대체 | score_rule(expiring_used).params, recipe_completion.expiring_used_cnt, recommendation_impression.used_items |
 | 감점 규칙(discarded·neglected) is_active = FALSE | 감점 제거 합의 | score_rule, score_event (배치 감점 유니크) |
-| 기한·폐기 기준 뱃지 2개 교체 (이번 주 먼저 쓸 재료 모두 소진, 이번 주 요리한 날 4일), 뱃지 획득 시 추가 점수 (+3~5, 뱃지별 고정값) | 리포트를 뱃지로 대체 | badge, user_badge, score_rule |
+| 기한·폐기 기준 뱃지 2개 교체 (이번 주 먼저 쓸 재료 소진, 이번 주 요리한 날 4일), 뱃지 획득 시 추가 점수 (+3~5, 뱃지별 고정값) | 리포트를 뱃지로 대체 | badge, user_badge, score_rule |
 | 지역 랭킹 신규 (시·군·구 기준 주간 점수, 비공개 계정 제외) | v1 확장 기능 '동네 랭킹'을 지역 기준으로 당겨옴 | weekly_score, users.region_code·is_public, region |
 | 장보기 메모 신규 (REC-08, 재료 그룹 연결(선택) + 직접 입력) | 와이어프레임 v2 | shopping_memo (12장) |
 | 오늘의 냉장고 카드(REC-02) 제외 | 메인(첫 화면)은 레시피 목록 중심 | recommendation_request.trigger(welcome)·dismissed, idx_request_welcome (v2 미사용) |
@@ -1294,7 +1294,8 @@ v2 규칙 (기존 규칙 틀(code·params)을 재사용하고 판정 기준만 �
 	- 다 씀 점수(expiring_used·used_up 규칙)는 요리 완료의 다 쓴 재료 체크(consumed 이벤트)에만 적용, 칩 끄기(turned_off)·1건 다 씀(used_up 이벤트)은 점수 없음
 	- discarded, neglected → is_active = FALSE (행은 남김)
 	- 하루 가점 상한 유지
-	- 뱃지 획득 시 추가 점수: +3~5 고정 (뱃지별 값, Admin에서 조정), 저장 위치(badge 컬럼 추가 또는 score_rule 규칙 코드 추가)는 구현 시 결정
+	- 하루 가점 상한에는 뱃지 보너스를 넣지 않음
+	- badge_bonus(뱃지 획득 보너스) 규칙 추가: 점수 값은 뱃지마다 달라 badge.bonus_points를 쓰고, 이 규칙의 points는 사용하지 않음 (is_active로 끄고 켬)
 	- 챌린지: 별도 규칙 없음, "이번 주 요리한 날 N/4일" 뱃지 진행 표시로 합침 (badge 참고)
 ```
 
@@ -1341,7 +1342,7 @@ Indexes:
 	- 출처에 따라 연결 컬럼을 채움
 		· 재고 이벤트: inventory_event_id + item_id
 		· 나눔 완료: post_id + item_id(연결된 재고가 있으면)
-		· v2 뱃지 보너스: 연결 방식은 구현 시 결정 (보너스 값 저장 위치와 함께)
+		· 뱃지 보너스: 출처 컬럼 없이 rule = badge_bonus, 사유에 뱃지 이름
 	- week_start는 이벤트가 반영되는 주의 월요일, effective_date는 반영 날짜 (한국 시간)
 	- delta는 규칙 적용 후 실제 반영된 점수 (하루 상한으로 잘린 경우 잘린 값)
 	- 재고 이벤트가 reverted로 취소되면 반대 부호의 score_event를 생성하고 reverted_score_event_id로 연결,
@@ -1383,8 +1384,8 @@ Unique: (user_id, week_start)
 	- 사용자의 그 주 첫 점수 이벤트에서 생성 (base_score = 50, 활동 없는 사용자의 빈 행은 만들지 않음)
 	- current_score = base_score + 그 주 score_event.delta 합계 (점수 이벤트 저장과 같은 트랜잭션에서 갱신)
 	- DB에는 실제 합계를 저장하고, 화면 게이지는 0~100으로 잘라서 표시 (100 초과 시 "만점 달성" 표시)
-	- 매주 월요일 배치에서 지난주 행을 확정(is_finalized = TRUE, final_score 기록)하고 뱃지 조건을 판정
-	- 확정된 주에는 새 점수 이벤트가 들어오지 않음 (취소 불가 규칙으로 보장)
+	- 매주 월요일 00:00 배치에서 지난주 행을 확정 (is_finalized = TRUE, final_score 기록)
+	- 월요일 00:00~05:00에는 점수 이벤트를 만들지 않고, 확정된 주에는 새 점수 이벤트가 들어오지 않음 (점수 기록 함수에서 확인)
 	- 이벤트 합계와 current_score의 일치 여부는 검증용 View로 확인
 ```
 
@@ -1410,20 +1411,15 @@ Primary Key: badge_id
 Unique: code
 
 초기 뱃지 (시드 데이터):
-	- weekly_zero_waste: 이번 주 폐기 0원 (주간) **(v2: 교체, 아래 참고)**
-	- weekly_all_expiring_used: 임박 재료 모두 소진 (주간) **(v2: 교체, 아래 참고)**
-	- streak_80_3weeks: 3주 연속 점수 80점 이상 (연속)
-	- first_capture: 첫 캡처 등록 (첫 달성)
-	- first_share: 첫 나눔 완료 (첫 달성)
+	- first_capture: 첫 캡처 등록 (첫 달성, +3)
+	- first_share: 첫 나눔 완료 (첫 달성, +3)
+	- weekly_cooked_days: 이번 주 요리한 날 4일 (주간, +3, 하루 여러 번 요리해도 1일)
+	- weekly_use_first: 이번 주 먼저 쓸 재료 소진 (주간, +5, 요리 완료에서 3개 이상)
+	- streak_80_3weeks: 3주 연속 점수 80점 이상 (연속, +5)
 
-v2 뱃지 (리포트 대체):
-	- weekly_zero_waste, weekly_all_expiring_used는 기한·폐기 기준이라 선입재고·요리 횟수 기준 뱃지로 교체
-		· weekly_zero_waste → "이번 주 먼저 쓸 재료 모두 소진"
-		· weekly_all_expiring_used → "이번 주 요리한 날 4일" (하루 여러 번 요리해도 1일)
-		· 새 뱃지의 코드명은 구현 시 결정
-		· 기존 두 행은 삭제하지 않고 교체 방식(is_active = FALSE 후 새 행 추가 또는 같은 행 수정)은 구현 시 결정
-	- streak_80_3weeks, first_capture, first_share 유지
-	- 뱃지 획득 시 추가 점수: +3~5 고정 (뱃지별 값, Admin 조정, 8장 score_rule 참고)
+적재 규칙:
+	- 데이터 마이그레이션(scores/0007_seed_badges)으로 추가, 조건 값과 보너스는 Admin에서 조정
+	- v1의 weekly_zero_waste, weekly_all_expiring_used는 기한·폐기 기준이라 만들지 않음 (코드에 넣은 적 없음)
 	- 챌린지는 별도 규칙 없이 "이번 주 요리한 날 N/4일" 뱃지의 진행 표시로 합침 (진행 값은 저장하지 않고 recipe_completion에서 계산)
 ```
 
@@ -1433,10 +1429,12 @@ v2 뱃지 (리포트 대체):
 | **code** | VARCHAR(30) | N | UQ | 뱃지 코드 | 코드의 판정 로직과 연결 |
 | **name** | VARCHAR(50) | N | | 뱃지 이름 | |
 | **description** | VARCHAR(200) | N | | 획득 조건 설명 | |
-| **icon** | VARCHAR(100) | Y | | 아이콘 경로 또는 키 | |
+| **icon** | VARCHAR(100) | N | | 그림 키 | 기본값 '' (capture / share / cook / use_first / streak) |
 | **badge_type** | VARCHAR(10) | N | | 종류 | weekly / streak / first |
-| **params** | JSONB | N | | 조건 값 | 예: {"min_score": 80, "weeks": 3} |
-| **is_active** | BOOLEAN | N | | 사용 여부 | |
+| **params** | JSONB | N | | 조건 값 | {"days": 4} / {"count": 3} / {"min_score": 80, "weeks": 3} |
+| **bonus_points** | SMALLINT | N | | 받을 때 주는 점수 | 기본값 3 |
+| **sort_order** | SMALLINT | N | | 화면 표시 순서 | 기본값 0 |
+| **is_active** | BOOLEAN | N | | 사용 여부 | 기본값 TRUE |
 
 #### user_badge
 
@@ -1454,10 +1452,10 @@ Unique:
 	- (user_id, badge_id) WHERE week_start IS NULL — 첫 달성 뱃지는 1회만 (부분 유니크 인덱스)
 
 적재 규칙:
-	- 주간·연속 뱃지는 월요일 배치에서 판정, 첫 달성 뱃지는 해당 이벤트 발생 시 즉시 판정
-	- 프로필에는 뱃지별 획득 횟수로 표시 (예: 폐기 0원 주간 ×3), 비공개 계정은 승인된 팔로워와 본인에게만 표시
+	- 모든 뱃지는 조건을 채운 순간 생성 (캡처 저장·요리 완료·나눔 거래 완료 직후 판정, 월요일 00:00~05:00 제외)
+	- 프로필에는 뱃지별 획득 횟수로 표시 (예: 이번 주 요리한 날 4일 3회), 비공개 계정은 승인된 팔로워와 본인에게만 표시
 	- 획득 시 notification(badge_earned) 생성
-	- v2: 획득 시 뱃지 추가 점수(+3~5, 뱃지별 값)를 함께 반영 (기록 방식은 구현 시 결정)
+	- 같은 트랜잭션에서 뱃지 보너스 점수(score_event, rule = badge_bonus)를 함께 반영
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -1529,7 +1527,7 @@ Indexes:
 | **recipient_id** | BIGINT | N | FK | 받는 사용자 | |
 | **notif_type** | VARCHAR(20) | N | | 알림 종류 | 적재 규칙 참고 |
 | **actor_id** | BIGINT | Y | FK | 행동한 사용자 | 시스템 알림은 NULL |
-| **target_type** | VARCHAR(20) | Y | | 이동 대상 종류 | post, user, follow_request (뱃지는 SCR-03에서 추가) |
+| **target_type** | VARCHAR(20) | Y | | 이동 대상 종류 | post, user, follow_request, badge |
 | **target_id** | BIGINT | Y | | 이동 대상 식별자 | |
 | **message** | VARCHAR(200) | N | | 표시 문구 | |
 | **dedup_key** | VARCHAR(100) | Y | UQ | 중복 방지 키 | 커뮤니티·배치 알림 |

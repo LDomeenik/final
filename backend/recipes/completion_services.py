@@ -20,13 +20,26 @@ from inventory.services import (
     get_use_first_group_ids,
     use_oldest_item,
 )
-from scores.models import ScoreEvent
-from scores.services import apply_judgement, get_week_start, judge_completion_use, no_score
+from scores.models import Badge, ScoreEvent
+from scores.services import (
+    SETTLING_REASON,
+    apply_judgement,
+    get_week_start,
+    is_settling,
+    judge_completion_use,
+    no_score,
+)
 
 from .models import RecipeCompletion
 
-# 이번 주 요리한 날 목표 (뱃지 "이번 주 요리한 날 N/4일")
+# 이번 주 요리한 날 목표 (뱃지 "이번 주 요리한 날 N/4일", 뱃지의 조건 값이 없을 때)
 COOKED_DAYS_TARGET = 4
+
+
+# 이번 주 요리한 날 목표 (뱃지 조건 값과 같게)
+def get_cooked_days_target():
+    badge = Badge.objects.filter(code=Badge.Code.WEEKLY_COOKED_DAYS).first()
+    return badge.params.get("days", COOKED_DAYS_TARGET) if badge else COOKED_DAYS_TARGET
 
 
 # 완료 확인 화면 데이터 (레시피 재료 중 내 재료 그룹만)
@@ -188,9 +201,10 @@ def check_owner(completion, user):
 
 
 # 완료 결과 응답 (처음 요청·같은 키 재요청 모두 DB 기록으로 만듦)
-def build_completion_result(completion, today=None):
+def build_completion_result(completion, badges_earned=(), today=None):
     """
     - completion: 완료 기록 (RecipeCompletion)
+    - badges_earned: 이 완료로 받은 뱃지 (summarize_awarded 결과, 같은 키 재요청이면 비어 있음)
     - 반환: API 명세 POST /recipe-completions/ 응답 형식의 dict
     """
 
@@ -227,6 +241,8 @@ def build_completion_result(completion, today=None):
     score = no_score(user, message, today)  # 현재 점수
     score["delta"] = delta
     score["capped"] = score_events.filter(reason_text__contains="상한").exists()
+    if delta == 0 and is_settling(completion.created_at):
+        score["reason"] = SETTLING_REASON
 
     return {
         "completion_id": completion.completion_id,
@@ -235,10 +251,11 @@ def build_completion_result(completion, today=None):
         "message": message,
         "consumed": consumed,
         "score": score,
-        "badges_earned": [],  # 뱃지는 SCR-03 (P1)
+        "is_settling": is_settling(completion.created_at),
+        "badges_earned": list(badges_earned),
         "challenge": {
             "cooked_days": count_cooked_days(user, today),
-            "target_days": COOKED_DAYS_TARGET,
+            "target_days": get_cooked_days_target(),
         },
         "revertible_until": calculate_revertible_until(completion.created_at),
     }

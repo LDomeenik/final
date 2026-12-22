@@ -10,6 +10,8 @@ from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
+from scores.badge_services import award_badges, summarize_awarded
+
 from .models import Capture, CaptureItem
 from .serializers import (
     CaptureAddItemsSerializer,
@@ -101,7 +103,7 @@ def capture_confirm(request, capture_id):
             "status": Capture.Status.CONFIRMED,
             "created_items": created_item_summaries(created_items),
             "warnings": ["possible_duplicate_order"] if has_same_order(capture) else [],
-            "badges_earned": [],  # 뱃지(SCR-03, P1)를 만들 때 연결
+            "badges_earned": summarize_awarded(award_badges(request.user)),
         },
         status=status.HTTP_201_CREATED,
     )
@@ -119,6 +121,7 @@ def capture_add_items(request, capture_id):
         {
             "capture_id": capture.capture_id,
             "created_items": created_item_summaries(created_items),
+            "badges_earned": summarize_awarded(award_badges(request.user)),
         },
         status=status.HTTP_201_CREATED,
     )

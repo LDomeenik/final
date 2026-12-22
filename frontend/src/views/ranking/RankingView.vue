@@ -2,13 +2,17 @@
   랭킹 화면입니다. (SCR-04, 로그인 필요)
   같은 시·군·구 회원의 주간 점수 순위와 내 순위를 보여 줍니다.
   보는 주와 지역은 주소(?week=last&region_code=30200)에 두어 새로고침해도 남습니다.
-  TODO(SCR-03): 오른쪽 "내 순위" 아래에 "내 뱃지" 추가
+  오른쪽 "내 순위" 아래에는 내 뱃지와 진행을 보여 줍니다. (SCR-03)
 -->
 <template>
   <section>
     <h1 class="h4 fw-bolder mb-1">우리 동네 {{ weekName }} 랭킹</h1>
     <p class="small text-body-secondary mb-4">
       활동 지역이 같은 사용자끼리 {{ weekName }} 점수로 순위를 매겨요. 비공개 계정은 순위에 나오지
+      않아요.
+    </p>
+    <p v-if="ranking?.is_settling" class="alert alert-warning" role="status">
+      점수를 집계하는 중이에요. 월요일 오전 5시에 새 랭킹이 시작되고, 그때까지는 점수가 바뀌지
       않아요.
     </p>
 
@@ -78,9 +82,9 @@
         </div>
       </div>
 
-      <!-- 내 순위 -->
+      <!-- 내 순위, 내 뱃지 -->
       <div class="col-lg-4">
-        <div class="card">
+        <div class="card mb-3">
           <div class="card-body p-4">
             <h2 class="small fw-normal text-body-secondary mb-2">내 순위</h2>
             <template v-if="ranking.my_rank">
@@ -95,6 +99,7 @@
             <p v-else class="mb-0">{{ notRankedMessage }}</p>
           </div>
         </div>
+        <MyBadges />
       </div>
     </div>
   </section>
@@ -105,6 +110,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { fetchRegionRanking } from '@/api/scores'
+import MyBadges from '@/components/badge/MyBadges.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
 import RegionSelect from '@/components/common/RegionSelect.vue'
 import UserAvatar from '@/components/profile/UserAvatar.vue'

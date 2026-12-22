@@ -1,6 +1,6 @@
 """
 점수 데이터 모델입니다.
-점수 규칙(값은 Admin에서 조정), 점수 변화 기록, 사용자별 주간 점수를 저장합니다.
+점수 규칙(값은 Admin에서 조정), 점수 변화 기록, 사용자별 주간 점수, 뱃지를 저장합니다.
 """
 
 from django.conf import settings
@@ -13,7 +13,7 @@ class ScoreRule(models.Model):
     규칙별 점수와 조건 값을 저장합니다. 값을 바꿔도 이미 기록된 점수는 바뀌지 않습니다.
 
     - rule_id: 규칙 식별자
-    - code: 규칙 코드 (expiring_used / used_up / shared_done / discarded / neglected)
+    - code: 규칙 코드 (expiring_used / used_up / shared_done / badge_bonus / discarded / neglected)
     - name: 규칙 이름 (화면 표시용)
     - points: 기본 점수 (감점은 음수)
     - params: 조건 값 (예: {"min_days_after_created": 1, "use_first_ratio": 0.3})
@@ -26,6 +26,7 @@ class ScoreRule(models.Model):
         EXPIRING_USED = "expiring_used", "선입재고 소진"
         USED_UP = "used_up", "재료 다 씀"
         SHARED_DONE = "shared_done", "나눔 완료"
+        BADGE_BONUS = "badge_bonus", "뱃지 획득 보너스"
         DISCARDED = "discarded", "폐기"
         NEGLECTED = "neglected", "기한 경과 방치"
 
@@ -173,3 +174,94 @@ class WeeklyScore(models.Model):
 
     def __str__(self):
         return f"{self.user_id} · {self.week_start} · {self.current_score}점"
+
+
+# 뱃지 종류 (뱃지 1개 = 행 1개, 판정 로직은 badge_services에서 코드로 구현)
+class Badge(models.Model):
+    """
+    뱃지의 이름·조건 값·보너스 점수를 저장합니다. 값은 Admin에서 조정합니다. (ADM-04)
+
+    - badge_id: 뱃지 식별자
+    - code: 뱃지 코드 (판정 로직과 연결)
+    - name: 뱃지 이름
+    - description: 받는 조건 설명
+    - icon: 그림 키 (화면에서 그림으로 바꿈)
+    - badge_type: 종류 (first: 한 번만 / weekly·streak: 주마다 한 번)
+    - params: 조건 값 (예: {"days": 4})
+    - bonus_points: 받을 때 주는 점수
+    - sort_order: 화면에 보여 줄 순서
+    - is_active: 사용 여부 (False면 새로 주지 않고 목록에서도 빠짐)
+    """
+
+    # 선택지 정의
+    class Code(models.TextChoices):
+        FIRST_CAPTURE = "first_capture", "첫 캡처 등록"
+        FIRST_SHARE = "first_share", "첫 나눔 완료"
+        WEEKLY_USE_FIRST = "weekly_use_first", "이번 주 먼저 쓸 재료 소진"
+        WEEKLY_COOKED_DAYS = "weekly_cooked_days", "이번 주 요리한 날"
+        STREAK_SCORE = "streak_80_3weeks", "연속 점수"
+
+    class BadgeType(models.TextChoices):
+        FIRST = "first", "첫 달성"
+        WEEKLY = "weekly", "주간"
+        STREAK = "streak", "연속"
+
+    # 필드 정의
+    badge_id = models.BigAutoField(primary_key=True)
+    code = models.CharField(max_length=30, unique=True, choices=Code.choices)
+    name = models.CharField(max_length=50)
+    description = models.CharField(max_length=200)
+    icon = models.CharField(max_length=100, blank=True, default="")
+    badge_type = models.CharField(max_length=10, choices=BadgeType.choices)
+    params = models.JSONField(default=dict, blank=True)
+    bonus_points = models.PositiveSmallIntegerField(default=3)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "badge"
+        ordering = ["sort_order", "badge_id"]
+
+    def __str__(self):
+        return self.name
+
+
+# 받은 뱃지 (사용자가 뱃지를 1번 받으면 행 1개)
+class UserBadge(models.Model):
+    """
+    - user_badge_id: 획득 식별자
+    - user: 사용자 (DB 컬럼명: user_id)
+    - badge: 뱃지 (DB 컬럼명: badge_id)
+    - week_start: 받은 주의 월요일 (한 번만 받는 뱃지는 NULL)
+    - earned_at: 받은 시각
+    """
+
+    # 필드 정의
+    user_badge_id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="user_badges"
+    )
+    badge = models.ForeignKey(Badge, on_delete=models.PROTECT, related_name="user_badges")
+    week_start = models.DateField(null=True, blank=True)
+    earned_at = models.DateTimeField(auto_now_add=True)
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "user_badge"
+        ordering = ["-earned_at"]
+        constraints = [
+            # 주간·연속 뱃지는 한 주에 한 번
+            models.UniqueConstraint(
+                fields=["user", "badge", "week_start"], name="uq_user_badge_week"
+            ),
+            # 첫 달성 뱃지는 한 번만 (NULL끼리는 위 제약에 걸리지 않아서 따로 둠)
+            models.UniqueConstraint(
+                fields=["user", "badge"],
+                condition=models.Q(week_start__isnull=True),
+                name="uq_user_badge_once",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} · {self.badge_id}"

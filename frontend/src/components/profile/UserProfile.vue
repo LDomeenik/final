@@ -56,6 +56,25 @@
           프로필 수정
         </BaseButton>
       </div>
+
+      <!-- 받은 뱃지 (여러 번 받은 뱃지는 횟수도) -->
+      <ul
+        v-if="profile.badges.length > 0"
+        class="list-unstyled d-flex flex-wrap gap-3 border-top px-4 py-3 mb-0"
+        aria-label="받은 뱃지"
+      >
+        <li
+          v-for="badge in profile.badges"
+          :key="badge.code"
+          class="d-flex align-items-center gap-2"
+        >
+          <BadgeIcon :icon="badge.icon" size="28px" />
+          <span class="small">
+            {{ badge.name }}
+            <strong v-if="badge.count > 1">{{ badge.count }}회</strong>
+          </span>
+        </li>
+      </ul>
     </div>
 
     <!-- 마이페이지에서만 끼워 넣는 내용 (받은 요청, 공개 설정) -->
@@ -103,7 +122,11 @@
 import { ref, watch } from 'vue'
 
 import { fetchProfile, fetchUserPosts } from '@/api/users'
+
 import BaseButton from '@/components/common/BaseButton.vue'
+
+import BadgeIcon from '@/components/badge/BadgeIcon.vue'
+
 import ShareList from '@/components/community/ShareList.vue'
 import { useToastStore } from '@/stores/toast'
 
