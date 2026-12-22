@@ -6,7 +6,8 @@
 from datetime import timedelta
 
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Min, Sum
+from django.db.models import Count, Min, Q, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
@@ -14,6 +15,7 @@ from common.exceptions import ConflictError
 from ingredients.models import SEASONING_CATEGORY
 from inventory.models import InventoryEvent, InventoryItem
 from inventory.services import (
+    LOT_USE_ORDER,
     calculate_revertible_until,
     get_use_first_group_ids,
     use_oldest_item,
@@ -38,12 +40,15 @@ def get_completion_preview(user, recipe):
             레시피 재료 순서 (같은 그룹이 두 번 나오면 첫 재료만)
     """
 
-    # 그룹별 내 active 건수와 가장 오래된 넣은 날짜 (쿼리 1번)
+    # 그룹별 내 active 건수와 다 씀 처리될 건의 넣은 날짜 (얼리지 않은 건 먼저, 쿼리 1번)
     stock = {
         row["ingredient__group_id"]: row
         for row in InventoryItem.objects.filter(user=user, status=InventoryItem.Status.ACTIVE)
         .values("ingredient__group_id")
-        .annotate(lot_cnt=Count("item_id"), oldest=Min("purchase_date"))
+        .annotate(
+            lot_cnt=Count("item_id"),
+            oldest=Coalesce(Min("purchase_date", filter=Q(is_frozen=False)), Min("purchase_date")),
+        )
         .order_by()
     }
 
@@ -88,7 +93,7 @@ def count_cooked_days(user, today=None):
 @transaction.atomic
 def complete_recipe(user, recipe, group_ids, request_key, today=None, impression=None):
     """
-    다 쓴 재료 그룹마다 가장 오래된 건 하나를 없음 처리(consumed)하고 점수를 반영합니다.
+    다 쓴 재료 그룹마다 한 건(LOT_USE_ORDER 순)을 없음 처리(consumed)하고 점수를 반영합니다.
 
     - user: 사용자 (User)
     - recipe: 완료한 레시피 (Recipe, 활성)
@@ -128,20 +133,20 @@ def complete_recipe(user, recipe, group_ids, request_key, today=None, impression
     if known_group_ids != set(group_ids):
         raise NotFound("내 재료에 없는 재료가 있어요.")
 
-    # 처리할 건(그룹마다 가장 오래된 active 건)을 item_id 순으로 먼저 잠금
+    # 처리할 건(그룹마다 먼저 쓸 active 건, 얼리지 않은 건 먼저)을 item_id 순으로 먼저 잠금
     target_ids = []
     for group_id in group_ids:
-        oldest = (
+        target_id = (
             InventoryItem.objects.filter(
                 user=user, status=InventoryItem.Status.ACTIVE, ingredient__group_id=group_id
             )
-            .order_by("purchase_date", "item_id")
+            .order_by(*LOT_USE_ORDER)
             .values_list("item_id", flat=True)
             .first()
         )
-        if oldest is None:
+        if target_id is None:
             raise ConflictError("재고가 바뀌었어요. 다시 확인해 주세요.")
-        target_ids.append(oldest)
+        target_ids.append(target_id)
     locked = list(
         InventoryItem.objects.select_for_update(of=("self",))
         .filter(item_id__in=target_ids, status=InventoryItem.Status.ACTIVE)

@@ -88,6 +88,22 @@ class CaptureApiTestBase(TestCase):
 
 # 업로드·인식 (POST /api/v1/captures/)
 class CaptureCreateApiTests(CaptureApiTestBase):
+    # 냉동 여부: LLM이 본 냉동 표시, 상품명의 "냉동", 응답에 없으면 False
+    def test_is_frozen(self):
+        self.call.return_value = json.dumps(
+            {
+                "items": [
+                    {"product_name": "대패삼겹살 1kg", "is_food": True, "is_frozen": True},
+                    {"product_name": "냉동 블루베리 1kg", "is_food": True, "is_frozen": False},
+                    {"product_name": "국내산 양파", "is_food": True},
+                ]
+            }
+        )
+
+        items = self.upload().json()["items"]
+
+        self.assertEqual([item["is_frozen"] for item in items], [True, True, False])
+
     def test_인식_성공이면_201과_품목(self):
         response = self.upload()
 

@@ -109,6 +109,7 @@ class InventoryItemSerializer(serializers.ModelSerializer):
             "item_id",
             "ingredient",
             "purchase_date",
+            "is_frozen",
             "is_use_first",
             "is_sharing",
             "created_at",
@@ -175,6 +176,16 @@ class GroupActionSerializer(serializers.Serializer):
             "incorrect_type": "재료 ID가 올바르지 않아요.",
         },
     )
+
+
+# 얼림 표시·해제 요청
+class GroupFrozenSerializer(GroupActionSerializer):
+    """
+    - group_id: 재료 그룹 ID
+    - is_frozen: 얼렸으면 true, 녹였으면 false (필수)
+    """
+
+    is_frozen = serializers.BooleanField()
 
 
 # 칩 처리 되돌리기 요청

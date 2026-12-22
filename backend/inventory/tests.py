@@ -22,6 +22,7 @@ from .services import (
     get_recently_used_groups,
     get_use_first_group_ids,
     select_use_first,
+    set_group_frozen,
 )
 
 KST = ZoneInfo("Asia/Seoul")
@@ -570,6 +571,41 @@ class GetUseFirstGroupIdsTests(TestCase):
         self.set_keep_days(self.leek, 3)
         self.assertEqual(get_use_first_group_ids(self.user), {self.leek.group_id})
 
+    # 얼린 돼지고기(3일 → 90일)는 우유(7일)보다 뒤, 녹이면 다시 먼저
+    def test_frozen_item_moves_back(self):
+        self.set_keep_days(self.tofu, 3)
+        self.set_keep_days(self.leek, 7)
+        self.make_item(self.tofu, date(2026, 12, 21))
+        self.make_item(self.leek, date(2026, 12, 21))
+        self.assertEqual(get_use_first_group_ids(self.user), {self.tofu.group_id})
+
+        set_group_frozen(self.user, self.tofu.group, True)
+        self.assertEqual(get_use_first_group_ids(self.user), {self.leek.group_id})
+
+        set_group_frozen(self.user, self.tofu.group, False)
+        self.assertEqual(get_use_first_group_ids(self.user), {self.tofu.group_id})
+
+    # 얼린 건이 더 오래됐어도, 새로 산 냉장 건의 기준일로 비교
+    def test_frozen_and_fresh_lots_in_group(self):
+        self.set_keep_days(self.tofu, 3)
+        self.set_keep_days(self.leek, 7)
+        self.make_item(self.tofu, date(2026, 12, 1))
+        set_group_frozen(self.user, self.tofu.group, True)
+        self.make_item(self.leek, date(2026, 12, 20))
+        self.assertEqual(get_use_first_group_ids(self.user), {self.leek.group_id})
+
+        self.make_item(self.tofu, date(2026, 12, 21))
+        self.assertEqual(get_use_first_group_ids(self.user), {self.tofu.group_id})
+
+    # 원래 90일보다 긴 재료(180일)는 얼려도 짧아지지 않음 (90일이 되면 두부가 뽑힘)
+    def test_frozen_does_not_shorten_keep_days(self):
+        self.set_keep_days(self.tofu, 180)
+        self.set_keep_days(self.leek, 120)
+        self.make_item(self.tofu, date(2026, 12, 21))
+        self.make_item(self.leek, date(2026, 12, 21))
+        set_group_frozen(self.user, self.tofu.group, True)
+        self.assertEqual(get_use_first_group_ids(self.user), {self.leek.group_id})
+
     # 4개: 기본 0.3 → 2개, params 0.6 → 3개
     def test_ratio_from_score_rule(self):
         for ingredient, day in [
@@ -774,6 +810,21 @@ class UseOldestAPITests(ChipActionTestBase):
         self.assertEqual(newer.status, InventoryItem.Status.ACTIVE)
         self.assertEqual(older.events.last().event_type, InventoryEvent.EventType.USED_UP)
 
+    # 얼린 건이 더 오래됐어도 얼리지 않은 건부터, 얼린 건만 남으면 얼린 건
+    def test_fresh_lot_first(self):
+        frozen = self.make_item(self.tofu, date(2026, 12, 1))
+        InventoryItem.objects.filter(pk=frozen.pk).update(is_frozen=True)
+        self.make_item(self.tofu, date(2026, 12, 20))
+        fresh = self.make_item(self.tofu, date(2026, 12, 15))
+
+        used = [
+            self.client.post(self.url, {"group_id": self.tofu.group_id}, format="json").json()
+            for _ in range(3)
+        ]
+
+        self.assertEqual(used[0]["item_id"], fresh.pk)
+        self.assertEqual(used[2]["item_id"], frozen.pk)
+
     def test_같은_날이면_먼저_넣은_건(self):
         first = self.make_item(self.tofu, date(2026, 12, 10))
         self.make_item(self.tofu, date(2026, 12, 10))
@@ -793,6 +844,82 @@ class UseOldestAPITests(ChipActionTestBase):
         response = self.client.post(self.url, {"group_id": self.tofu.group_id}, format="json")
 
         self.assertEqual(response.status_code, 409)
+
+
+# 얼림 표시·해제 API (POST /api/v1/inventory-items/set-frozen/)
+class SetFrozenAPITests(ChipActionTestBase):
+    url = "/api/v1/inventory-items/set-frozen/"
+
+    def set_frozen(self, is_frozen):
+        return self.client.post(
+            self.url, {"group_id": self.tofu.group_id, "is_frozen": is_frozen}, format="json"
+        )
+
+    # 그룹의 보관 중인 건 전부 바뀌고, 다른 그룹·다 쓴 건은 그대로, 이벤트는 늘지 않음
+    def test_sets_all_active_lots(self):
+        used = self.make_item(self.tofu, date(2026, 12, 1))
+        used.status = InventoryItem.Status.USED_UP
+        used.save(update_fields=["status"])
+        self.make_item(self.tofu, date(2026, 12, 10))
+        self.make_item(self.tofu, date(2026, 12, 15))
+        self.make_item(self.egg, date(2026, 12, 10))
+        event_cnt = InventoryEvent.objects.count()
+
+        response = self.set_frozen(True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(), {"group_id": self.tofu.group_id, "is_frozen": True, "lot_cnt": 2}
+        )
+        results = self.client.get(reverse("inventory_item_list")).json()["results"]
+        frozen = [(row["ingredient"]["group_name"], row["is_frozen"]) for row in results]
+        self.assertCountEqual(frozen, [("두부", True), ("두부", True), ("계란", False)])
+        used.refresh_from_db()
+        self.assertFalse(used.is_frozen)
+        self.assertEqual(InventoryEvent.objects.count(), event_cnt)
+
+    # 같은 요청을 두 번 보내도 결과가 같고, false로 녹임
+    def test_repeat_and_thaw(self):
+        item = self.make_item(self.tofu, date(2026, 12, 10))
+        self.set_frozen(True)
+        self.assertEqual(self.set_frozen(True).status_code, 200)
+        item.refresh_from_db()
+        self.assertTrue(item.is_frozen)
+
+        self.set_frozen(False)
+        item.refresh_from_db()
+        self.assertFalse(item.is_frozen)
+
+    # 얼린 재료를 없음 처리했다가 되돌리면 얼린 상태 그대로
+    def test_revert_keeps_frozen(self):
+        item = self.make_item(self.tofu, date(2026, 12, 10))
+        self.set_frozen(True)
+        turned_off = self.client.post(
+            reverse("inventory_item_turn_off"), {"group_id": self.tofu.group_id}, format="json"
+        ).json()["turned_off"]
+        self.client.post(
+            reverse("inventory_event_revert"),
+            {"event_ids": [row["event_id"] for row in turned_off]},
+            format="json",
+        )
+        item.refresh_from_db()
+        self.assertEqual((item.status, item.is_frozen), (InventoryItem.Status.ACTIVE, True))
+
+    # 보관 중인 내 건이 없으면 409 (다른 사람 재고는 바꾸지 않음)
+    def test_no_active_lot(self):
+        others = self.make_item(self.tofu, date(2026, 12, 10), user=self.other)
+        self.assertEqual(self.set_frozen(True).status_code, 409)
+        others.refresh_from_db()
+        self.assertFalse(others.is_frozen)
+
+    # is_frozen은 필수, 로그인 필요
+    def test_invalid_requests(self):
+        response = self.client.post(self.url, {"group_id": self.tofu.group_id}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("is_frozen", response.json()["error"]["fields"])
+
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.set_frozen(True).status_code, 401)
 
 
 # 칩 처리 되돌리기 API (POST /api/v1/inventory-events/revert/)

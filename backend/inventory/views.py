@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from .serializers import (
     CreatedInventoryItemSerializer,
     GroupActionSerializer,
+    GroupFrozenSerializer,
     InventoryItemBulkCreateSerializer,
     InventoryItemSerializer,
     RecentlyUsedGroupSerializer,
@@ -23,6 +24,7 @@ from .services import (
     get_recently_used_groups,
     get_use_first_group_ids,
     revert_events,
+    set_group_frozen,
     turn_off_group,
     use_oldest_item,
 )
@@ -109,6 +111,19 @@ def inventory_item_use_oldest(request):
             "revertible_until": calculate_chip_revertible_until(timezone.now()),
         }
     )
+
+
+# 얼림 표시·해제 (INV-06: 그 그룹의 active 건 전부, 이벤트·점수 없음)
+@api_view(["POST"])
+def inventory_item_set_frozen(request):
+    serializer = GroupFrozenSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    group = serializer.validated_data["group"]
+    is_frozen = serializer.validated_data["is_frozen"]
+
+    lot_cnt = set_group_frozen(request.user, group, is_frozen)
+
+    return Response({"group_id": group.group_id, "is_frozen": is_frozen, "lot_cnt": lot_cnt})
 
 
 # 칩 처리 되돌리기 (INV-06: 이벤트 여러 개를 한 번에, 하나라도 안 되면 전부 실패)

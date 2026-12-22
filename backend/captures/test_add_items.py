@@ -48,6 +48,12 @@ class CaptureAddItemsApiTests(ConfirmTestBase):
         self.assertFalse(self.zucchini_line.is_excluded)
         self.assertEqual(ProductAlias.objects.get(alias_text="인큐 호박").ingredient, self.zucchini)
 
+    # 추가할 때도 화면에서 고른 냉동 여부로 저장
+    def test_adds_frozen_item(self):
+        self.add(self.zucchini_line, ingredient_id=self.zucchini.pk, is_frozen=True)
+
+        self.assertTrue(InventoryItem.objects.get(capture_item=self.zucchini_line).is_frozen)
+
     # 2. 이미 등록된 품목이 섞이면 409, 아무것도 추가되지 않음 (두 번 눌러도 마찬가지)
     def test_registered_item_conflicts(self):
         response = self.add(self.onion_line, self.zucchini_line, ingredient_id=self.zucchini.pk)

@@ -29,6 +29,7 @@ class CaptureConfirmItemSerializer(serializers.Serializer):
     - is_excluded: True면 재고로 넣지 않음 (재료는 보내지 않아도 됨)
     - ingredient_id: 표준 재료 ID (예측한 재료를 그대로 쓸 때)
     - group_id: 재료 그룹 ID (검색으로 바꿨을 때, 그룹의 대표 표준 재료로 저장)
+    - is_frozen: 얼린 재료인지 (보내지 않으면 인식한 값)
     제외하지 않은 품목은 ingredient_id와 group_id 중 하나만 보냄
     """
 
@@ -53,6 +54,8 @@ class CaptureConfirmItemSerializer(serializers.Serializer):
         },
     )
 
+    is_frozen = serializers.BooleanField(required=False)
+
     # 서비스 함수가 받을 모양으로 정리 (그룹은 대표 표준 재료로 바꿈)
     def validate(self, attrs):
         row = {"capture_item_id": attrs["capture_item_id"], "is_excluded": attrs["is_excluded"]}
@@ -72,7 +75,7 @@ class CaptureConfirmItemSerializer(serializers.Serializer):
             ingredient = get_representative_ingredient(group)
             if ingredient is None:
                 raise serializers.ValidationError({"group_id": "목록에 없는 재료예요."})
-        return {**row, "ingredient": ingredient}
+        return {**row, "ingredient": ingredient, "is_frozen": attrs.get("is_frozen")}
 
 
 # 확정 요청 전체
@@ -148,6 +151,7 @@ class CaptureSerializer(serializers.ModelSerializer):
                 "capture_item_id": item.capture_item_id,
                 "raw_product_name": item.raw_product_name,
                 "is_food": item.predicted_is_food,
+                "is_frozen": item.predicted_is_frozen,
                 "predicted_ingredient": ingredient_summary(item.predicted_ingredient),
                 "confirmed_ingredient": ingredient_summary(item.confirmed_ingredient),
                 "is_excluded": item.is_excluded,
