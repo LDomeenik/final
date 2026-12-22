@@ -22,10 +22,11 @@ from .serializers import (
     MeUpdateSerializer,
     PasswordChangeSerializer,
     SignupSerializer,
+    WithdrawSerializer,
     get_nickname_error,
     region_summary,
 )
-from .services import blacklist_all_tokens
+from .services import blacklist_all_tokens, withdraw_user
 
 
 # 시·군·구 목록 (회원가입 지역 선택용)
@@ -271,4 +272,13 @@ def change_password(request):
         user.save(update_fields=["password"])
         blacklist_all_tokens(user)
 
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# 회원 탈퇴 (비밀번호를 다시 확인한 뒤 진행, 되돌릴 수 없음)
+@api_view(["POST"])
+def withdraw(request):
+    serializer = WithdrawSerializer(request.user, data=request.data)
+    serializer.is_valid(raise_exception=True)
+    withdraw_user(request.user)
     return Response(status=status.HTTP_204_NO_CONTENT)

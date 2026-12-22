@@ -5,7 +5,8 @@ from django.db import models
 # 알림
 class Notification(models.Model):
     """
-    사용자에게 보여 줄 알림과, 눌렀을 때 이동할 대상을 저장합니다. 행은 지우지 않습니다.
+    사용자에게 보여 줄 알림과, 눌렀을 때 이동할 대상을 저장합니다.
+    행은 지우지 않습니다. (탈퇴한 사용자가 보낸 알림만 탈퇴할 때 삭제)
 
     - notification_id: 알림 식별자
     - recipient: 받는 사용자 (DB 컬럼명: recipient_id)

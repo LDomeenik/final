@@ -186,3 +186,15 @@ class PasswordChangeSerializer(serializers.Serializer):
             raise serializers.ValidationError({"new_password": error.messages})
 
         return attrs
+
+
+# 회원 탈퇴 입력 검증 (POST /users/me/withdraw/)
+class WithdrawSerializer(serializers.Serializer):
+    """WithdrawSerializer(내 계정, data=...)로 사용합니다."""
+
+    password = serializers.CharField(write_only=True)
+
+    def validate_password(self, value):
+        if not self.instance.check_password(value):
+            raise serializers.ValidationError("비밀번호가 맞지 않아요.")
+        return value

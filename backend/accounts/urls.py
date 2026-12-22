@@ -13,6 +13,7 @@ urlpatterns = [
     path("auth/logout/", views.logout, name="logout"),
     path("users/me/", views.me, name="me"),
     path("users/me/password/", views.change_password, name="change_password"),
+    path("users/me/withdraw/", views.withdraw, name="withdraw"),
     # 프로필·팔로우 (AUTH-05, COM-09)
     path("users/<int:user_id>/", follow_views.user_profile, name="user_profile"),
     path("users/<int:user_id>/follow/", follow_views.user_follow, name="user_follow"),
