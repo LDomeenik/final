@@ -63,6 +63,7 @@ import { changeTradeStatus } from '@/api/community'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import { useToastStore } from '@/stores/toast'
+import { earnedBadgeText } from '@/utils/badge'
 import { withJosa } from '@/utils/format'
 import { SHARE_TYPES, TRADE_STATUSES, findOption } from '@/utils/share'
 
@@ -85,11 +86,12 @@ const isDone = computed(() => props.share.trade_status === 'done')
 async function change(tradeStatus) {
   saving.value = true
   try {
-    const { score } = await changeTradeStatus(props.postId, tradeStatus)
+    const { score, badges_earned: badges } = await changeTradeStatus(props.postId, tradeStatus)
     let message = `${findOption(TRADE_STATUSES, tradeStatus).label}으로 바꿨어요`
     if (tradeStatus === 'done') message = '거래를 완료했어요'
     if (score)
       message += score.delta > 0 ? ` +${score.delta}점 · ${score.reason}` : ` · ${score.reason}`
+    message += earnedBadgeText(badges)
     toast.show(message, { type: 'success' })
   } catch (error) {
     toast.show(error.message, { type: 'warning' })

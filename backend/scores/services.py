@@ -1,5 +1,5 @@
 """
-점수 판정·기록 로직을 모아 둔 파일입니다. (SCR-01)
+점수 판정·기록과 주간 점수 확정 로직을 모아 둔 파일입니다. (SCR-01, BAT-03)
 판정 함수가 "어느 규칙의 몇 점인지" 정하고, record_score()가 잠금·상한·저장을 맡습니다.
 """
 
@@ -7,16 +7,20 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import F, Sum
 from django.utils import timezone
 
 from .models import ScoreEvent, ScoreRule, WeeklyScore
 
-# 하루 가점 합계 상한 (가점 규칙 전체 합산, 감점은 제외)
+# 하루 가점 합계 상한 (가점 규칙 전체 합산, 감점과 뱃지 보너스는 제외)
 DAILY_BONUS_CAP = 20
 
 # 주간 점수 행이 없을 때의 기본 점수 (WeeklyScore.base_score 기본값과 같게)
 BASE_SCORE = 50
+
+# 월요일 0시부터 이 시각 전까지는 지난주 점수를 집계하는 시간 (점수를 바꾸지 않음)
+SETTLE_END_HOUR = 5
+SETTLING_REASON = "월요일 0시~5시는 점수를 집계하는 시간이라 점수가 없어요"
 
 
 # 판정 결과 (rule_code가 None이면 점수 없음, reason만 응답에 표시)
@@ -42,6 +46,24 @@ def get_week_start(day):
     return day - timedelta(days=day.weekday())
 
 
+# 지금이 점수 집계 시간인지 (월요일 0시~5시, 한국 시간)
+def is_settling(now=None):
+    """
+    - now: 확인할 시각 (None이면 지금)
+    """
+    local = timezone.localtime(now)
+    return local.weekday() == 0 and local.hour < SETTLE_END_HOUR
+
+
+# 화면에 "이번 주"로 보여 줄 주의 시작일
+def get_shown_week_start(now=None):
+    """
+    집계 시간에는 아직 지난주를 이번 주로 보여 주고, 월요일 5시에 새 주로 넘어갑니다.
+    """
+    now = now or timezone.now()
+    return get_week_start(timezone.localdate(now - timedelta(hours=SETTLE_END_HOUR)))
+
+
 # 규칙 한 건
 def get_rule(code):
     return ScoreRule.objects.get(code=code)
@@ -55,7 +77,8 @@ def no_score(user, reason, today=None):
     - 반환: {"delta": 0, "reason", "current_score", "capped": False}
     """
     today = today or timezone.localdate()
-    weekly = WeeklyScore.objects.filter(user=user, week_start=get_week_start(today)).first()
+    week_start = get_shown_week_start() if is_settling() else get_week_start(today)
+    weekly = WeeklyScore.objects.filter(user=user, week_start=week_start).first()
 
     return {
         "delta": 0,
@@ -65,37 +88,61 @@ def no_score(user, reason, today=None):
     }
 
 
+# 이번 주 점수 행을 잠그면서 가져옴 (없으면 기본 50점으로 생성, 트랜잭션 안에서 사용)
+def lock_weekly_score(user, today):
+    # 동시에 둘 다 만들려 하면 유니크 제약으로 하나가 실패하고, get_or_create가 다시 조회함
+    weekly, _ = WeeklyScore.objects.select_for_update().get_or_create(
+        user=user, week_start=get_week_start(today)
+    )
+    return weekly
+
+
 # 점수 기록 (잠금 → 하루 상한 → 점수 이벤트 → 주간 점수)
 @transaction.atomic
-def record_score(user, rule_code, points, reason, *, item=None, inventory_event=None, today=None):
+def record_score(
+    user,
+    rule_code,
+    points,
+    reason,
+    *,
+    item=None,
+    inventory_event=None,
+    today=None,
+    use_daily_cap=True,
+):
     """
     이번 주 점수 행을 잠근 뒤 점수를 반영합니다.
     같은 사용자의 점수 처리는 이 행에서 줄을 서므로, 동시에 처리해도 하루 상한이 깨지지 않습니다.
 
     - points: 판정 함수가 계산한 점수 (상한 적용 전)
     - item, inventory_event: 출처 (재고 이벤트에서 온 점수면 둘 다)
+    - use_daily_cap: 하루 상한을 적용할지 (뱃지 보너스는 적용하지 않음)
     - 반환: {"delta": 실제 반영 점수, "reason", "current_score", "capped"}
     """
     today = today or timezone.localdate()
+
+    # 월요일 0시~5시에는 점수를 바꾸지 않음
+    if is_settling():
+        return no_score(user, SETTLING_REASON, today)
+
     rule = get_rule(rule_code)
 
     # 꺼진 규칙은 점수 없음
     if not rule.is_active:
         return no_score(user, reason, today)
 
-    # 이번 주 행을 잠그면서 가져옴 (없으면 기본 50점으로 생성)
-    # 동시에 둘 다 만들려 하면 유니크 제약으로 하나가 실패하고, get_or_create가 다시 조회함
-    weekly, _ = WeeklyScore.objects.select_for_update().get_or_create(
-        user=user, week_start=get_week_start(today)
-    )
+    # 이미 확정된 주는 바꾸지 않음 (일요일 자정 직전에 시작한 요청이 확정보다 늦게 도착한 경우)
+    weekly = lock_weekly_score(user, today)
+    if weekly.is_finalized:
+        return no_score(user, SETTLING_REASON, today)
 
     # 가점이면 오늘 받은 가점 합계로 상한 적용 (감점은 상한과 무관)
     delta, capped = points, False
-    if points > 0:
+    if points > 0 and use_daily_cap:
         today_bonus = (
-            ScoreEvent.objects.filter(user=user, effective_date=today, delta__gt=0).aggregate(
-                total=Sum("delta")
-            )["total"]
+            ScoreEvent.objects.filter(user=user, effective_date=today, delta__gt=0)
+            .exclude(rule__code=ScoreRule.Code.BADGE_BONUS)
+            .aggregate(total=Sum("delta"))["total"]
             or 0
         )
         remaining = max(DAILY_BONUS_CAP - today_bonus, 0)
@@ -179,3 +226,17 @@ def judge_completion_use(item, is_use_first, today):
 
     # 겹치면 큰 쪽만 (max는 같은 값이면 앞의 것)
     return max(candidates, key=lambda judgement: judgement.points)
+
+
+# 끝난 주의 점수 확정 (BAT-03, finalize_week 명령)
+def finalize_past_weeks(now=None):
+    """
+    이번 주(월요일 0시 기준)보다 앞선 주 중 아직 확정하지 않은 점수를 확정합니다.
+    한 번 거른 주가 있어도 다음 실행 때 함께 확정하고, 이미 확정한 주는 건드리지 않습니다.
+
+    - 반환: 확정한 주간 점수 수
+    """
+    now = now or timezone.now()
+    return WeeklyScore.objects.filter(
+        is_finalized=False, week_start__lt=get_week_start(timezone.localdate(now))
+    ).update(final_score=F("current_score"), is_finalized=True, finalized_at=now, updated_at=now)

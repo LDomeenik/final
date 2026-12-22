@@ -212,13 +212,13 @@ def is_cancelable(item):
 
 # 처리 취소 가능 시각 (INV-07: 24시간 이내 + 처리한 주가 확정되기 전)
 REVERT_HOURS = 24
-WEEK_FINALIZE_TIME = time(0, 30)  # 월요일 주간 점수 확정 배치 시각
+WEEK_FINALIZE_TIME = time(0, 0)  # 월요일 주간 점수 확정 배치 시각
 
 
 def calculate_revertible_until(processed_at):
     """
     처리 취소가 가능한 마지막 시각을 계산합니다.
-    = MIN(처리 + 24시간, 처리한 주의 다음 월요일 00:30) (한국 시간)
+    = MIN(처리 + 24시간, 처리한 주의 다음 월요일 00:00) (한국 시간)
 
     - processed_at: 처리 시각 (aware datetime)
     - 반환: 한국 시간 aware datetime (초 단위)

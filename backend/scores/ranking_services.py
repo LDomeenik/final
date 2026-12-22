@@ -7,22 +7,23 @@ from datetime import timedelta
 
 from django.db.models import Count, F, Min, Window
 from django.db.models.functions import Coalesce, Collate, Rank
-from django.utils import timezone
 
 from .models import WeeklyScore
-from .services import get_week_start
+from .services import get_shown_week_start
 
 # 순위표에 보여 줄 줄 수 (내 순위는 이 밖이어도 따로 응답)
 RANKING_LIMIT = 50
 
 
 # 조회할 주의 시작일 (이번 주 / 지난주)
-def get_ranking_week_start(week, today=None):
+def get_ranking_week_start(week):
     """
+    월요일 0시~5시(점수 집계 시간)에는 아직 지난주를 이번 주로 봅니다. (5시에 새 랭킹 시작)
+
     - week: "this"(이번 주) 또는 "last"(지난주)
     - 반환: 그 주 월요일 (date)
     """
-    week_start = get_week_start(today or timezone.localdate())
+    week_start = get_shown_week_start()
     return week_start - timedelta(days=7) if week == "last" else week_start
 
 

@@ -10,6 +10,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from accounts.serializers import region_summary
+from scores.badge_services import award_badges, summarize_awarded
 
 from .models import Post
 from .pagination import FeedPagination, SharePagination
@@ -128,7 +129,9 @@ def trade_status(request, post_id):
     post = get_my_post(request.user, post_id)
     serializer = TradeStatusSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    return Response(change_trade_status(post, serializer.validated_data["trade_status"]))
+    result = change_trade_status(post, serializer.validated_data["trade_status"])
+    result["badges_earned"] = summarize_awarded(award_badges(request.user))
+    return Response(result)
 
 
 # 자랑 글에 연결할 수 있는 완료 기록 (GET /posts/feed/completions/, 최근 7일이라 나누지 않고 전부)

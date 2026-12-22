@@ -89,7 +89,14 @@ class CaptureConfirmApiTests(ConfirmApiTestBase):
                     for item in items
                 ],
                 "warnings": [],
-                "badges_earned": [],
+                "badges_earned": [
+                    {
+                        "code": "first_capture",
+                        "name": "첫 캡처 등록",
+                        "icon": "capture",
+                        "bonus_points": 3,
+                    }
+                ],
             },
         )
 

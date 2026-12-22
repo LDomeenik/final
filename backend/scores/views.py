@@ -5,6 +5,7 @@ from rest_framework.response import Response
 
 from common.uploads import get_image_url
 
+from .badge_services import get_badge_list
 from .ranking_services import (
     get_my_rank,
     get_my_status,
@@ -13,6 +14,7 @@ from .ranking_services import (
     get_region_scores,
 )
 from .serializers import RegionRankingQuerySerializer
+from .services import is_settling
 
 
 # 지역 랭킹 (SCR-04)
@@ -35,6 +37,7 @@ def region_ranking(request):
         "week": query.validated_data["week"],
         "week_start": week_start,
         "week_end": week_start + timedelta(days=6),
+        "is_settling": is_settling(),
         "region": None,
         "participant_cnt": 0,
         "results": [],
@@ -71,3 +74,9 @@ def region_ranking(request):
     data["my_status"] = get_my_status(request.user, region, my_rank)
 
     return Response(data)
+
+
+# 내 뱃지 목록 (SCR-03, 못 받은 뱃지도 진행과 함께)
+@api_view(["GET"])
+def badge_list(request):
+    return Response({"results": get_badge_list(request.user)})

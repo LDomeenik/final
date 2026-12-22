@@ -8,6 +8,8 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from scores.badge_services import award_badges, summarize_awarded
+
 from .completion_serializers import (
     CompletionPreviewIngredientSerializer,
     RecipeCompletionCreateSerializer,
@@ -65,7 +67,10 @@ def recipe_completion_create(request):
         impression=impression,
     )
 
+    # 뱃지는 완료를 저장한 뒤에 따로 (저장된 기록으로 판정하므로 같은 키 재요청이어도 한 번만 받음)
+    badges = award_badges(request.user)
+
     return Response(
-        build_completion_result(completion),
+        build_completion_result(completion, summarize_awarded(badges)),
         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
     )
