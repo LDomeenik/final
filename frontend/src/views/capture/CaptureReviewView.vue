@@ -3,7 +3,8 @@
   AI가 읽은 품목을 확인·수정한 뒤 저장하면 내 재료에 들어갑니다.
   - 구매일 수정, 품목마다 넣기/제외, 재료 바꾸기 → "재료 N개 넣기"로 한 번에 저장 (confirm)
   - 같은 주문으로 보이면(possible_duplicate_order) 방금 넣은 재료를 취소할지 물어봄
-  - 이미 저장한 캡처는 읽기 전용, 새로고침해도 GET /captures/{id}/로 다시 그림
+  - 이미 저장한 캡처는 등록된 품목을 잠그고, 빠뜨린 품목만 골라 추가 (add-items)
+  - 새로고침해도 GET /captures/{id}/로 다시 그림
 -->
 <template>
   <section class="capture-page mx-auto">
@@ -31,24 +32,6 @@
         </BaseButton>
       </div>
 
-      <!-- 이미 저장한 캡처: 읽기 전용 -->
-      <template v-else-if="isConfirmed">
-        <p class="alert alert-success">이미 내 재료에 저장한 캡처예요.</p>
-        <ul class="list-group mb-3">
-          <li
-            v-for="item in capture.items"
-            :key="item.capture_item_id"
-            class="list-group-item d-flex align-items-center gap-2"
-          >
-            <span class="flex-grow-1 text-break">{{ item.raw_product_name }}</span>
-            <span v-if="item.is_excluded" class="badge text-bg-light border">제외</span>
-            <span v-else class="badge text-bg-success">
-              {{ item.confirmed_ingredient.group_name }}
-            </span>
-          </li>
-        </ul>
-      </template>
-
       <!-- 품목 없음 -->
       <p v-else-if="rows.length === 0" class="bg-body-tertiary rounded-4 p-3">
         캡처에서 상품을 찾지 못했어요. 상품 목록이 보이게 다시 캡처하거나, 내 재료 화면에서 직접
@@ -57,7 +40,15 @@
 
       <!-- 확인·수정 -->
       <template v-else>
-        <div class="mb-3">
+        <!-- 저장한 캡처: 등록된 품목은 잠기고, 구매일은 처음 저장한 날짜 그대로 -->
+        <p v-if="isConfirmed" class="alert alert-success">
+          {{
+            isAllRegistered
+              ? '모든 품목이 이미 내 재료에 등록되어 있어요.'
+              : '이미 저장한 캡처예요. 빠뜨린 재료가 있으면 골라서 추가해 주세요.'
+          }}
+        </p>
+        <div v-else class="mb-3">
           <label for="purchase-date" class="form-label fw-bold">구매일</label>
           <input
             id="purchase-date"
@@ -78,7 +69,7 @@
             v-for="(row, index) in rows"
             :key="row.id"
             v-model="rows[index]"
-            :error="rowErrors[index]"
+            :error="rowErrors[row.id]"
             :disabled="isSaving"
           />
         </ul>
@@ -93,14 +84,14 @@
       <p v-if="saveError" class="alert alert-warning" role="alert">{{ saveError }}</p>
 
       <div class="d-grid gap-2">
-        <template v-if="canEdit && rows.length > 0">
+        <template v-if="showSave">
           <p v-if="unselectedCount > 0" class="small text-body-secondary text-center mb-0">
             재료를 고르지 않은 품목이 {{ unselectedCount }}개 있어요. 고르거나 체크를 꺼 주세요.
           </p>
           <BaseButton :disabled="!canSave" @click="save">{{ saveLabel }}</BaseButton>
         </template>
         <BaseButton variant="outline" :to="{ name: 'fridge' }" :disabled="isSaving">
-          {{ canEdit && rows.length > 0 ? '나중에 하기' : '내 재료로' }}
+          {{ canEdit && showSave ? '나중에 하기' : '내 재료로' }}
         </BaseButton>
       </div>
     </template>
@@ -132,7 +123,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { confirmCapture, fetchCapture, retryCapture } from '@/api/captures'
+import { addCaptureItems, confirmCapture, fetchCapture, retryCapture } from '@/api/captures'
 import { revertEvents } from '@/api/inventory'
 import CaptureItemRow from '@/components/capture/CaptureItemRow.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
@@ -159,7 +150,7 @@ const capture = ref(null)
 
 // 사용자가 고치는 값 (저장할 때 한 번에 보냄)
 const purchaseDate = ref('')
-const rows = ref([]) // [{ id, productName, isIncluded, choice }]
+const rows = ref([]) // [{ id, productName, isIncluded, isRegistered, choice }]
 
 // 화면 상태
 const isLoading = ref(true)
@@ -169,22 +160,32 @@ const isReverting = ref(false)
 const loadError = ref('')
 const saveError = ref('') // 칸에 속하지 않는 저장 에러
 const dateError = ref('')
-const rowErrors = ref({}) // { 줄 번호: 문구 }
+const rowErrors = ref({}) // { 품목 id: 문구 }
 const duplicateEventIds = ref([]) // 같은 주문 경고가 왔을 때 방금 넣은 이벤트 (비어 있으면 창 닫힘)
 
 const canEdit = computed(() => capture.value?.status === 'recognized')
 const isConfirmed = computed(() => capture.value?.status === 'confirmed')
 const platformLabel = computed(() => PLATFORM_LABELS[capture.value?.platform] ?? '구매처 모름')
 
-const includedRows = computed(() => rows.value.filter((row) => row.isIncluded))
-const unselectedCount = computed(() => includedRows.value.filter((row) => !row.choice).length)
-const canSave = computed(
-  () => !isSaving.value && Boolean(purchaseDate.value) && unselectedCount.value === 0,
+// 이번에 넣을 품목 (이미 등록된 품목은 체크되어 있어도 빼고 셈)
+const newRows = computed(() => rows.value.filter((row) => row.isIncluded && !row.isRegistered))
+const unselectedCount = computed(() => newRows.value.filter((row) => !row.choice).length)
+const isAllRegistered = computed(() => rows.value.every((row) => row.isRegistered))
+
+// 저장 버튼: 처음 확인할 때, 또는 저장한 캡처에 넣을 수 있는 품목이 남아 있을 때
+const showSave = computed(
+  () => rows.value.length > 0 && (canEdit.value || (isConfirmed.value && !isAllRegistered.value)),
 )
+const canSave = computed(() => {
+  if (isSaving.value || unselectedCount.value > 0) return false
+  return isConfirmed.value ? newRows.value.length > 0 : Boolean(purchaseDate.value)
+})
 const saveLabel = computed(() => {
+  const count = newRows.value.length
   if (isSaving.value) return '저장하는 중...'
-  if (includedRows.value.length === 0) return '넣을 재료 없이 마치기'
-  return `재료 ${includedRows.value.length}개 넣기`
+  if (isConfirmed.value)
+    return count > 0 ? `재료 ${count}개 추가로 넣기` : '추가할 재료를 골라 주세요'
+  return count > 0 ? `재료 ${count}개 넣기` : '넣을 재료 없이 마치기'
 })
 
 onMounted(async () => {
@@ -198,19 +199,25 @@ onMounted(async () => {
   }
 })
 
-// 서버 응답 → 고칠 수 있는 값 (식재료가 아닌 품목은 체크를 끈 채로 시작)
+// 서버 응답 → 고칠 수 있는 값
+// - 처음 확인: 식재료가 아닌 품목은 체크를 끈 채로 시작
+// - 저장한 캡처: 등록된 품목만 체크(잠김), 빠뜨린 품목은 체크를 끈 채로 시작
 function setCapture(data) {
   capture.value = data
   purchaseDate.value = data.purchase_date ?? today
-  rows.value = data.items.map((item) => ({
-    id: item.capture_item_id,
-    productName: item.raw_product_name,
-    isIncluded: item.is_food,
-    choice: item.predicted_ingredient && {
-      ingredientId: item.predicted_ingredient.ingredient_id,
-      name: item.predicted_ingredient.group_name,
-    },
-  }))
+  rows.value = data.items.map((item) => {
+    const ingredient = item.confirmed_ingredient ?? item.predicted_ingredient
+    return {
+      id: item.capture_item_id,
+      productName: item.raw_product_name,
+      isIncluded: data.status === 'confirmed' ? item.is_registered : item.is_food,
+      isRegistered: item.is_registered,
+      choice: ingredient && {
+        ingredientId: ingredient.ingredient_id,
+        name: ingredient.group_name,
+      },
+    }
+  })
 }
 
 async function retry() {
@@ -226,13 +233,21 @@ async function retry() {
 
 // 화면의 줄 → API 요청 형식 (예측 그대로면 ingredient_id, 검색으로 골랐으면 group_id)
 function toPayload(row) {
-  if (!row.isIncluded) return { capture_item_id: row.id, is_excluded: true }
   const { ingredientId, groupId } = row.choice
   return {
     capture_item_id: row.id,
-    is_excluded: false,
     ...(groupId ? { group_id: groupId } : { ingredient_id: ingredientId }),
   }
+}
+
+// 처음 저장: 제외한 품목까지 모두 보냄
+function confirmAll() {
+  const items = rows.value.map((row) =>
+    row.isIncluded
+      ? { ...toPayload(row), is_excluded: false }
+      : { capture_item_id: row.id, is_excluded: true },
+  )
+  return confirmCapture(captureId, purchaseDate.value, items)
 }
 
 async function save() {
@@ -243,7 +258,14 @@ async function save() {
   rowErrors.value = {}
 
   try {
-    const data = await confirmCapture(captureId, purchaseDate.value, rows.value.map(toPayload))
+    // 저장한 캡처면 새로 고른 품목만 추가
+    if (isConfirmed.value) {
+      const added = await addCaptureItems(captureId, newRows.value.map(toPayload))
+      goToFridge(added.created_items.length)
+      return
+    }
+
+    const data = await confirmAll()
     if (data.warnings.includes('possible_duplicate_order')) {
       duplicateEventIds.value = data.created_items.map((item) => item.event_id)
       return
@@ -269,11 +291,13 @@ async function showSaveError(error) {
   }
 
   // fields 예: { "purchase_date": [...], "items.1.group_id": [...], "items": [...] }
+  // items의 번호는 보낸 목록의 순서 (추가 등록은 새로 고른 품목만 보냄)
+  const sent = isConfirmed.value ? newRows.value : rows.value
   const others = []
   for (const [path, messages] of Object.entries(error.fields ?? {})) {
     const [top, index] = path.split('.')
     if (top === 'purchase_date') dateError.value = messages[0]
-    else if (top === 'items' && index !== undefined) rowErrors.value[index] = messages[0]
+    else if (top === 'items' && index !== undefined) rowErrors.value[sent[index].id] = messages[0]
     else others.push(messages[0])
   }
   saveError.value = others.join(' ') || error.message || '저장하지 못했어요.'

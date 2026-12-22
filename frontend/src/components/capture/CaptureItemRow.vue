@@ -1,7 +1,8 @@
 <!--
   캡처 확인 화면의 품목 한 줄입니다. (INV-02)
   체크를 끄면 재고에 넣지 않고, "바꾸기"를 누르면 재료 그룹을 검색해 고칩니다.
-  줄 값은 v-model(row)로 부모와 함께 씁니다: { id, productName, isIncluded, choice }
+  이미 등록된 품목(isRegistered)은 체크된 채로 잠깁니다.
+  줄 값은 v-model(row)로 부모와 함께 씁니다: { id, productName, isIncluded, isRegistered, choice }
   - choice: 고른 재료 { ingredientId 또는 groupId, name }, 아직 없으면 null
 -->
 <template>
@@ -13,11 +14,14 @@
         v-model="row.isIncluded"
         type="checkbox"
         class="form-check-input flex-shrink-0 mt-0"
-        :disabled="disabled"
+        :disabled="disabled || row.isRegistered"
       />
       <label
         :for="`capture-item-${row.id}`"
-        :class="['flex-grow-1 text-break', { 'text-body-secondary': !row.isIncluded }]"
+        :class="[
+          'flex-grow-1 text-break',
+          { 'text-body-secondary': !row.isIncluded || row.isRegistered },
+        ]"
       >
         {{ row.productName }}
       </label>
@@ -27,6 +31,7 @@
       <template v-else-if="row.choice">
         <span class="badge text-bg-success">{{ row.choice.name }}</span>
         <BaseButton
+          v-if="!row.isRegistered"
           variant="outline"
           size="sm"
           :disabled="disabled"
@@ -36,6 +41,8 @@
         </BaseButton>
       </template>
     </div>
+
+    <p v-if="row.isRegistered" class="small text-body-secondary mt-1 mb-0">이미 등록된 재료예요.</p>
 
     <!-- 재료 검색: 아직 고르지 않았으면 항상, 골랐으면 "바꾸기"를 눌렀을 때 -->
     <div v-if="isSearching" class="mt-2">

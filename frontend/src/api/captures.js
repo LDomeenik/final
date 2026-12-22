@@ -6,11 +6,10 @@
 import client from './client'
 
 // POST /captures/ (multipart) -> 캡처·인식 결과 (인식에 실패해도 201, status = failed)
-// allowDuplicate: 같은 이미지 경고(409 duplicate_capture)를 넘기고 진행
-export async function uploadCapture(file, allowDuplicate = false) {
+// 같은 이미지로 이미 저장한 캡처가 있으면 409 duplicate_capture (detail: { capture_id, confirmed_at })
+export async function uploadCapture(file) {
   const form = new FormData()
   form.append('image', file)
-  if (allowDuplicate) form.append('allow_duplicate', 'true')
   const { data } = await client.post('/captures/', form)
   return data
 }
@@ -35,5 +34,12 @@ export async function confirmCapture(id, purchaseDate, items) {
     purchase_date: purchaseDate,
     items,
   })
+  return data
+}
+
+// POST /captures/{id}/add-items/ -> { capture_id, created_items }
+// 저장한 캡처에서 빠뜨린 품목만 추가: items [{ capture_item_id, ingredient_id 또는 group_id }]
+export async function addCaptureItems(id, items) {
+  const { data } = await client.post(`/captures/${id}/add-items/`, { items })
   return data
 }

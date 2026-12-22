@@ -10,6 +10,7 @@ from ingredients.models import Ingredient, IngredientGroup
 from inventory.services import get_representative_ingredient
 
 from .models import Capture
+from .services import get_registered_item_ids
 
 # 인식 실패 시 화면에 보여 줄 문구 (자세한 사유는 capture.error_message에 남김)
 FAILED_MESSAGE = "캡처를 읽지 못했어요. 다시 시도해 주세요."
@@ -90,6 +91,20 @@ class CaptureConfirmSerializer(serializers.Serializer):
         return value
 
 
+# 추가 등록 요청의 품목 1개: 확정 요청과 같지만 항상 "넣기"라서 is_excluded를 받지 않음
+class CaptureAddItemSerializer(CaptureConfirmItemSerializer):
+    is_excluded = serializers.HiddenField(default=False)
+
+
+# 추가 등록 요청 전체 (POST /captures/{id}/add-items/)
+class CaptureAddItemsSerializer(serializers.Serializer):
+    """
+    - items: 추가로 넣을 품목만 (1개 이상)
+    """
+
+    items = CaptureAddItemSerializer(many=True, allow_empty=False)
+
+
 # 캡처·인식 결과 (POST /captures/, GET /captures/{id}/, retry 공통)
 class CaptureSerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
@@ -125,7 +140,9 @@ class CaptureSerializer(serializers.ModelSerializer):
             return TIMEOUT_MESSAGE
         return FAILED_MESSAGE
 
+    # is_registered: 이미 재고로 넣은 품목 (확인 화면에서 잠금)
     def get_items(self, capture):
+        registered_ids = get_registered_item_ids(capture)
         return [
             {
                 "capture_item_id": item.capture_item_id,
@@ -134,6 +151,7 @@ class CaptureSerializer(serializers.ModelSerializer):
                 "predicted_ingredient": ingredient_summary(item.predicted_ingredient),
                 "confirmed_ingredient": ingredient_summary(item.confirmed_ingredient),
                 "is_excluded": item.is_excluded,
+                "is_registered": item.capture_item_id in registered_ids,
             }
             for item in capture.items.all()
         ]

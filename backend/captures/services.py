@@ -17,6 +17,7 @@ from rest_framework import serializers
 
 from common.exceptions import ConflictError, DuplicateCapture, InvalidFile
 from ingredients.models import Ingredient, ProductAlias
+from inventory.models import InventoryItem
 from inventory.services import create_inventory_items
 
 from .llm import RecognizeError, call_vision_llm
@@ -416,3 +417,71 @@ def has_same_order(capture):
         .prefetch_related("items")
     )
     return any(product_names(other) == names for other in others)
+
+
+# 이미 재고로 등록된 품목 (확인 화면에서 잠글 품목)
+def get_registered_item_ids(capture):
+    """
+    - capture: 캡처
+    - 반환: 재고로 넣은 적이 있는 품목 ID (set[int])
+
+    다 쓴 재료도 등록된 것으로 봄 (같은 구매를 두 번 넣지 않게)
+    등록 취소(cancelled)한 재료만 다시 넣을 수 있음
+    """
+
+    return set(
+        InventoryItem.objects.filter(capture_item__capture=capture)
+        .exclude(status=InventoryItem.Status.CANCELLED)
+        .values_list("capture_item_id", flat=True)
+    )
+
+
+# 확정한 캡처에서 빠뜨린 품목만 추가로 등록 (POST /captures/{id}/add-items/)
+@transaction.atomic
+def add_capture_items(capture, items):
+    """
+    - capture: 내 캡처 (주인 확인은 뷰에서 마침)
+    - items: 추가할 품목만 [{capture_item_id, ingredient}]
+    - 반환: 만든 재고 목록 (list[InventoryItem]), 넣은 날짜는 처음 확정한 구매일
+    - 확정된 캡처가 아니거나 이미 등록된 품목이 있으면 ConflictError (409)
+    - 이 캡처의 품목이 아니거나 같은 품목이 두 번 오면 ValidationError (400)
+    """
+
+    # 캡처 행을 잠근 뒤 확인 (두 번 눌러도 두 번째는 이미 등록된 품목으로 걸림)
+    locked = Capture.objects.select_for_update().get(pk=capture.pk)
+    if locked.status != Capture.Status.CONFIRMED:
+        raise ConflictError("먼저 캡처를 확인하고 저장해 주세요.")
+
+    item_ids = [row["capture_item_id"] for row in items]
+    lines = {line.pk: line for line in locked.items.filter(pk__in=item_ids)}
+    if len(lines) != len(item_ids):
+        raise serializers.ValidationError(
+            {"items": ["캡처의 품목과 맞지 않아요. 새로고침한 뒤 다시 시도해 주세요."]}
+        )
+    if get_registered_item_ids(locked) & set(item_ids):
+        raise ConflictError("이미 등록된 재료가 있어요. 다시 확인해 주세요.")
+
+    # 확정값을 바꾸고 재고로 저장
+    for row in items:
+        line = lines[row["capture_item_id"]]
+        line.is_excluded = False
+        line.confirmed_ingredient = row["ingredient"]
+        line.save(update_fields=["is_excluded", "confirmed_ingredient"])
+
+    added = [lines[item_id] for item_id in item_ids]
+    created_items = create_inventory_items(
+        locked.user,
+        [
+            {
+                "ingredient": line.confirmed_ingredient,
+                "purchase_date": locked.purchase_date,
+                "capture_item": line,
+            }
+            for line in added
+        ],
+    )
+
+    # 별칭 누적 (confirm_capture와 같은 순서로 잠금)
+    for line in sorted(added, key=lambda line: normalize_product_name(line.raw_product_name)):
+        record_alias(line.raw_product_name, line.confirmed_ingredient)
+    return created_items
