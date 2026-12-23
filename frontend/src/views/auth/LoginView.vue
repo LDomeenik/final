@@ -3,6 +3,7 @@
   로그인에 성공하면 가려던 화면(redirect) 또는 내 재료 화면으로 이동하고,
   실패하면 화면 이동 없이 서버가 보낸 메시지를 보여줍니다.
   내 재료 화면으로 갈 때는 열린 냉장고 안으로 들어가는 효과를 보여줍니다. (utils/fridgeEntrance.js)
+  소셜 로그인에서 돌아왔을 때도 이 화면을 그대로 띄웁니다. (SocialCallbackView.vue, checking)
 -->
 <template>
   <section class="login">
@@ -19,7 +20,8 @@
     </div>
 
     <div class="login-form">
-      <form @submit.prevent="submit">
+      <!-- inert: 소셜 로그인을 확인하는 동안 누르거나 입력할 수 없게 -->
+      <form :inert="checking" @submit.prevent="submit">
         <p class="login-brand" translate="no">Dumb Fridge</p>
         <h1 class="mb-4">냉장고에 남은 재료로<br />오늘 뭐 먹을지 정해요</h1>
 
@@ -82,7 +84,18 @@ import { login } from '@/api/auth'
 import fridgeImageUrl from '@/assets/images/fridge-open.webp'
 import SocialLoginButtons from '@/components/auth/SocialLoginButtons.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
-import { createEntranceVideo, isEntranceReady, playEntrance } from '@/utils/fridgeEntrance'
+import {
+  createEntranceVideo,
+  isEntranceReady,
+  playEntrance,
+  waitForEntrance,
+} from '@/utils/fridgeEntrance'
+
+const props = defineProps({
+  // 소셜 로그인에서 돌아와 확인하는 중
+  checking: { type: Boolean, default: false },
+})
+defineExpose({ enterAfterSocial })
 
 const route = useRoute()
 const router = useRouter()
@@ -90,7 +103,7 @@ const router = useRouter()
 const email = ref('')
 const password = ref('')
 const errorMessage = ref('')
-const loading = ref(false) // 요청 중에는 버튼을 막아 두 번 눌리지 않게 함
+const loading = ref(props.checking) // 요청 중에는 버튼을 막아 두 번 눌리지 않게 함
 
 // 가려던 주소가 있으면 그곳으로, 없으면 내 재료 화면으로
 const target = route.query.redirect || { name: 'fridge' }
@@ -112,11 +125,19 @@ async function submit() {
   }
 
   // 성공하면 화면을 떠날 때까지 버튼을 막아 둠
-  if (isEntranceReady(video)) {
-    playEntrance(video, picture.value, image.value, () => router.push(target))
-  } else {
-    router.push(target)
-  }
+  enter(() => router.push(target))
+}
+
+// 냉장고로 들어가면서 이동 (영상을 쓸 수 없으면 바로 이동)
+function enter(move) {
+  if (isEntranceReady(video)) playEntrance(video, picture.value, image.value, move)
+  else move()
+}
+
+// 소셜 로그인: 돌아온 뒤에야 영상을 받기 시작하므로 잠깐 기다렸다가 들어감
+async function enterAfterSocial(move) {
+  await waitForEntrance(video)
+  enter(move)
 }
 </script>
 
