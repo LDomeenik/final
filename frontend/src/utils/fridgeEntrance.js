@@ -34,11 +34,12 @@ export function isEntranceReady(video) {
   return video !== null && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
 }
 
-// 재생할 수 있을 때까지 잠깐 기다림 (소셜 로그인은 돌아온 뒤에야 영상을 받기 시작함)
+// 끊기지 않고 재생할 수 있을 때까지 잠깐 기다림 (소셜 로그인은 돌아온 뒤에야 영상을 받기 시작함)
 export function waitForEntrance(video, limit = 1500) {
-  if (video === null || isEntranceReady(video)) return Promise.resolve()
+  if (video === null || video.readyState === HTMLMediaElement.HAVE_ENOUGH_DATA)
+    return Promise.resolve()
   return new Promise((resolve) => {
-    video.addEventListener('loadeddata', resolve, { once: true })
+    video.addEventListener('canplaythrough', resolve, { once: true })
     setTimeout(resolve, limit)
   })
 }
