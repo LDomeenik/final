@@ -1,6 +1,6 @@
 """
 이미지 업로드 공통 로직입니다. (API 명세 0.6)
-게시글·프로필·레시피 단계 사진은 먼저 업로드하고, 작성 API에는 받은 image_path만 보냅니다.
+게시글·프로필·레시피 단계·채팅 사진은 먼저 업로드하고, 작성 API에는 받은 image_path만 보냅니다.
 """
 
 import re
@@ -16,6 +16,7 @@ MAX_IMAGE_MB = {
     "post": 10,
     "profile": 5,
     "recipe_step": 10,
+    "chat": 10,
 }
 
 
@@ -39,7 +40,7 @@ def save_image(user, upload, purpose):
     """
     - user: 올린 사용자
     - upload: 업로드 파일 (request.FILES["image"]), 없으면 None
-    - purpose: 용도 (post / profile / recipe_step)
+    - purpose: 용도 (post / profile / recipe_step / chat)
     - 반환: 저장한 경로 (예: uploads/post/3/0f3a….png)
     - 형식·용량이 맞지 않으면 InvalidFile (400 invalid_file)
     """

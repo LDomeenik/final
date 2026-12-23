@@ -16,6 +16,7 @@ urlpatterns = [
     path("api/v1/", include("recipes.urls")),
     path("api/v1/", include("captures.urls")),
     path("api/v1/", include("community.urls")),
+    path("api/v1/", include("chat.urls")),
     path("api/v1/", include("notifications.urls")),
     path("api/v1/", include("scores.urls")),
 ]

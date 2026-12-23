@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     "scores",
     "recipes",
     "community",
+    "chat",
     "notifications",
     "django.contrib.admin",
     "django.contrib.auth",
