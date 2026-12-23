@@ -2,8 +2,9 @@
   캡처 확인 화면의 품목 한 줄입니다. (INV-02)
   체크를 끄면 재고에 넣지 않고, 냉장·냉동 중 넣을 곳을 고르며, "바꾸기"를 누르면 재료 그룹을 검색해 고칩니다.
   이미 등록된 품목(isRegistered)은 체크된 채로 잠깁니다.
-  줄 값은 v-model(row)로 부모와 함께 씁니다: { id, productName, isIncluded, isRegistered, isFrozen, isUnmatched, choice }
+  줄 값은 v-model(row)로 부모와 함께 씁니다: { id, productName, isIncluded, isRegistered, isFrozen, isOverlap, isUnmatched, choice }
   - isFrozen: 얼린 재료인지 (캡처에 냉동 표시가 있으면 켜진 채로 시작)
+  - isOverlap: 함께 올린 앞 캡처에서 이미 넣은 상품인지 (제외로 시작하고 이유를 보여 줌)
   - isUnmatched: 식품이지만 맞는 재료를 찾지 못한 품목인지 (제외로 시작하고 이유를 보여 줌)
   - choice: 고른 재료 { ingredientId 또는 groupId, name }, 아직 없으면 null
 -->
@@ -21,6 +22,9 @@
       <span class="item-name">{{ row.choice ? row.choice.name : row.productName }}</span>
       <span v-if="row.choice" class="item-product">{{ row.productName }}</span>
       <span v-if="row.isRegistered" class="item-product">이미 넣은 재료예요</span>
+      <span v-if="!row.isIncluded && row.isOverlap" class="item-product">
+        앞 캡처에서 넣은 상품이에요. 따로 산 것이면 체크해 주세요.
+      </span>
       <!-- 맞는 재료를 찾지 못해 제외로 시작한 품목: 넣는 방법 안내 -->
       <span v-if="!row.isIncluded && row.isUnmatched && !row.choice" class="item-product">
         맞는 재료를 찾지 못했어요. 넣으려면 체크하고 재료를 골라 주세요.
