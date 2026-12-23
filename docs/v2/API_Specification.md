@@ -989,7 +989,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 - `use_first_groups` (v2 신규): 지금 먼저 쓸 재료 그룹 목록 (규칙은 [use_first](#07-공통-객체))
 - `used_groups` (v1 `used_items` 대체): 레시피에 쓰이는 내 재료 그룹, 소비기한 `days_left`는 v2 제외
 - `use_first_used_cnt` (v1 `expiring_used_cnt` 대체): 쓰이는 먼저 쓸 재료 수
-- `missing_groups` (v2 신규): 양념 제외 부족 재료 (`one_more`는 1개, `query`는 여러 개일 수 있음, "장보기 메모에 추가" 버튼에서 사용), 그룹이 없는 재료는 `group_id`가 `null`이고 `group_name`에 재료 이름
+- `missing_groups` (v2 신규): 양념 제외 부족 재료 (`one_more`는 1개, `query`는 여러 개일 수 있음, 1개일 때 "장보기에 담기" 버튼에서 사용), 그룹이 없는 재료는 `group_id`가 `null`이고 `group_name`에 재료 이름
 
 - `status`
   - `success`: 검증을 통과한 LLM 선택이 1개 이상, LLM이 덜 고른 묶음은 검색 순서와 기본 문구로 채움 (`query`는 채우지 않고 고른 것만)
@@ -1117,7 +1117,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 - 서버는 그룹마다 먼저 쓸 건(`is_frozen` false 먼저 → `purchase_date` → `item_id` 순)을 `item_id` 순으로 잠근 뒤 상태를 다시 확인하고, 한 트랜잭션으로 처리합니다. (`use-oldest/`와 같은 함수, 이벤트 타입 `consumed`)
 - 먼저 쓸 재료는 잠금 직후 처리 전에 **한 번만** 계산합니다. (요리 완료 시점의 재고 기준, 체크 순서와 무관)
 - 양념 그룹은 `used_up_group_ids`에 넣을 수 없습니다. (`400`, 완료 확인 화면에서는 "양념 · 계속 있음"으로 표시만)
-- 다 쓴 재료는 장보기 메모에 자동 추가합니다. (같은 재료가 미완료로 이미 있으면 다시 추가하지 않음, 3.8 참고. 추가 결과를 응답에 담을지는 구현 시 결정)
+- 다 쓴 재료를 장보기 메모에 자동으로 넣지 않습니다. 결과 화면의 "장보기에 담기" 버튼이 `consumed[].group_id`로 `POST /shopping-memos/`를 호출합니다. (12/23 변경)
 - 프론트는 요청 중에 저장 버튼을 비활성화합니다.
 
 **Response `201`** (처음 요청) / **`200`** (같은 `request_key`의 재요청, 처음 결과 그대로)
@@ -1633,18 +1633,34 @@ multipart로 `image`와 `purpose`를 보냅니다.
 
 ### 3.8 장보기 메모 (REC-08, v2 신규)
 
-> 와이어프레임 v2에서 새로 생긴 화면입니다. 재료 그룹에 연결(선택)하고, 목록에 없는 재료는 이름을 직접 입력합니다. 경로·필드 이름은 구현 시 결정합니다.
+> 재료 그룹에 연결(선택)하고, 목록에 없는 물건은 이름을 직접 입력합니다. (2026-12-23 구현 기준)
 
 | API | 요청 | 응답 |
 | :--- | --- | --- |
-| `GET /shopping-memos/` | — | memo_id, group_id(없으면 null), name, is_done, created_at |
-| `POST /shopping-memos/` | group_id 또는 name (둘 중 하나) | 추가된 항목 (같은 재료가 미완료로 이미 있으면 새로 만들지 않고 기존 항목) |
-| `PATCH /shopping-memos/{memo_id}/` | is_done | 바뀐 항목 (완료 표시·해제) |
+| `GET /shopping-memos/` | — | todo[메모], done[메모], rebuy_groups[{group_id, group_name, last_used_at}] |
+| `POST /shopping-memos/` | group_id 또는 name (둘 중 하나) | 메모. 새로 만들면 `201`, 이미 살 것에 있으면 그 메모를 `200` |
+| `PATCH /shopping-memos/{memo_id}/` | is_done | 메모 (샀음 표시·해제) / `409 conflict` (해제하려는데 같은 이름이 살 것에 있음) |
 | `DELETE /shopping-memos/{memo_id}/` | — | `204` |
 
-- 자동 추가: 요리 완료에서 다 쓴 재료 (`POST /recipe-completions/` 처리 안에서)
-- 수동 추가: 추천의 "하나만 더 있으면" 버튼(`group_id`), 직접 입력(`name`)
-- 같은 재료가 미완료로 이미 있으면 다시 추가하지 않습니다.
+메모 형식
+
+```json
+{
+  "memo_id": 12,
+  "group_id": 25,
+  "name": "두부",
+  "is_done": false,
+  "done_at": null,
+  "created_at": "2026-12-23T19:10:00+09:00"
+}
+```
+
+- `todo`: 살 것 전부 (나중에 추가한 순), `done`: 최근에 산 20개
+- `group_id`: 직접 입력한 물건이면 `null`. 직접 입력한 이름이 재료 그룹 이름과 같으면 서버가 그 그룹에 연결
+- `name`: 1~50자, 이어진 공백은 하나로 줄임
+- `rebuy_groups`: 내 재료의 빈 칩(`recently_used`)과 같은 목록에서 이미 살 것에 있는 재료와, 다 쓴 뒤에 이미 산 재료를 뺀 것
+- 추가 경로: 요리 완료 결과와 추천의 "장보기에 담기" 버튼(`group_id`), 장보기 화면의 검색(`group_id`)·직접 입력(`name`)·최근에 다 쓴 재료(`group_id`). 자동 추가는 없음
+- 쇼핑몰 검색 링크(쿠팡·컬리·네이버쇼핑)는 화면에서 이름으로 만듦 (API 없음)
 - 인증: 필요 (내 메모만 조회·수정·삭제, 다른 사용자의 메모는 `404`)
 
 ---
