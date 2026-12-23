@@ -61,6 +61,7 @@ INSTALLED_APPS = [
     "community",
     "chat",
     "notifications",
+    "shopping",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
