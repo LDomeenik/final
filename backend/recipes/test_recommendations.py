@@ -621,6 +621,96 @@ class RecommendationLlmTests(RecommendationTestBase):
         self.mock.assert_not_called()
 
 
+# 고른 재료로 추천 (REC-06)
+class RecommendationIngredientTests(RecommendationTestBase):
+    def post(self, *groups):
+        body = {"trigger": "ingredient", "group_ids": [group.group_id for group in groups]}
+        return self.client.post(self.url, body, format="json")
+
+    def names(self, response):
+        return [card["recipe"]["recipe_name"] for card in response.json()["recipes"]]
+
+    def test_고른_재료가_들어가는_레시피만_부족한_재료가_적은_순서로(self):
+        response = self.post(self.onion)
+        data = response.json()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(data["basis"], "ingredient")
+        self.assertEqual(
+            data["picked_groups"], [{"group_id": self.onion.group_id, "group_name": "양파"}]
+        )
+        # 두부조림·계란말이는 부족 0개(먼저 쓸 두부가 앞), 샐러드 1개, 불고기 2개
+        self.assertEqual(self.names(response), ["두부조림", "계란말이", "양파샐러드", "불고기"])
+        self.assertEqual({card["section"] for card in data["recipes"]}, {"ingredient"})
+        last = data["recipes"][-1]
+        self.assertEqual((last["owned_cnt"], last["total_cnt"]), (1, 3))
+        self.assertEqual(len(last["missing_groups"]), 2)
+
+    def test_여러_재료를_고르면_많이_쓰는_레시피부터(self):
+        response = self.post(self.onion, self.beef, self.carrot, self.onion)
+        rows = [
+            (card["recipe"]["recipe_name"], card["picked_names"])
+            for card in response.json()["recipes"]
+        ]
+        # 불고기는 부족 재료가 더 많지만 고른 재료를 모두 써서 맨 앞
+        self.assertEqual(rows[0], ("불고기", ["양파", "소고기", "당근"]))
+        self.assertEqual(rows[1], ("두부조림", ["양파"]))
+        self.assertEqual(len(response.json()["picked_groups"]), 3)
+
+        # 고른 순서가 달라도 같은 재료면 이미 보여 준 레시피는 뒤로
+        make_recipe("당근볶음밥", [self.carrot, self.beef, self.egg])
+        again = self.names(self.post(self.carrot, self.onion, self.beef))
+        self.assertEqual(again[0], "당근볶음밥")
+
+    def test_자동_추천에는_고른_재료가_없음(self):
+        response = self.client.post(self.url, {"trigger": "home"}, format="json")
+        self.assertEqual(response.json()["picked_groups"], [])
+        self.assertEqual(response.json()["recipes"][0]["picked_names"], [])
+
+    def test_양념과_쓰는_레시피가_없는_재료(self):
+        self.assertEqual(self.names(self.post(self.soy)), ["두부조림"])
+        self.assertEqual(self.names(self.post(make_group("무화과"))), [])
+
+    def test_6개까지_보여_주고_다시_고르면_안_본_레시피부터(self):
+        for number in range(7):
+            make_recipe(f"계란요리{number}", [self.egg])
+        first = self.names(self.post(self.egg))
+        # 다른 재료로 보여 준 것은 영향을 주지 않음
+        self.post(self.onion)
+        second = self.names(self.post(self.egg))
+        self.assertEqual((len(first), len(second)), (6, 6))
+        self.assertEqual(len(set(first) & set(second)), 3)  # 계란 레시피는 모두 9개
+
+    def test_재료가_없거나_모르는_재료면_400(self):
+        for ids in (None, [], [999999], [self.egg.group_id] * 11):
+            body = {} if ids is None else {"group_ids": ids}
+            with self.subTest(body=body):
+                response = self.client.post(
+                    self.url, {"trigger": "ingredient", **body}, format="json"
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("group_ids", response.json()["error"]["fields"])
+
+    @override_settings(LLM_API_KEY="test-key")
+    def test_LLM이_고른_순서로_보여_주고_나머지는_검색_순서로_채움(self):
+        log = make_log(
+            [
+                make_pick(self.bulgogi, "ingredient", "양파를 넣은 불고기예요."),
+                make_pick(self.egg_fry, "ingredient"),  # 양파가 없는 레시피라 제외
+            ]
+        )
+        with patch("recipes.recommendation_services.request_picks", return_value=log) as mock:
+            response = self.post(self.onion)
+
+        self.assertEqual(self.names(response), ["불고기", "두부조림", "계란말이", "양파샐러드"])
+        self.assertEqual(response.json()["recipes"][0]["reason"], "양파를 넣은 불고기예요.")
+        self.assertEqual(mock.call_args.args[0]["picked"], ["양파"])
+        saved = RecommendationRequest.objects.get()
+        self.assertEqual(saved.trigger, "ingredient")
+        self.assertEqual(saved.prompt_version, "rec_ingredient_v1")
+        self.assertEqual(saved.retrieval_version, "ingredient_v1")
+
+
 # 한 문장 요청 (임베딩과 LLM을 가짜로 바꿔 실제 호출 없음)
 @override_settings(LLM_API_KEY="test-key")
 class RecommendationQueryTests(RecommendationTestBase):

@@ -77,6 +77,7 @@
       @use-oldest="useOldest"
       @turn-off="turnOff"
       @set-frozen="setFrozen"
+      @recommend="recommendWith"
     />
     <BaseModal
       :open="isRecommendOpen"
@@ -85,7 +86,13 @@
       scrollable
       @close="closeRecommend"
     >
-      <RecommendSection @close="closeRecommend" />
+      <RecommendSection
+        v-if="!isLoading"
+        :chips="chips"
+        :group-ids="recommendGroupIds"
+        @pick="setRecommendGroups"
+        @close="closeRecommend"
+      />
     </BaseModal>
   </section>
 </template>
@@ -131,6 +138,10 @@ const isMenuOpen = ref(false)
 const menuChip = ref(null) // 메뉴를 연 칩 (닫을 때 지우지 않아야 닫히는 동안 제목이 남음)
 const isProcessing = ref(false) // 칩 처리·되돌리기 중 (두 번 누르기 방지)
 const isRecommendOpen = computed(() => route.query.recommend === '1')
+// 추천에 쓸 재료 그룹 번호 (?groups=3,7, 주소에 두어 레시피 상세에서 돌아와도 그대로)
+const recommendGroupIds = computed(() =>
+  (route.query.groups ?? '').split(',').map(Number).filter(Boolean),
+)
 
 // 칩 목록 (N일째는 브라우저의 오늘 날짜 기준)
 const chips = computed(() => buildChips(items.value, todayString()))
@@ -186,6 +197,17 @@ function onItemsSaved(createdItems) {
 function openRecommend() {
   recommendation.clear()
   router.replace({ query: { recommend: '1' } })
+}
+
+// 재료 메뉴의 "○○이 들어가는 요리 추천" (REC-06)
+function recommendWith(chip) {
+  isMenuOpen.value = false
+  recommendation.clear()
+  setRecommendGroups([chip.groupId])
+}
+
+function setRecommendGroups(ids) {
+  router.replace({ query: { recommend: '1', groups: ids.join(',') || undefined } })
 }
 
 function closeRecommend() {

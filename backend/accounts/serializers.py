@@ -57,6 +57,53 @@ class EmailCodeSendSerializer(serializers.Serializer):
     email = SignupEmailField(max_length=254)
 
 
+# 비밀번호를 찾을 수 있는 계정 (이메일로 가입하고 막히지 않은 계정, 없으면 오류)
+def get_reset_user(email):
+    user = User.objects.filter(email__iexact=email, is_active=True).first()
+    if user is None:
+        raise serializers.ValidationError(
+            {"email": "이 이메일로 가입한 계정이 없어요. 소셜 로그인으로 가입했는지 확인해 주세요."}
+        )
+    return user
+
+
+# 비밀번호 찾기 인증번호 보내기 입력 검증 (AUTH-07)
+class PasswordResetCodeSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+
+    def validate(self, attrs):
+        get_reset_user(attrs["email"])
+        return attrs
+
+
+# 새 비밀번호 정하기 입력 검증 (AUTH-07)
+class PasswordResetSerializer(serializers.Serializer):
+    """
+    - email_token: 인증번호를 확인하고 받은 토큰
+    - 통과하면 비밀번호를 바꿀 사용자가 validated_data의 user에 담김
+    """
+
+    email = serializers.EmailField(max_length=254)
+    email_token = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True)
+    new_password_confirm = serializers.CharField(write_only=True)
+
+    def validate(self, attrs):
+        if not is_email_verified(attrs["email"], attrs["email_token"]):
+            raise serializers.ValidationError({"email": "이메일 인증을 다시 해 주세요."})
+        if attrs["new_password"] != attrs["new_password_confirm"]:
+            raise serializers.ValidationError(
+                {"new_password_confirm": "비밀번호가 일치하지 않아요."}
+            )
+
+        attrs["user"] = get_reset_user(attrs["email"])
+        try:
+            validate_password(attrs["new_password"], user=attrs["user"])
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({"new_password": error.messages})
+        return attrs
+
+
 # 인증번호 확인 입력 검증
 class EmailCodeVerifySerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=254)

@@ -21,7 +21,19 @@ export async function sendEmailCode(email) {
   return data
 }
 
-// POST /auth/email/verify-code/ -> 가입할 때 보낼 인증 토큰
+// POST /auth/password-reset/send-code/ -> { expires_in, resend_after, is_console } (비밀번호 찾기)
+export async function sendResetCode(email) {
+  const { data } = await client.post('/auth/password-reset/send-code/', { email })
+  return data
+}
+
+// POST /auth/password-reset/ -> 204 (새 비밀번호 저장, 로그인해 둔 기기는 모두 로그아웃)
+// form: { email, email_token, new_password, new_password_confirm }
+export async function resetPassword(form) {
+  await client.post('/auth/password-reset/', form)
+}
+
+// POST /auth/email/verify-code/ -> 가입하거나 비밀번호를 바꿀 때 보낼 인증 토큰
 export async function verifyEmailCode(email, code) {
   const { data } = await client.post('/auth/email/verify-code/', { email, code })
   return data.email_token

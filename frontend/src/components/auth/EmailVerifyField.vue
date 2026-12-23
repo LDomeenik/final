@@ -1,14 +1,14 @@
 <!--
-  회원가입의 이메일 입력과 인증입니다. (AUTH-01)
+  이메일 입력과 인증입니다. (AUTH-01 회원가입, AUTH-07 비밀번호 찾기)
   번호 받기 → 메일로 온 6자리 입력 → 확인을 마치면 token에 인증 토큰이 들어갑니다.
   이메일을 고치면 인증도 처음부터 다시 합니다.
 -->
 <template>
   <div>
-    <label for="signup-email" class="form-label">이메일</label>
+    <label :for="`${purpose}-email`" class="form-label">이메일</label>
     <div class="input-group">
       <input
-        id="signup-email"
+        :id="`${purpose}-email`"
         ref="emailInput"
         v-model="email"
         type="email"
@@ -16,7 +16,7 @@
         maxlength="254"
         required
         class="form-control"
-        aria-describedby="signup-email-hint"
+        :aria-describedby="`${purpose}-email-hint`"
         @input="reset"
         @blur="checkDuplicate"
       />
@@ -30,10 +30,10 @@
       </button>
     </div>
 
-    <!-- 메일을 보낸 뒤에만 보이는 인증번호 칸 (Enter를 누르면 가입 대신 번호를 확인) -->
+    <!-- 메일을 보낸 뒤에만 보이는 인증번호 칸 (Enter를 누르면 저장 대신 번호를 확인) -->
     <div v-if="sent && !token" class="input-group mt-2">
       <input
-        id="signup-email-code"
+        :id="`${purpose}-email-code`"
         ref="codeInput"
         v-model="code"
         type="text"
@@ -42,7 +42,7 @@
         maxlength="6"
         placeholder="인증번호 6자리"
         aria-label="인증번호 6자리"
-        aria-describedby="signup-email-hint"
+        :aria-describedby="`${purpose}-email-hint`"
         class="form-control"
         @keydown.enter.prevent="verify"
       />
@@ -57,7 +57,7 @@
     </div>
 
     <div
-      id="signup-email-hint"
+      :id="`${purpose}-email-hint`"
       :class="['form-text hint', hint.ok ? 'text-success' : 'text-danger']"
       role="status"
     >
@@ -69,13 +69,15 @@
 <script setup>
 import { computed, nextTick, onUnmounted, ref } from 'vue'
 
-import { checkEmail, sendEmailCode, verifyEmailCode } from '@/api/auth'
+import { checkEmail, sendEmailCode, sendResetCode, verifyEmailCode } from '@/api/auth'
 
 const email = defineModel('email', { type: String, required: true })
 const token = defineModel('token', { type: String, required: true }) // 인증을 마쳤을 때만 값이 있음
 
 const props = defineProps({
-  // 가입 버튼을 눌렀을 때 서버가 보낸 이메일 오류
+  // signup(가입하지 않은 이메일만) | reset(가입한 이메일만)
+  purpose: { type: String, default: 'signup' },
+  // 저장 버튼을 눌렀을 때 서버가 보낸 이메일 오류
   error: { type: String, default: '' },
 })
 const emit = defineEmits(['clear-error'])
@@ -89,7 +91,7 @@ const sending = ref(false)
 const verifying = ref(false)
 const status = ref({ ok: false, text: '' }) // 칸 아래 메시지
 
-// 가입할 때 받은 오류가 있으면 먼저 보여줌
+// 저장할 때 받은 오류가 있으면 먼저 보여줌
 const hint = computed(() => (props.error ? { ok: false, text: props.error } : status.value))
 
 const sendLabel = computed(() => {
@@ -131,10 +133,10 @@ function reset() {
   emit('clear-error')
 }
 
-// 중복 확인 (입력칸을 벗어날 때, 인증을 시작했으면 안내 문구를 덮지 않음)
+// 중복 확인 (회원가입에서만, 입력칸을 벗어날 때, 인증을 시작했으면 안내 문구를 덮지 않음)
 async function checkDuplicate() {
   const value = email.value
-  if (!value || sent.value || sending.value) return
+  if (props.purpose !== 'signup' || !value || sent.value || sending.value) return
   try {
     const result = await checkEmail(value)
     if (email.value === value && !sent.value && !sending.value) {
@@ -155,7 +157,7 @@ async function send() {
   status.value = { ok: true, text: '' }
   sending.value = true
   try {
-    const result = await sendEmailCode(value)
+    const result = await (props.purpose === 'reset' ? sendResetCode : sendEmailCode)(value)
     if (email.value !== value) return // 기다리는 동안 이메일을 고쳤으면 버림
     sent.value = true
     code.value = ''

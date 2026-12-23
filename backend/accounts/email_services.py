@@ -1,7 +1,7 @@
 """
-회원가입 이메일 인증 로직입니다. (AUTH-01)
+이메일 인증 로직입니다. (AUTH-01 회원가입, AUTH-07 비밀번호 찾기)
 메일로 보낸 6자리 번호를 확인하면 인증 토큰을 주고,
-가입할 때 그 토큰으로 인증한 이메일인지 확인합니다.
+가입하거나 비밀번호를 바꿀 때 그 토큰으로 인증한 이메일인지 확인합니다.
 """
 
 import logging
@@ -29,7 +29,7 @@ RESEND_AFTER = timedelta(minutes=1)  # 같은 이메일로 다시 보낼 수 있
 MAX_ATTEMPTS = 5  # 인증번호 하나를 틀릴 수 있는 횟수
 
 TOKEN_SALT = "accounts.email_verified"
-TOKEN_MAX_AGE = 60 * 30  # 인증한 뒤 가입을 마칠 수 있는 시간 (30분)
+TOKEN_MAX_AGE = 60 * 30  # 인증한 뒤 가입·비밀번호 변경을 마칠 수 있는 시간 (30분)
 
 
 # 저장할 해시 (번호를 그대로 저장하지 않음, 이메일도 섞어서 다른 이메일의 번호로 쓸 수 없음)
@@ -37,10 +37,11 @@ def hash_code(email, code):
     return salted_hmac(TOKEN_SALT, f"{email}:{code}").hexdigest()
 
 
-# 인증번호 보내기 (POST /auth/email/send-code/, 이메일마다 마지막 번호 하나만 유효)
-def send_verification_code(email):
+# 인증번호 보내기 (이메일마다 마지막 번호 하나만 유효)
+def send_verification_code(email, purpose):
     """
-    - email: 형식과 중복을 확인한 이메일
+    - email: 형식과 가입 여부를 확인한 이메일
+    - purpose: 메일 문구에 넣을 용도 (예: 회원가입)
     - 1분 안에 다시 요청하면 429, 메일을 보내지 못하면 502 (바로 다시 시도할 수 있음)
     """
 
@@ -65,7 +66,7 @@ def send_verification_code(email):
         send_mail(
             subject=f"[Dumb Fridge] 인증번호 {code}",
             message=(
-                f"회원가입 인증번호는 {code} 입니다.\n"
+                f"{purpose} 인증번호는 {code} 입니다.\n"
                 f"{minutes}분 안에 입력해 주세요.\n\n"
                 "직접 요청하지 않았다면 이 메일을 무시해 주세요."
             ),
@@ -107,7 +108,7 @@ def make_email_token(email):
     return signing.dumps(email.lower(), salt=TOKEN_SALT)
 
 
-# 이 이메일을 인증했는지 (가입할 때 확인)
+# 이 이메일을 인증했는지 (가입하거나 비밀번호를 바꿀 때 확인)
 def is_email_verified(email, token):
     try:
         verified_email = signing.loads(token, salt=TOKEN_SALT, max_age=TOKEN_MAX_AGE)

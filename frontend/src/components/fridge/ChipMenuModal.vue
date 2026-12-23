@@ -2,9 +2,10 @@
   칩을 눌렀을 때 뜨는 메뉴 창입니다. (INV-06)
   ×1 칩은 "다 썼어요", ×2 이상은 "가장 오래된 1건만 다 씀"·"전부 없음"을 보여 줍니다.
   일부만 얼린 재료는 얼리지 않은 건부터 쓰므로 "얼리지 않은 1건만 다 씀"으로 바꿔 보여 줍니다.
+  "○○이 들어가는 요리 추천"을 누르면 이 재료를 쓰는 레시피를 추천받습니다. (REC-06)
   "나눔하기"를 누르면 이 재료를 연결한 나눔 글 작성 화면으로 이동합니다. (COM-06)
   양념이 아니면 "얼려 뒀어요"·"녹였어요"도 보여 줍니다. (그 재료의 모든 건에 적용)
-  무엇을 골랐는지만 알리고(use-oldest / turn-off / set-frozen), API 호출은 쓰는 화면이 합니다.
+  무엇을 골랐는지만 알리고(use-oldest / turn-off / set-frozen / recommend), API 호출은 쓰는 화면이 합니다.
 -->
 <template>
   <BaseModal
@@ -30,6 +31,15 @@
       </template>
       <BaseButton v-else :disabled="processing" @click="emit('turn-off', chip)">
         다 썼어요
+      </BaseButton>
+
+      <BaseButton
+        v-if="chip"
+        variant="soft"
+        :disabled="processing"
+        @click="emit('recommend', chip)"
+      >
+        {{ withJosa(chip.name, '이', '가') }} 들어가는 요리 추천
       </BaseButton>
 
       <!-- 얼림 표시: 일부만 얼린 재료면 두 버튼을 모두 보여 줌 -->
@@ -76,6 +86,7 @@ import { computed } from 'vue'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import { chipNote } from '@/utils/chips'
+import { withJosa } from '@/utils/format'
 
 const props = defineProps({
   // 열림 여부
@@ -86,7 +97,7 @@ const props = defineProps({
   processing: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['close', 'use-oldest', 'turn-off', 'set-frozen'])
+const emit = defineEmits(['close', 'use-oldest', 'turn-off', 'set-frozen', 'recommend'])
 
 // 1건 다 씀 버튼: 얼린 건과 섞여 있으면 어느 건이 빠지는지 표시
 const useOneLabel = computed(() => {

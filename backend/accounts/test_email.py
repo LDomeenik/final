@@ -1,5 +1,6 @@
 """
-회원가입 이메일 인증(AUTH-01) 테스트입니다. 메일은 실제로 보내지 않고 mail.outbox에 쌓입니다.
+이메일 인증(AUTH-01)과 비밀번호 찾기(AUTH-07) 테스트입니다.
+메일은 실제로 보내지 않고 mail.outbox에 쌓입니다.
 """
 
 import re
@@ -13,7 +14,7 @@ from django.core.cache import cache
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from .models import EmailVerification, User
+from .models import EmailVerification, SocialAccount, User
 
 EMAIL = "New@example.com"
 
@@ -134,3 +135,70 @@ class EmailVerificationTests(APITestCase):
         for number in range(20):
             self.assertEqual(self.send(f"a{number}@example.com").status_code, 200)
         self.assertEqual(self.send("last@example.com").status_code, 429)
+
+
+class PasswordResetTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user("me@example.com", "before1234!", nickname="건망증")
+
+    def post(self, path, **data):
+        return self.client.post(f"/api/v1/auth/{path}/", data, format="json")
+
+    # 인증번호를 받아 확인까지 마친 토큰
+    def get_token(self, email="ME@example.com"):
+        self.assertEqual(self.post("password-reset/send-code", email=email).status_code, 200)
+        code = re.search(r"\d{6}", mail.outbox[-1].body).group()
+        return self.post("email/verify-code", email=email, code=code).json()["email_token"]
+
+    def reset(self, token, email="me@example.com", password="after5678!", confirm=None):
+        return self.post(
+            "password-reset",
+            email=email,
+            email_token=token,
+            new_password=password,
+            new_password_confirm=confirm or password,
+        )
+
+    def test_인증하고_새_비밀번호로_로그인(self):
+        old = self.post("login", email="me@example.com", password="before1234!").json()
+        token = self.get_token()
+        self.assertIn("비밀번호 찾기 인증번호", mail.outbox[-1].body)
+
+        self.assertEqual(self.reset(token).status_code, 204)
+        login = self.post("login", email="me@example.com", password="after5678!")
+        self.assertEqual(login.status_code, 200)
+        login = self.post("login", email="me@example.com", password="before1234!")
+        self.assertEqual(login.status_code, 401)
+        # 로그인해 둔 다른 기기는 로그아웃
+        self.assertEqual(self.post("token/refresh", refresh=old["refresh"]).status_code, 401)
+
+    def test_가입하지_않았거나_막힌_계정에는_보내지_않음(self):
+        blocked = User.objects.create_user("no@example.com", "x", nickname="막힘", is_active=False)
+        social = User.objects.create(email=None, nickname="소셜")
+        SocialAccount.objects.create(user=social, provider="kakao", provider_uid="1")
+        for email in ("nobody@example.com", blocked.email):
+            response = self.post("password-reset/send-code", email=email)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("소셜 로그인", response.json()["error"]["fields"]["email"][0])
+        self.assertEqual(mail.outbox, [])
+
+    def test_인증하지_않은_이메일은_바꿀_수_없음(self):
+        User.objects.create_user("other@example.com", "other1234!", nickname="남")
+        token = self.get_token()
+        for bad_token, email in (("x", "me@example.com"), (token, "other@example.com")):
+            response = self.reset(bad_token, email)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("email", response.json()["error"]["fields"])
+        with time_machine.travel(timezone.now() + timedelta(minutes=31)):
+            self.assertEqual(self.reset(token).status_code, 400)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("before1234!"))
+
+    def test_비밀번호_규칙과_확인(self):
+        token = self.get_token()
+        fields = self.reset(token, password="12345678").json()["error"]["fields"]
+        self.assertIn("new_password", fields)
+        fields = self.reset(token, confirm="different1!").json()["error"]["fields"]
+        self.assertIn("new_password_confirm", fields)
+        self.assertEqual(self.reset(token).status_code, 204)  # 고쳐서 다시 보내면 성공

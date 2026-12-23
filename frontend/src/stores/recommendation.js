@@ -23,9 +23,10 @@ export const useRecommendationStore = defineStore('recommendation', () => {
   // 마지막 요청 번호 (기다리는 동안 비웠으면 늦게 온 응답을 버림)
   let lastRequest = 0
 
-  // trigger: home(자동 추천) | refresh(새로 추천 받기) | query(한 문장 요청, query에 문장)
+  // trigger: home(자동 추천) | refresh(새로 추천 받기) | query(한 문장 요청, params.query에 문장)
+  //   | ingredient(고른 재료로 추천, params.group_ids에 재료 그룹 번호)
   // 실패하거나 요리와 관계없는 요청이면 전에 받은 추천은 그대로 둠
-  async function load(trigger, query) {
+  async function load(trigger, params) {
     lastRequest += 1
     const thisRequest = lastRequest
     isLoading.value = true
@@ -34,7 +35,7 @@ export const useRecommendationStore = defineStore('recommendation', () => {
     notice.value = ''
 
     try {
-      const data = await createRecommendation(trigger, query)
+      const data = await createRecommendation(trigger, params)
       if (thisRequest !== lastRequest) return
       if (data.status === 'off_topic') {
         notice.value = '요리 요청을 입력해 주세요'
