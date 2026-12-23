@@ -1,10 +1,11 @@
 """
-알림 만들기(NOTI-01)와 조회·읽음 처리(NOTI-02) 로직입니다.
+알림 만들기(NOTI-01)와 조회·읽음 처리·삭제(NOTI-02) 로직입니다.
 다른 앱은 create_notification을 불러서 알림을 만듭니다.
 """
 
 from datetime import timedelta
 
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from .models import Notification
@@ -45,13 +46,24 @@ def create_notification(
     Notification.objects.bulk_create([notification], ignore_conflicts=True)
 
 
-# 내 알림 (최근 30일)
+# 내 알림 (최근 30일, 지운 알림 제외)
 def get_notifications(user):
     return Notification.objects.filter(
-        recipient=user, created_at__gte=timezone.now() - VISIBLE_PERIOD
+        recipient=user, is_deleted=False, created_at__gte=timezone.now() - VISIBLE_PERIOD
     )
 
 
 # 읽음 처리 (이미 읽은 알림의 읽은 시각은 그대로)
 def mark_as_read(notifications):
     notifications.filter(is_read=False).update(is_read=True, read_at=timezone.now())
+
+
+# 알림 지우기 (행은 남기고 숨김)
+def hide_notifications(notifications):
+    """
+    읽음 처리도 함께 합니다. 채팅은 안 읽은 알림이 남아 있으면 새 알림을 만들지 않아서,
+    안 읽은 채로 숨기면 그 방의 다음 메시지 알림이 오지 않습니다.
+    """
+
+    now = timezone.now()
+    notifications.update(is_deleted=True, is_read=True, read_at=Coalesce("read_at", now))

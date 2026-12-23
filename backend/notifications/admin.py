@@ -12,8 +12,9 @@ class NotificationAdmin(admin.ModelAdmin):
         "notif_type",
         "message",
         "is_read",
+        "is_deleted",
         "created_at",
     )
-    list_filter = ("notif_type", "is_read")
+    list_filter = ("notif_type", "is_read", "is_deleted")
     list_select_related = ("recipient",)
     raw_id_fields = ("recipient", "actor")
