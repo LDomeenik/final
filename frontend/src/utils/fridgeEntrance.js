@@ -1,6 +1,6 @@
 /*
  * 로그인에 성공했을 때 열린 냉장고 안으로 들어가는 전환 효과입니다.
- * 로그인 화면의 냉장고 그림 위에 같은 장면의 영상을 겹쳐 화면 전체로 키우고, 내 재료 화면이 드러나게 합니다.
+ * 로그인 화면(소셜 로그인은 돌아오는 화면)의 냉장고 그림 위에 같은 장면의 영상을 겹쳐 화면 전체로 키우고, 내 재료 화면이 드러나게 합니다.
  * 영상을 쓸 수 없으면(움직임 줄이기 설정, 아직 받지 못함) 효과 없이 바로 이동하도록 화면에서 처리합니다.
  */
 
@@ -32,6 +32,15 @@ export function createEntranceVideo() {
 // 바로 재생할 만큼 받았는지
 export function isEntranceReady(video) {
   return video !== null && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+}
+
+// 재생할 수 있을 때까지 잠깐 기다림 (소셜 로그인은 돌아온 뒤에야 영상을 받기 시작함)
+export function waitForEntrance(video, limit = 1500) {
+  if (video === null || isEntranceReady(video)) return Promise.resolve()
+  return new Promise((resolve) => {
+    video.addEventListener('loadeddata', resolve, { once: true })
+    setTimeout(resolve, limit)
+  })
 }
 
 // 전환 재생
