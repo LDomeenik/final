@@ -3,50 +3,69 @@
   * 대표 색·배경·글자·모서리를 바꾸고 싶으면 이 파일의 값을 바꿉니다. (variables.css가 이 값을 따라감)
 */
 
-/* 색: 와이어프레임 기준 */
-$primary: #1f7a4d; // 서비스 대표 색 (딥그린)
-$danger: #c2410c; // 경고·삭제 (오렌지)
-$body-bg: #f5f6f2; // 페이지 배경
-$body-color: #1b1f1c; // 기본 글자
-$body-secondary-color: #5b635d; // 보조 설명 글자 (.text-body-secondary)
-$border-color: #e6ebe6; // 기본 선
+/* 색 */
+$primary: #d13726; // 버튼·링크 (흰 글자와 대비 4.9)
+$success: #4c7a45; // 완료 안내
+$danger: #a3271a; // 오류·삭제 (버튼 색과 비슷하므로 문구를 꼭 함께 씀)
+$body-bg: #fefdfc; // 페이지 배경
+$body-color: #25221e; // 기본 글자
+$body-secondary-color: #6f6c69; // 보조 설명 글자 (.text-body-secondary)
+$body-tertiary-bg: #f7f5f4; // 옅은 회색 면 (.bg-body-tertiary)
+$border-color: #e4e4e4; // 기본 선
+$light: #f0efef; // 회색 배지
 
-/* 흰색 면: Bootstrap 기본값은 페이지 배경(오프화이트)을 쓰므로 카드·입력칸·목록은 흰색으로 */
+/* 흰색 면: Bootstrap 기본값은 페이지 배경을 쓰므로 카드·입력칸·목록은 흰색으로 */
 $card-bg: #fff;
 $input-bg: #fff;
 $dropdown-bg: #fff;
 $list-group-bg: #fff;
 
 /* 글꼴 */
-$font-family-sans-serif: 'Noto Sans KR', sans-serif;
+$font-family-sans-serif:
+  'Pretendard Variable',
+  Pretendard,
+  -apple-system,
+  'Malgun Gothic',
+  sans-serif;
+$font-size-base: 0.9375rem; // 15px
+$small-font-size: 0.8125rem; // 13px
+$headings-font-weight: 700;
+$headings-line-height: 1.35;
 
 /* 모서리 */
 $border-radius-sm: 8px; // 배지
-$border-radius: 12px; // 버튼, 입력칸
-$border-radius-lg: 16px; // 작은 카드
+$border-radius: 12px; // 입력칸, 작은 버튼
+$border-radius-lg: 16px; // 작은 카드, 사진
 $border-radius-xl: 20px; // 큰 카드
 
-/* 버튼: 기본 높이 약 46px, 작은 버튼 약 36px */
+/* 버튼: 높이 48px, 작은 버튼 40px, 큰 버튼 56px */
 $btn-font-weight: 700;
-$btn-font-size: 0.875rem; // 14px
-$btn-padding-y: 0.75rem;
-$btn-padding-x: 1.125rem;
-$btn-font-size-sm: 0.8125rem; // 13px
-$btn-padding-y-sm: 0.5rem;
-$btn-padding-x-sm: 0.75rem;
-$btn-border-radius-sm: $border-radius; // 작은 버튼도 같은 둥글기
+$btn-font-size: 1rem; // 16px
+$btn-line-height: 1.5;
+$btn-padding-y: 0.6875rem;
+$btn-padding-x: 1.25rem;
+$btn-border-radius: 14px;
+$btn-font-size-sm: 0.875rem; // 14px
+$btn-padding-y-sm: 0.53125rem;
+$btn-padding-x-sm: 0.875rem;
+$btn-border-radius-sm: $border-radius;
+$btn-font-size-lg: 1.0625rem; // 17px
+$btn-padding-y-lg: 0.8705rem;
+$btn-padding-x-lg: 1.5rem;
+$btn-border-radius-lg: $border-radius-lg;
 $btn-disabled-opacity: 0.45;
 
-/* 입력칸: 높이 약 46px (버튼과 같음) */
-$input-font-size: 0.9375rem; // 15px
+/* 입력칸: 높이 48px (버튼과 같음, 글자는 16px: 아이폰이 입력할 때 화면을 확대하지 않게) */
+$input-font-size: 1rem;
 $input-padding-y: 0.6875rem;
-$input-padding-x: 0.875rem;
-$input-border-color: #d9ded9;
+$input-padding-x: 1rem;
+$input-border-color: #c9c6c3;
+$input-placeholder-color: $body-secondary-color;
 $form-label-font-size: 0.875rem; // 14px
-$form-label-font-weight: 700;
-$form-label-color: #3f4741;
+$form-label-font-weight: 600;
+$form-label-color: $body-color;
 
-/* 카드: 큰 카드 둥글기, 연한 테두리 */
+/* 카드: 연한 테두리 */
 $card-border-radius: $border-radius-xl;
 $card-border-color: $border-color;
 
@@ -54,66 +73,67 @@ $card-border-color: $border-color;
 $modal-inner-padding: 1.5rem; // 24px
 $modal-header-padding: 1.5rem 1.5rem 0; // 제목 아래는 본문 여백만
 $modal-content-border-width: 0;
-$modal-content-border-radius: $border-radius-xl;
+$modal-content-border-radius: 24px;
 $modal-header-border-width: 0;
 $modal-footer-border-width: 0;
-$modal-backdrop-opacity: 0.45; // 뒤 배경 어둡기
-$modal-content-bg: #fff; // 기본값은 페이지 배경(오프화이트)이라 흰색으로
+$modal-backdrop-bg: $body-color;
+$modal-backdrop-opacity: 0.5; // 뒤 배경 어둡기
+$modal-content-bg: #fff; // 기본값은 페이지 배경이라 흰색으로
 
 /* 토스트: 화면 아래 가운데, 둥근 모서리 */
 $toast-max-width: 480px;
-$toast-font-size: 0.875rem; // 14px
+$toast-font-size: 0.9375rem; // 15px
 $toast-padding-x: 1.125rem;
 $toast-padding-y: 0.875rem;
 $toast-border-radius: $border-radius-lg;
 
-/* 상단 메뉴: 선택 안 된 메뉴는 회색 글자, 선택된 메뉴는 연한 초록 배경 (.nav-pills) */
+/* 메뉴: 선택 안 된 메뉴는 회색 글자, 선택된 메뉴는 진한 글자 */
 $nav-link-padding-y: 0.625rem; // 10px
-$nav-link-padding-x: 0.875rem; // 14px
-$nav-link-font-size: 0.9375rem; // 15px
-$nav-link-font-weight: 500;
-$nav-link-color: #3f4741;
-$nav-link-hover-color: #155c39;
+$nav-link-padding-x: 0.75rem; // 12px
+$nav-link-font-size: 1rem; // 16px
+$nav-link-font-weight: 600;
+$nav-link-color: $body-secondary-color;
+$nav-link-hover-color: $body-color;
 $nav-pills-border-radius: 10px;
-$nav-pills-link-active-bg: #e6f2ea;
-$nav-pills-link-active-color: #155c39;
+$nav-pills-link-active-bg: transparent;
+$nav-pills-link-active-color: $body-color;
 
 @import 'bootstrap/scss/bootstrap';
 
 /* 서비스 전용 버튼 모양 (Bootstrap의 button-variant로 만들어 .btn과 똑같이 동작) */
 
-// 진한 초록: 화면에서 가장 중요한 버튼 (예: 캡처 불러오기)
+// 진한 글자색 바탕: 빨간 버튼 옆에서 따로 구분해야 할 때
 .btn-deep {
   @include button-variant(
-    $background: #173d2a,
-    $border: #173d2a,
+    $background: $body-color,
+    $border: $body-color,
     $color: #fff,
-    $hover-background: #155c39,
-    $hover-border: #155c39,
+    $hover-background: #3b3732,
+    $hover-border: #3b3732,
     $hover-color: #fff
   );
 }
 
-// 흰색 + 테두리: 보조 버튼 (예: 재료 넣기 옆의 직접 추가)
+// 옅은 회색: 보조 버튼 (예: 취소, 재료 넣기)
 .btn-white {
   @include button-variant(
-    $background: #fff,
-    $border: #d9ded9,
+    $background: #f0efef,
+    $border: #f0efef,
     $color: $body-color,
-    $hover-background: #f1f3ef,
-    $hover-border: #d9ded9,
+    $hover-background: #e4e2e1,
+    $hover-border: #e4e2e1,
     $hover-color: $body-color
   );
 }
 
-// 연한 초록: 가벼운 강조 (예: 다른 추천 보기)
+// 옅은 살구색: 가벼운 강조 (예: 장보기에 담기)
 .btn-soft {
   @include button-variant(
-    $background: #e6f2ea,
-    $border: #e6f2ea,
-    $color: #155c39,
-    $hover-background: #d6eadd,
-    $hover-border: #d6eadd,
-    $hover-color: #155c39
+    $background: #ffefe5,
+    $border: #ffefe5,
+    $color: #a82c1e,
+    $hover-background: #ffe2d2,
+    $hover-border: #ffe2d2,
+    $hover-color: #a82c1e
   );
 }

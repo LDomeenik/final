@@ -36,14 +36,12 @@
       <p class="text-body-secondary" role="status">
         {{ store.isSearching ? '요청' : '내 재료' }}에 맞는 레시피를 고르고 있어요.
       </p>
-      <div class="row row-cols-3 g-3 placeholder-glow" aria-hidden="true">
-        <div v-for="number in 3" :key="number" class="col">
-          <div class="card overflow-hidden">
-            <div class="card-image placeholder"></div>
-            <div class="card-body">
-              <span class="placeholder col-6 mb-2"></span>
-              <span class="placeholder col-10"></span>
-            </div>
+      <div class="cards placeholder-glow" aria-hidden="true">
+        <div v-for="number in 3" :key="number" class="recipe">
+          <div class="recipe-image placeholder"></div>
+          <div>
+            <span class="placeholder col-10 mb-2"></span>
+            <span class="placeholder col-6"></span>
           </div>
         </div>
       </div>
@@ -85,33 +83,16 @@
     </div>
 
     <template v-else>
-      <!-- 먼저 쓸 재료 띠 -->
-      <div
-        v-if="store.result.use_first_groups.length > 0"
-        class="use-first-bar d-flex flex-wrap align-items-center gap-2 rounded-4 px-3 py-2 mb-4"
-      >
-        <span class="fw-bold">먼저 쓸 재료</span>
-        <span
-          v-for="group in store.result.use_first_groups"
-          :key="group.group_id"
-          class="badge rounded-pill text-bg-light border"
-        >
-          {{ group.group_name }} · {{ daysSince(group.purchase_date, todayString()) }}일째
-        </span>
-      </div>
+      <p v-if="useFirstText" class="mb-4">
+        <strong>먼저 쓸 재료</strong> <span class="text-body-secondary">{{ useFirstText }}</span>
+      </p>
 
       <!-- 묶음별 카드 -->
-      <div v-for="section in sections" :key="section.key" class="mb-4">
-        <h3 class="h6 fw-bold mb-2">
-          {{ section.title }}
-          <span class="small fw-normal text-body-secondary">{{ section.note }}</span>
-        </h3>
-        <ul class="row row-cols-3 g-3 list-unstyled mb-0">
-          <li
-            v-for="card in section.cards"
-            :key="card.impression_id"
-            class="col d-flex flex-column"
-          >
+      <div v-for="section in sections" :key="section.key" class="mb-5">
+        <h3 class="section-title">{{ section.title }}</h3>
+        <p v-if="section.note" class="text-body-secondary mb-0">{{ section.note }}</p>
+        <ul class="cards list-unstyled mb-0">
+          <li v-for="card in section.cards" :key="card.impression_id">
             <!-- 상세가 추천 이유를 보여 주고 클릭을 기록하도록 노출 번호를 같이 넘김 -->
             <RouterLink
               :to="{
@@ -119,40 +100,32 @@
                 params: { id: card.recipe.recipe_id },
                 query: { impression_id: card.impression_id },
               }"
-              :class="[
-                'card flex-grow-1 overflow-hidden text-body',
-                { 'flex-row': section.key === 'one_more' },
-              ]"
+              class="recipe text-body"
             >
               <!-- 이미지가 없으면 같은 크기의 빈칸 -->
               <img
                 v-if="card.recipe.image_url"
                 :src="card.recipe.image_url"
                 alt=""
+                width="400"
+                height="300"
                 loading="lazy"
-                :class="section.key === 'one_more' ? 'small-image' : 'card-image'"
+                class="recipe-image"
               />
-              <div v-else :class="section.key === 'one_more' ? 'small-image' : 'card-image'"></div>
+              <div v-else class="recipe-image"></div>
 
-              <div class="card-body">
-                <div class="d-flex flex-wrap gap-1 mb-2">
-                  <span v-if="card.use_first_used_cnt > 0" class="badge text-bg-light border">
-                    먼저 쓸 재료 {{ card.use_first_used_cnt }}개
-                  </span>
-                  <span class="owned-badge badge">
-                    내 재료 {{ card.owned_cnt }}/{{ card.total_cnt }}
-                  </span>
-                </div>
-                <h4 class="fs-6 fw-bold mb-1">{{ card.recipe.recipe_name }}</h4>
+              <div class="recipe-text">
+                <h4 class="recipe-name">{{ card.recipe.recipe_name }}</h4>
+                <p class="owned mb-0">{{ ownedText(card) }}</p>
                 <p class="small text-body-secondary mb-0">{{ card.reason }}</p>
 
                 <!-- 부족한 재료와 대신 쓸 재료 (2개 이상 부족한 카드는 요청 추천에만 있음) -->
-                <p v-if="card.missing_groups.length === 1" class="small mt-2 mb-0">
-                  <span class="fw-bold">{{ card.missing_groups[0].group_name }}</span
+                <p v-if="card.missing_groups.length === 1" class="small mt-1 mb-0">
+                  <strong>{{ card.missing_groups[0].group_name }}</strong
                   >만 있으면 돼요
                 </p>
-                <p v-else-if="card.missing_groups.length > 1" class="small mt-2 mb-0">
-                  <span class="fw-bold">부족한 재료:</span> {{ missingText(card.missing_groups) }}
+                <p v-else-if="card.missing_groups.length > 1" class="small mt-1 mb-0">
+                  <strong>부족한 재료:</strong> {{ missingText(card.missing_groups) }}
                 </p>
                 <p
                   v-for="substitute in card.substitutes"
@@ -165,7 +138,7 @@
             </RouterLink>
 
             <!-- 카드 전체가 링크라 버튼은 카드 밖에 둠 (group_id가 없는 재료는 담을 수 없어 숨김) -->
-            <div v-if="buyableGroup(card)" class="mt-2">
+            <div v-if="buyableGroup(card)" class="recipe-action">
               <AddToShoppingButton
                 :group-id="buyableGroup(card).group_id"
                 :name="buyableGroup(card).group_name"
@@ -227,6 +200,15 @@ const sections = computed(() => {
   return list
 })
 
+// 먼저 쓸 재료: "대파 6일째, 애호박 3일째"
+const useFirstText = computed(() => {
+  const names = []
+  for (const group of store.result?.use_first_groups ?? []) {
+    names.push(`${group.group_name} ${daysSince(group.purchase_date, todayString())}일째`)
+  }
+  return names.join(', ')
+})
+
 // 보관한 추천이 없을 때만 받음 (상세에서 돌아왔을 때는 보관한 추천을 그대로 보여 줌)
 if (!store.result && !store.isLoading) store.load('home')
 
@@ -234,6 +216,16 @@ if (!store.result && !store.isLoading) store.load('home')
 function buyableGroup(card) {
   if (card.missing_groups.length !== 1) return null
   return card.missing_groups[0].group_id ? card.missing_groups[0] : null
+}
+
+// 가진 재료 수와, 그중 먼저 쓸 재료 수
+function ownedText(card) {
+  const text =
+    card.owned_cnt === card.total_cnt
+      ? '재료가 다 있어요'
+      : `재료 ${card.total_cnt}개 중 ${card.owned_cnt}개 있어요`
+  if (card.use_first_used_cnt === 0) return text
+  return `${text} (먼저 쓸 재료 ${card.use_first_used_cnt}개)`
 }
 
 // 부족한 재료 이름은 2개까지, 나머지는 개수로
@@ -273,28 +265,79 @@ async function refresh() {
 </script>
 
 <style scoped>
-.use-first-bar {
+.section-title {
+  margin-bottom: 2px;
+  font-size: 20px;
+  letter-spacing: -0.015em;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px 20px;
+  margin-top: 14px;
+}
+
+.recipe {
+  display: block;
+}
+
+.recipe:hover .recipe-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 카드 이미지: 크기가 달라도 같은 비율로 자름 */
+.recipe-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 12px;
+  border-radius: var(--radius-lg);
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
   background: var(--color-surface-muted);
 }
 
-.owned-badge {
-  background: var(--color-primary-soft);
-  color: var(--color-primary-dark);
+.recipe-name {
+  margin-bottom: 2px;
+  font-size: 17px;
 }
 
-/* 카드 이미지: 크기가 달라도 같은 높이로 자름 */
-.card-image {
-  width: 100%;
-  height: 130px;
-  object-fit: cover;
-  background: var(--color-avatar-bg);
+.owned {
+  color: var(--color-text-sub);
+  font-size: 14px;
+  font-weight: 600;
 }
 
-/* "하나만 더 있으면" 카드의 왼쪽 작은 이미지 */
-.small-image {
-  flex-shrink: 0;
-  width: 88px;
-  object-fit: cover;
-  background: var(--color-avatar-bg);
+.recipe-action {
+  margin-top: 10px;
+}
+
+/* 휴대폰 너비: 사진은 왼쪽에 작게, 글은 오른쪽에 */
+@media (max-width: 767.98px) {
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .recipe {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .recipe-image {
+    margin: 0;
+    aspect-ratio: 1;
+  }
+
+  .recipe-name {
+    font-size: 16px;
+  }
+
+  .recipe-action {
+    margin-left: 126px; /* 사진 112px + 간격 14px */
+  }
 }
 </style>

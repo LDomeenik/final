@@ -9,11 +9,15 @@
 <template>
   <BaseModal
     :open="open"
-    :title="chip ? chipLabel(chip) : ''"
+    :title="chip ? chip.name : ''"
     width="380px"
     :closable="!processing"
     @close="emit('close')"
   >
+    <p v-if="chip && chipNote(chip)" class="text-body-secondary mb-3">
+      {{ chip.isSeasoning ? '' : '넣은 지 ' }}{{ chipNote(chip) }}
+    </p>
+
     <!-- 칩 하나 = 한 번에 들어온 재료 1건이면 바로 없음 처리 -->
     <div class="d-grid gap-2">
       <template v-if="chip && chip.count > 1">
@@ -57,7 +61,7 @@
         나눔하기
       </BaseButton>
 
-      <BaseButton variant="soft" :disabled="processing" @click="emit('close')">닫기</BaseButton>
+      <BaseButton variant="outline" :disabled="processing" @click="emit('close')">닫기</BaseButton>
     </div>
 
     <p class="small text-body-secondary mt-3 mb-0">
@@ -71,7 +75,7 @@ import { computed } from 'vue'
 
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
-import { chipLabel } from '@/utils/chips'
+import { chipNote } from '@/utils/chips'
 
 const props = defineProps({
   // 열림 여부

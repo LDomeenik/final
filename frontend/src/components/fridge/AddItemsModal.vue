@@ -164,7 +164,7 @@ async function save() {
 /* 칸 제목: AddItemRow의 grid-template-columns와 같은 비율 */
 .add-items__head {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 36px; /* AddItemRow와 같은 비율 */
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 44px; /* AddItemRow와 같은 비율 */
   gap: 12px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--color-border);
@@ -183,5 +183,12 @@ async function save() {
   margin: 12px 0 0;
   font-size: 14px;
   color: var(--color-warning);
+}
+
+/* 휴대폰 너비: 날짜가 재료 아래로 내려가므로 칸 제목을 숨김 */
+@media (max-width: 767.98px) {
+  .add-items__head {
+    display: none;
+  }
 }
 </style>
