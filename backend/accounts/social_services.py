@@ -43,12 +43,14 @@ def read_signup_token(token):
 
 
 # 소셜 계정으로 가입 (이메일 없음, 비밀번호로는 로그인할 수 없음)
-def create_social_user(provider, uid, nickname, region):
+def create_social_user(provider, uid, profile):
     """
+    - profile: 가입 화면에서 정한 값 (nickname, 선택: region, household_size, preferred_cuisines)
+
     같은 이메일의 기존 계정과 합치지 않습니다. (같은 사람인지 확인할 수 없음)
     """
 
-    user = User(email=None, nickname=nickname, region=region)
+    user = User(email=None, **profile)
     user.set_unusable_password()
     try:
         with transaction.atomic():

@@ -1448,7 +1448,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `POST /users/me/password/` | current_password, new_password, new_password_confirm | `204`, 이 계정의 모든 refresh 블랙리스트 (모든 기기에서 다시 로그인, 이미 발급된 access는 만료될 때까지 유효) / `400` (현재 비밀번호 불일치, 새 비밀번호 규칙·확인 불일치) |
 | `GET /auth/social/` | — | results: provider, authorize_url (키가 있는 서비스만, 화면이 뒤에 `&state=`를 붙임) |
 | `POST /auth/social/{provider}/` | code, state | 가입한 사람: is_new=false + 로그인 응답 / 처음: is_new=true, signup_token(10분) / `404` 모르는 서비스, `403` 막힌 계정, `502` 외부 서비스 실패 |
-| `POST /auth/social/signup/` | signup_token, nickname, region_code(선택) | `201` 로그인 응답 / `400` 닉네임 중복, `409` 토큰 만료·이미 가입 |
+| `POST /auth/social/signup/` | signup_token, nickname, region_code·household_size·preferred_cuisines(선택, 회원가입과 같은 규칙) | `201` 로그인 응답 / `400` 닉네임 중복, `409` 토큰 만료·이미 가입 |
 | `POST /users/me/withdraw/` | password (소셜로 가입한 계정은 보내지 않음) | `204`, 이 계정의 모든 refresh 블랙리스트 / `400` (비밀번호 불일치) |
 | `GET /users/{user_id}/` | — | id, nickname, profile_image_url, bio, region, is_public, is_withdrawn, can_view(비공개·비승인이면 false), this_week_score(can_view = false면 null), badges[{code, name, icon, count}](can_view = false면 빈 배열), follower_cnt, following_cnt, follow_status, is_me |
 | `GET /users/{user_id}/posts/` | board=`feed`(기본)/`share`, cursor | 피드 카드 또는 나눔 목록 항목 (can_view = false면 feed는 빈 목록, 나눔 글은 그대로 보임) |

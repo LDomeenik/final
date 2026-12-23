@@ -98,6 +98,18 @@ class SocialLoginTests(APITestCase):
         # 회원번호가 같아도 서비스가 다르면 다른 사람
         self.assertEqual(User.objects.count(), 3)
 
+    def test_가구_인원과_선호_요리도_골라서_가입(self):
+        user = self.join(household_size=2, preferred_cuisines=["밥", "반찬"])
+        self.assertEqual((user.household_size, user.preferred_cuisines), (2, ["밥", "반찬"]))
+
+        # 고르지 않아도 가입 (화면은 null과 빈 목록을 보냄)
+        user = self.join("naver", nickname="둘째", household_size=None, preferred_cuisines=[])
+        self.assertEqual((user.household_size, user.preferred_cuisines), (None, []))
+
+        token = self.login("google").json()["signup_token"]
+        for extra in ({"household_size": 11}, {"preferred_cuisines": ["분식"]}):
+            self.assertEqual(self.signup(token, "셋째", **extra).status_code, 400)
+
     def test_토큰_요청에_보내는_값(self):
         self.login("naver")
         token_request, profile_request = [call.args[0] for call in self.urlopen.call_args_list]

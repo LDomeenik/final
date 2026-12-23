@@ -45,6 +45,37 @@
           <p class="form-text mb-0">지역 랭킹과 나눔에 쓰이고, 나중에 바꿀 수 있어요.</p>
         </fieldset>
 
+        <div>
+          <label for="social-household" class="form-label">가구 인원 (선택)</label>
+          <select id="social-household" v-model="householdSize" class="form-select">
+            <option value="">선택 안 함</option>
+            <option v-for="count in 10" :key="count" :value="count">{{ count }}명</option>
+          </select>
+        </div>
+
+        <!-- 체크박스를 누를 수 있는 칩 모양으로 (Bootstrap .btn-check) -->
+        <fieldset>
+          <legend class="form-label">선호 요리 (선택, 여러 개 가능)</legend>
+          <div class="d-flex flex-wrap gap-2">
+            <template v-for="cuisine in CUISINES" :key="cuisine">
+              <input
+                :id="`social-cuisine-${cuisine}`"
+                v-model="preferredCuisines"
+                type="checkbox"
+                class="btn-check"
+                :value="cuisine"
+                autocomplete="off"
+              />
+              <label
+                :for="`social-cuisine-${cuisine}`"
+                class="btn btn-sm btn-outline-primary rounded-pill"
+              >
+                {{ cuisine }}
+              </label>
+            </template>
+          </div>
+        </fieldset>
+
         <p v-if="errorMessage" class="alert alert-danger small py-2 mb-0" role="alert">
           {{ errorMessage }}
         </p>
@@ -74,6 +105,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { socialLogin, socialSignup } from '@/api/auth'
 import BaseButton from '@/components/common/BaseButton.vue'
 import RegionSelect from '@/components/common/RegionSelect.vue'
+import { CUISINES } from '@/utils/cuisines'
 import { finishSocialLogin, PROVIDER_NAMES } from '@/utils/socialLogin'
 
 const route = useRoute()
@@ -88,6 +120,8 @@ let target = { name: 'fridge' } // 로그인한 뒤 갈 화면
 const signupToken = ref(null)
 const nickname = ref('')
 const regionCode = ref('')
+const householdSize = ref('')
+const preferredCuisines = ref([])
 const fieldErrors = ref({})
 const isSaving = ref(false)
 
@@ -120,6 +154,8 @@ async function submit() {
       signup_token: signupToken.value,
       nickname: nickname.value,
       region_code: regionCode.value || null,
+      household_size: householdSize.value || null,
+      preferred_cuisines: preferredCuisines.value,
     })
     router.replace(target)
   } catch (error) {

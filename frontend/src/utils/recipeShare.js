@@ -65,7 +65,6 @@ export function getSocialLinks({ title, url }) {
   const link = encodeURIComponent(url)
   return {
     facebook: `https://www.facebook.com/sharer/sharer.php?u=${link}`,
-    threads: `https://www.threads.net/intent/post?text=${text}&url=${link}`,
     x: `https://x.com/intent/post?text=${text}&url=${link}`,
   }
 }

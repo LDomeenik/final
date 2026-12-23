@@ -157,6 +157,12 @@ class SocialSignupSerializer(serializers.Serializer):
         allow_null=True,
         error_messages={"does_not_exist": "지역을 다시 선택해 주세요."},
     )
+    household_size = serializers.IntegerField(
+        required=False, allow_null=True, min_value=1, max_value=10
+    )
+    preferred_cuisines = serializers.ListField(
+        child=serializers.ChoiceField(choices=CUISINE_CHOICES), required=False
+    )
 
     def validate_nickname(self, value):
         error = get_nickname_error(value)

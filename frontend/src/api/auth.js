@@ -50,7 +50,7 @@ export async function socialLogin(provider, code, state) {
 }
 
 // POST /auth/social/signup/ -> { access, refresh, user } (가입 즉시 로그인 상태)
-// form: { signup_token, nickname, region_code }
+// form: { signup_token, nickname, region_code, household_size, preferred_cuisines }
 export async function socialSignup(form) {
   const { data } = await client.post('/auth/social/signup/', form)
   setTokens(data.access, data.refresh)

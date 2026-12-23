@@ -92,7 +92,6 @@ import mailIcon from 'bootstrap-icons/icons/envelope.svg'
 import facebookIcon from 'bootstrap-icons/icons/facebook.svg'
 import linkIcon from 'bootstrap-icons/icons/link-45deg.svg'
 import searchIcon from 'bootstrap-icons/icons/search.svg'
-import threadsIcon from 'bootstrap-icons/icons/threads.svg'
 import moreIcon from 'bootstrap-icons/icons/three-dots.svg'
 import xIcon from 'bootstrap-icons/icons/twitter-x.svg'
 import { computed, ref } from 'vue'
@@ -178,7 +177,6 @@ const channels = computed(() => {
   list.push(
     { label: '이메일', icon: mailIcon, href: getMailLink(content.value) },
     { label: 'Facebook', icon: facebookIcon, href: social.facebook, isNewTab: true },
-    { label: 'Threads', icon: threadsIcon, href: social.threads, isNewTab: true },
     { label: 'X', icon: xIcon, href: social.x, isNewTab: true },
   )
   if (typeof navigator.share === 'function') {

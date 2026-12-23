@@ -67,6 +67,6 @@ def social_signup(request):
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
 
-    provider, uid = read_signup_token(data["signup_token"])
-    user = create_social_user(provider, uid, data["nickname"], data.get("region"))
+    provider, uid = read_signup_token(data.pop("signup_token"))
+    user = create_social_user(provider, uid, data)
     return Response(login_response(user, request), status=status.HTTP_201_CREATED)
