@@ -402,6 +402,7 @@ Indexes:
 | :--- | --- |
 | recipe | 레시피 기본 정보 및 임베딩 (공공 / 사용자) |
 | recipe_ingredient | 레시피별 재료 (재료명, 재료 그룹, 분량 텍스트) |
+| recipe_like | 레시피 좋아요 (즐겨찾기) |
 
 ### 레시피 데이터 테이블 명세
 
@@ -499,6 +500,31 @@ Indexes:
 | **is_optional** | BOOLEAN | N | | 선택 재료 여부 | 기본값 FALSE |
 | **match_source** | VARCHAR(10) | N | | 매칭 출처 | llm / manual / user |
 | **sort_order** | SMALLINT | N | | 표시 순서 | |
+
+#### recipe_like
+
+```
+테이블명: recipe_like
+
+Primary Key: like_id
+
+Foreign Key:
+	- recipe_id → recipe.recipe_id
+	- user_id → users.id
+
+Unique: (recipe_id, user_id)
+
+적재 규칙 (2026-12-23 추가):
+	- 좋아요와 즐겨찾기를 겸함 (누른 레시피가 즐겨찾기 탭에 모임)
+	- 추가는 POST(이미 있으면 그대로), 취소는 DELETE로 행을 삭제 (post_reaction과 같음)
+```
+
+| 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
+| :--- | --- | --- | --- | --- | --- |
+| **like_id** | BIGSERIAL | N | PK | 좋아요 식별자 | |
+| **recipe_id** | BIGINT | N | FK, UQ | 레시피 | |
+| **user_id** | BIGINT | N | FK, UQ | 누른 사용자 | |
+| **created_at** | TIMESTAMPTZ | N | | 누른 시각 | |
 
 ---
 
@@ -1250,6 +1276,7 @@ Unique: (post_id, guest_id)
 	- 나눔 글 하나에 채팅을 건 사람마다 방 하나, 글쓴이는 post.author_id라서 따로 저장하지 않음
 	- 읽은 위치는 메시지 번호로 저장하고 뒤로 돌아가지 않음 (상대의 읽은 위치까지가 "읽음")
 	- 메시지가 없는 방은 목록에 표시하지 않음
+	- 채팅방 삭제는 행을 지우지 않고 그때의 마지막 메시지 번호만 저장, 삭제한 사람에게는 그 번호까지의 메시지를 보여 주지 않음
 ```
 
 | 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
@@ -1257,6 +1284,8 @@ Unique: (post_id, guest_id)
 | **room_id** | BIGSERIAL | N | PK | 채팅방 식별자 |  |
 | **post_id** | BIGINT | N | FK, UQ | 나눔 글 |  |
 | **guest_id** | BIGINT | N | FK, UQ | 채팅을 건 사용자 |  |
+| **author_cleared_id** | BIGINT | N |  | 글쓴이가 채팅방을 삭제할 때의 마지막 메시지 번호 | 기본값 0 |
+| **guest_cleared_id** | BIGINT | N |  | 채팅을 건 사람이 채팅방을 삭제할 때의 마지막 메시지 번호 | 기본값 0 |
 | **author_last_read_id** | BIGINT | N |  | 글쓴이가 읽은 마지막 메시지 번호 | 기본값 0 |
 | **guest_last_read_id** | BIGINT | N |  | 채팅을 건 사람이 읽은 마지막 메시지 번호 | 기본값 0 |
 | **last_message_at** | TIMESTAMPTZ | Y |  | 마지막 메시지 시각 | 목록 정렬용 |
@@ -1715,6 +1744,7 @@ ingredient_group ─< ingredient ─< product_alias
        │
 recipe ─< recipe_ingredient
    │
+   ├─< recipe_like >── users
    ├─< recommendation_impression >── recommendation_request ── users
    │            │
    ├─< recipe_completion ─< inventory_event (consumed)

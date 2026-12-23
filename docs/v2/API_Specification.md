@@ -282,6 +282,8 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | REC-02 | POST | `/recommendations/{request_id}/next/` | 다음 순위 추천 보기 | 필요 | 제외 (v2) |
 | REC-02 | POST | `/recommendations/{request_id}/dismiss/` | 오늘은 그만 보기 | 필요 | 제외 (v2) |
 | REC-04 | GET | `/recipes/` | 레시피 목록·검색 (메인·비회원 기본 화면) | 선택 | P0 |
+| REC-04 | POST | `/recipes/{recipe_id}/like/` | 레시피 좋아요 (즐겨찾기) | 필요 | P1 |
+| REC-04 | DELETE | `/recipes/{recipe_id}/like/` | 레시피 좋아요 취소 | 필요 | P1 |
 | RPT-01 | GET | `/reports/daily/` | 오늘의 변화 | 필요 | 제외 (v2) |
 | RPT-02 | GET | `/reports/weekly/` | 주간 리포트 | 필요 | 제외 (v2) |
 | RPT-03 | GET | `/reports/monthly/` | 월간 가계부 | 필요 | 제외 (v2) |
@@ -319,6 +321,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | COM-09 | POST | `/users/me/follow-requests/{user_id}/reject/` | 팔로우 요청 거절 | 필요 | P1 |
 | COM-10 | POST | `/posts/{post_id}/chat/` | 채팅 시작 | 필요 | P1 |
 | COM-10 | GET | `/chats/` | 내 채팅 목록 | 필요 | P1 |
+| COM-10 | DELETE | `/chats/{room_id}/` | 채팅방 삭제 (내 화면에서만) | 필요 | P1 |
 | COM-10 | GET | `/chats/{room_id}/messages/` | 메시지 목록 (폴링) | 필요 | P1 |
 | COM-10 | POST | `/chats/{room_id}/messages/` | 메시지 보내기 | 필요 | P1 |
 | COM-10 | PATCH | `/chat-messages/{message_id}/` | 메시지 수정 | 필요 | P1 |
@@ -1441,12 +1444,16 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `POST /recommendations/{request_id}/next/` | v2 제외 | — |
 | `POST /recommendations/{request_id}/dismiss/` | v2 제외 | — |
 | `POST /recommendations/` (trigger=`ingredient`) | item_id | 추천 응답과 같음 / 후보 없으면 recipes = [] |
-| `GET /recipes/` | q, dish_type, source=`all`/`public`/`user`(최근에 올린 것 먼저), sort=`relevance`/`owned_ratio`, page | recipe_id, recipe_name, image_url, dish_type, source, owned_cnt, total_cnt (비공개 계정이 공유한 레시피는 본인과 승인된 팔로워에게만) |
+| `GET /recipes/` | q, dish_type, source=`all`/`public`/`user`(최근에 올린 것 먼저)/`favorite`(내가 좋아요를 누른 레시피), sort=`relevance`/`owned_ratio`/`owned_cnt`, page | recipe_id, recipe_name, image_url, dish_type, source, owned_cnt, total_cnt, like_cnt, is_liked (비공개 계정이 공유한 레시피는 본인과 승인된 팔로워에게만) |
+| `POST /recipes/{recipe_id}/like/` · `DELETE` | — | is_liked, like_cnt (여러 번 보내도 결과가 같음) / 없거나 삭제된 레시피 `404`, 비공개 계정의 레시피 `403` |
 
 - `GET /recipes/` (v2, P0): 인증 `선택`, 메인(첫 화면)이자 비회원 기본 화면(레시피 목록)
   - `q`: 메뉴명 포함 또는 유사도 0.3 이상, 재료명 일치, 재료 그룹명 일치 중 하나면 찾음. 띄어 쓴 검색어는 단어마다 찾아 모두 맞는 레시피만
   - `sort=relevance`(기본): 메뉴명에 맞은 레시피 먼저, 그 안에서는 메뉴명이 비슷한 순, 검색어가 없으면 `recipe_id` 순
   - `sort=owned_ratio`: 보유 비율 높은 순, 비율이 같으면 보유 재료가 많은 순, 비회원은 `relevance`로 처리 (`400` 아님)
+  - `sort=owned_cnt`: 보유 재료가 많은 순, 같으면 `total_cnt`가 작은(부족한 재료가 적은) 순, 비회원은 `relevance`로 처리. 첫 화면은 검색어가 없을 때 이 정렬을 씀
+  - `source=favorite`: 로그인 필요, 비회원은 `401`
+  - `like_cnt`는 비회원에게도 보이고, `is_liked`는 비회원이면 `false`
   - `total_cnt`: 양념과 물·육수류를 뺀 재료 수 (그룹 없는 재료도 포함, 같은 그룹은 하나로 셈)
   - `owned_cnt`: 그중 보유한 재료 수, 비회원은 `owned_cnt`·`total_cnt` 모두 `null`
   - **Errors**: `400 validation_error`, `404 not_found` (없는 페이지), `429 too_many_requests` (비회원)
@@ -1605,7 +1612,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `POST /users/me/follow-requests/{user_id}/accept/` | — | `200` follower_cnt / 요청 없음 `404` |
 | `POST /users/me/follow-requests/{user_id}/reject/` | — | `204` / 요청 없음 `404` |
 | `POST /posts/{post_id}/chat/` | — | 채팅방 정보 (새로 만들면 `201`, 이미 있으면 `200`) / 나눔 글이 아니거나 삭제된 글 `404`, 내 글·거래가 끝난 글(새로 시작할 때만)·차단한 사이 `409` |
-| `GET /chats/` | cursor | room_id, partner, post, last_message(메시지), unread_cnt / 메시지가 있는 채팅방만, 최근에 대화한 순 20개씩 |
+| `GET /chats/` | cursor | room_id, partner, post, last_message(메시지), unread_cnt / 보여 줄 메시지가 있는 채팅방만, 최근에 대화한 순 20개씩 |
+| `DELETE /chats/{room_id}/` | — | `204` (내 목록과 지난 대화만 사라지고 상대에게는 남음, 상대가 새 메시지를 보내면 그 메시지부터 다시 보임, 안 읽은 채팅 알림은 읽음 처리) |
 | `GET /chats/{room_id}/messages/` | before(선택, 이 번호보다 앞의 메시지) | room(채팅방 정보), results(메시지, 오래된 순 최대 30개), has_more |
 | `POST /chats/{room_id}/messages/` | content(500자), image_path(선택, 업로드 용도 `chat`) 중 하나 이상 | `201` 메시지 / 보낼 수 없는 채팅방 `409`, 내가 올린 사진이 아니거나 이미 보낸 사진 `400` |
 | `PATCH /chat-messages/{message_id}/` | content | 메시지 / 상대 메시지 `403`, 삭제된 메시지 `404`, 보낼 수 없는 채팅방 `409` |
