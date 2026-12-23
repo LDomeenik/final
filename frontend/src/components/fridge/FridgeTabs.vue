@@ -1,7 +1,7 @@
 <!--
   내 재료 화면 위쪽의 탭입니다. (내 재료 / 장보기)
   장보기 옆에는 살 것의 개수를 보여 줍니다. (REC-08)
-  누르면 흰 손잡이가 고른 쪽으로 미끄러집니다.
+  누르면 메인 색 손잡이가 고른 쪽으로 미끄러집니다.
 -->
 <template>
   <nav class="tabs" aria-label="내 재료 메뉴">
@@ -53,7 +53,7 @@ const tabs = computed(() => {
 </script>
 
 <style scoped>
-/* 파인 홈 안에서 흰 손잡이가 좌우로 움직임 */
+/* 흰 홈 안에서 메인 색 손잡이가 좌우로 움직임 */
 .tabs {
   position: relative;
   display: inline-grid;
@@ -61,8 +61,10 @@ const tabs = computed(() => {
   margin-bottom: 24px;
   padding: 4px;
   border-radius: 10px;
-  background: var(--color-primary-dim);
-  box-shadow: inset 0 2px 4px rgb(60 10 4 / 32%);
+  background: var(--color-surface);
+  box-shadow:
+    inset 0 2px 4px rgb(37 34 30 / 18%),
+    inset 0 0 0 1px var(--color-border);
 }
 
 .knob {
@@ -72,8 +74,8 @@ const tabs = computed(() => {
   left: 4px;
   width: calc(50% - 4px);
   border-radius: 7px;
-  background: var(--color-surface);
-  box-shadow: 0 2px 0 #b9665a;
+  background: var(--color-primary);
+  box-shadow: 0 2px 0 #9f2618; /* 메인 버튼의 옆면과 같은 색 */
 }
 
 .knob.is-right {
@@ -104,13 +106,13 @@ const tabs = computed(() => {
   position: relative; /* 손잡이 위에 글자 */
   padding: 8px 18px;
   border-radius: 7px;
-  color: var(--color-on-dim);
+  color: var(--color-text-muted);
   font-weight: 600;
   text-align: center;
 }
 
 .tab.active {
-  color: var(--color-text);
+  color: #fff;
 }
 
 @media (max-width: 767.98px) {
