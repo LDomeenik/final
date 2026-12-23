@@ -438,6 +438,26 @@ class LinkRecipeGroupsTests(TestCase):
         self.recipe.refresh_from_db()
         self.assertTrue(self.recipe.is_recommendable)
 
+    def test_moves_corn_syrup_out_of_oligosaccharide_group(self):
+        old_group = IngredientGroup.objects.get(group_name="올리고당")
+        syrup = create_recipe_ingredient(self.recipe, "물엿", 1)
+        oligo = create_recipe_ingredient(self.recipe, "올리고당", 2)
+        edited = create_recipe_ingredient(self.recipe, "물엿", 3)
+        for item in [syrup, oligo, edited]:
+            item.group = old_group
+            item.save()
+        edited.match_source = RecipeIngredient.MatchSource.MANUAL
+        edited.save()
+
+        self.run_command()
+
+        for item in [syrup, oligo, edited]:
+            item.refresh_from_db()
+        self.assertEqual(syrup.group.group_name, "물엿")
+        self.assertEqual(oligo.group.group_name, "올리고당")
+        self.assertEqual(edited.group.group_name, "올리고당")
+        self.assertIn("재료 0줄 연결", self.run_command())
+
     def test_second_run_changes_nothing(self):
         create_recipe_ingredient(self.recipe, "어묵", 1)
         self.run_command()
