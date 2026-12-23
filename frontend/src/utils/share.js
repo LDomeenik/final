@@ -4,7 +4,7 @@
 
 // 거래 상태 (value: API의 trade_status, badge: Bootstrap 배지 클래스)
 export const TRADE_STATUSES = [
-  { value: 'open', label: '나눔중', badge: 'text-bg-primary' },
+  { value: 'open', label: '나눔중', badge: 'text-bg-success' },
   { value: 'reserved', label: '예약중', badge: 'text-bg-warning' },
   { value: 'done', label: '완료', badge: 'text-bg-secondary' },
 ]

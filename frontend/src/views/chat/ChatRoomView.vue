@@ -16,9 +16,9 @@
       대화를 불러오는 중이에요.
     </p>
 
-    <div v-else class="card overflow-hidden">
+    <div v-else>
       <!-- 상대와 차단·신고 -->
-      <header class="d-flex flex-wrap align-items-center gap-2 p-3 border-bottom">
+      <header class="d-flex flex-wrap align-items-center gap-2 pb-3">
         <UserAvatar :user="room.partner" />
         <h1 class="h6 fw-bolder text-break mb-0 me-auto">
           <RouterLink
@@ -44,13 +44,13 @@
       </header>
 
       <!-- 어떤 나눔 글의 대화인지 -->
-      <p v-if="room.post.is_deleted" class="small text-body-secondary border-bottom p-3 mb-0">
+      <p v-if="room.post.is_deleted" class="shared-post small text-body-secondary mb-0">
         삭제된 나눔 글이에요
       </p>
       <RouterLink
         v-else
         :to="{ name: 'post-detail', params: { id: room.post.post_id } }"
-        class="d-flex align-items-center gap-2 border-bottom p-3 text-body"
+        class="shared-post d-flex align-items-center gap-2 text-body"
       >
         <img v-if="room.post.thumbnail_url" :src="room.post.thumbnail_url" alt="" class="thumb" />
         <span :class="['badge', tradeStatus.badge]">{{ tradeStatus.label }}</span>
@@ -60,7 +60,7 @@
       <!-- 메시지 -->
       <div
         ref="scroller"
-        class="messages p-3"
+        class="messages py-3"
         role="log"
         aria-label="대화 내용"
         tabindex="0"
@@ -89,14 +89,10 @@
       </div>
 
       <!-- 입력칸 (보낼 수 없는 방이면 이유) -->
-      <p
-        v-if="room.closed_reason"
-        class="border-top text-body-secondary text-center p-3 mb-0"
-        role="status"
-      >
+      <p v-if="room.closed_reason" class="text-body-secondary text-center p-3 mb-0" role="status">
         {{ room.closed_reason }}
       </p>
-      <form v-else class="border-top p-3" @submit.prevent="send">
+      <form v-else class="pt-3" @submit.prevent="send">
         <textarea
           v-model="content"
           class="form-control"
@@ -460,6 +456,13 @@ function openReport(message) {
   max-width: 640px;
 }
 
+/* 어떤 나눔 글인지: 대화 위의 옅은 띠 */
+.shared-post {
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bs-tertiary-bg);
+}
+
 .messages {
   height: min(55vh, 560px);
   overflow-y: auto;
@@ -471,5 +474,12 @@ function openReport(message) {
   height: 40px;
   border-radius: 8px;
   object-fit: cover;
+}
+
+/* 휴대폰 너비: 입력칸까지 한 화면에 보이게 (위쪽 머리와 아래 입력칸·탭을 뺀 높이) */
+@media (max-width: 767.98px) {
+  .messages {
+    height: max(220px, calc(100dvh - 470px));
+  }
 }
 </style>

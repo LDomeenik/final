@@ -18,7 +18,7 @@
     </template>
 
     <form v-else class="card" @submit.prevent="submit">
-      <div class="card-body d-grid gap-4 p-4">
+      <div class="card-body d-grid gap-4">
         <!-- 연결할 요리 완료 기록 (작성할 때만) -->
         <div v-if="!isEdit">
           <label for="post-completion" class="form-label">완료한 요리 (선택)</label>
@@ -204,9 +204,9 @@ async function loadCompletions(path) {
 
 // 예: 두부조림 · 2026-12-22 18:30 · 먼저 쓸 재료 2개 소진
 function completionLabel(completion) {
-  const label = `${completion.recipe_name} · ${formatDateTime(completion.created_at)}`
+  const label = `${completion.recipe_name}, ${formatDateTime(completion.created_at)}`
   if (completion.use_first_used_cnt === 0) return label
-  return `${label} · 먼저 쓸 재료 ${completion.use_first_used_cnt}개 소진`
+  return `${label}, 먼저 쓸 재료 ${completion.use_first_used_cnt}개 소진`
 }
 
 async function submit() {

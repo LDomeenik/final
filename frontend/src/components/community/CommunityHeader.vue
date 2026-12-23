@@ -9,7 +9,7 @@
       <BaseButton size="sm" :to="writeLink">글쓰기</BaseButton>
     </div>
 
-    <ul class="nav nav-underline mb-3" aria-label="게시판">
+    <ul class="nav nav-underline scroll-row mb-3" aria-label="게시판">
       <li v-for="tab in tabs" :key="tab.label" class="nav-item">
         <RouterLink
           :to="tab.to"

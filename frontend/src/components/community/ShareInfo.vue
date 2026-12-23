@@ -16,7 +16,7 @@
 
     <p v-if="share.item" class="small text-body-secondary mt-2 mb-0">
       연결된 재료: {{ share.item.ingredient_name }}
-      <template v-if="!share.item.is_active && !isDone"> · 연결된 재고가 이미 처리됐어요 </template>
+      <template v-if="!share.item.is_active && !isDone"> (이미 처리된 재고예요)</template>
     </p>
 
     <!-- 거래 상태 변경 (작성자만, 완료한 뒤에는 바꿀 수 없음) -->
@@ -121,7 +121,7 @@ async function change(tradeStatus) {
     let message = `${findOption(TRADE_STATUSES, tradeStatus).label}으로 바꿨어요`
     if (tradeStatus === 'done') message = '거래를 완료했어요'
     if (score)
-      message += score.delta > 0 ? ` +${score.delta}점 · ${score.reason}` : ` · ${score.reason}`
+      message += score.delta > 0 ? ` +${score.delta}점, ${score.reason}` : ` ${score.reason}`
     message += earnedBadgeText(badges)
     toast.show(message, { type: 'success' })
   } catch (error) {

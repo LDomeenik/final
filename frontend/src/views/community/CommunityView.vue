@@ -3,16 +3,16 @@
   고른 범위와 탭은 주소(?scope=following&type=brag)에 두어 새로고침해도 남고, 아래로 내리면 다음 10개를 이어서 불러옵니다.
 -->
 <template>
-  <section class="feed mx-auto">
+  <section>
     <CommunityHeader :write-link="{ name: 'post-new' }" />
 
     <!-- 글 종류 탭 -->
-    <div class="d-flex gap-2 mb-3" role="group" aria-label="글 종류">
+    <div class="scroll-row d-flex gap-2 mb-4" role="group" aria-label="글 종류">
       <button
         v-for="tab in TABS"
         :key="tab.label"
         type="button"
-        :class="['btn btn-sm rounded-pill', isSelected(tab) ? 'btn-primary' : 'btn-white']"
+        :class="['btn btn-sm rounded-pill', isSelected(tab) ? 'btn-deep' : 'btn-white']"
         :aria-pressed="isSelected(tab)"
         @click="selectTab(tab)"
       >
@@ -21,7 +21,7 @@
     </div>
 
     <!-- 글 목록 -->
-    <ul class="list-unstyled d-grid gap-4 mb-4">
+    <ul class="feed list-unstyled mb-5">
       <li v-for="post in posts" :key="post.post_id">
         <FeedCard :post="post" @like="updateLike(post, $event)" />
       </li>
@@ -160,8 +160,23 @@ function selectTab(tab) {
 </script>
 
 <style scoped>
-/* 인스타그램처럼 한 줄에 카드 하나 */
+/* 넓은 화면에서는 한 줄에 세 개, 좁아지면 두 개, 휴대폰에서는 인스타그램처럼 하나 */
 .feed {
-  max-width: 560px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 48px 20px;
+}
+
+@media (max-width: 991.98px) {
+  .feed {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767.98px) {
+  .feed {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
 }
 </style>

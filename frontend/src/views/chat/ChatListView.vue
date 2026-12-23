@@ -3,14 +3,14 @@
   메시지가 오간 채팅방을 최근에 대화한 순서로 보여 줍니다.
 -->
 <template>
-  <section class="chats mx-auto">
+  <section>
     <CommunityHeader :write-link="{ name: 'share-new' }" />
 
-    <ul v-if="rows.length > 0" class="list-unstyled card overflow-hidden mb-3">
+    <ul v-if="rows.length > 0" class="chats list-unstyled mb-3">
       <li v-for="row in rows" :key="row.room_id" class="chat-row d-flex align-items-center">
         <RouterLink
           :to="{ name: 'chat-room', params: { id: row.room_id } }"
-          class="text flex-grow-1 d-flex align-items-center gap-3 p-3 text-body"
+          class="room text flex-grow-1 d-flex align-items-center gap-3 py-3 text-body"
         >
           <UserAvatar :user="row.partner" />
           <span class="text flex-grow-1">
@@ -20,7 +20,7 @@
             </span>
             <span class="d-block text-truncate">{{ preview(row.last_message) }}</span>
           </span>
-          <span class="d-flex flex-column align-items-end gap-1">
+          <span class="meta d-flex flex-column align-items-end gap-1">
             <time
               class="small text-body-secondary text-nowrap"
               :datetime="row.last_message.created_at"
@@ -39,7 +39,7 @@
         <BaseButton
           variant="outline"
           size="sm"
-          class="me-3"
+          class="ms-3"
           :aria-label="`${row.partner.nickname}님과의 채팅방 삭제`"
           @click="removing = row"
         >
@@ -143,15 +143,29 @@ function preview(message) {
 
 <style scoped>
 .chats {
-  max-width: 640px;
-}
-
-.chat-row + .chat-row {
-  border-top: 1px solid var(--bs-border-color);
+  max-width: 760px;
 }
 
 /* 긴 메시지가 줄을 밀어내지 않고 …으로 줄어들게 */
 .text {
   min-width: 0;
+}
+
+/* 휴대폰 너비: 시각을 메시지 아래 줄로 내려 글 자리를 넓힘 */
+@media (max-width: 767.98px) {
+  .room {
+    flex-wrap: wrap;
+    row-gap: 4px !important;
+  }
+
+  .room > .text {
+    flex-basis: 60%;
+  }
+
+  .meta {
+    flex: 0 0 100%;
+    flex-direction: row !important;
+    padding-left: 56px; /* 프로필 원 너비와 간격 */
+  }
 }
 </style>

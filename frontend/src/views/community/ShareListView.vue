@@ -3,12 +3,12 @@
   고른 조건은 주소(?region_code=11110&trade_status=open)에 두어 새로고침해도 남습니다. 지역을 고르지 않으면 내 지역입니다.
 -->
 <template>
-  <section class="share mx-auto">
+  <section>
     <CommunityHeader :write-link="{ name: 'share-new' }" />
 
     <!-- 조건: 지역 / 거래 상태 / 거래 방식 -->
-    <div class="d-flex gap-2 mb-3">
-      <RegionSelect v-model="regionCode" empty-label="전체 지역" class="flex-grow-1" />
+    <div class="filters">
+      <RegionSelect v-model="regionCode" empty-label="전체 지역" class="region" />
       <select v-model="tradeStatus" class="form-select filter" aria-label="거래 상태">
         <option value="">상태 전체</option>
         <option v-for="option in TRADE_STATUSES" :key="option.value" :value="option.value">
@@ -78,11 +78,35 @@ async function fetchPage(cursor) {
 </script>
 
 <style scoped>
-.share {
+.filters {
+  display: flex;
+  gap: 8px;
   max-width: 720px;
+  margin-bottom: 28px;
+}
+
+.region {
+  flex: 1;
 }
 
 .filter {
   width: 130px;
+}
+
+/* 휴대폰 너비: 지역 한 줄, 상태와 방식 한 줄 */
+@media (max-width: 767.98px) {
+  .filters {
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+
+  .region {
+    flex: 0 0 100%;
+  }
+
+  .filter {
+    flex: 1;
+    width: auto;
+  }
 }
 </style>
