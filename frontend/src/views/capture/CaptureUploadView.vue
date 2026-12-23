@@ -1,6 +1,7 @@
 <!--
   캡처 업로드 화면입니다. (INV-01, 로그인 필요)
-  결제내역 캡처를 고르면 서버가 품목·구매일을 읽고, 성공하면 인식 결과 화면으로 이동합니다.
+  결제내역 캡처를 올리면 서버가 품목·구매일을 읽고, 성공하면 인식 결과 화면으로 이동합니다.
+  - 올리는 방법 세 가지: 눌러서 고르기, 끌어다 놓기, 붙여넣기(Ctrl+V). 모두 pickFile을 거침
   - 인식은 한 요청 안에서 끝남 (최대 20초) → 그동안 "읽는 중" 표시, 버튼 잠금
   - 같은 이미지로 이미 확정한 캡처가 있으면(409 duplicate_capture) 확인 창 → 그 캡처의 확인 화면에서 빠뜨린 재료만 추가
   - 인식 실패(status = failed)는 이 화면에서 다시 시도 (저장된 원본으로)
@@ -15,12 +16,22 @@
     <!-- 파일 고르기 + 미리 보기 -->
     <label
       for="capture-file"
-      :class="['capture-drop card rounded-4 mb-3', { 'is-disabled': isBusy }]"
+      :class="[
+        'capture-drop card rounded-4 mb-3',
+        { 'is-disabled': isBusy, 'is-dragging': isDragging },
+      ]"
     >
-      <img v-if="previewUrl" :src="previewUrl" alt="고른 캡처" class="capture-preview" />
+      <span v-if="isDragging" class="fw-bold text-primary text-center p-5">
+        여기에 놓으면 캡처를 불러와요
+      </span>
+      <img v-else-if="previewUrl" :src="previewUrl" alt="고른 캡처" class="capture-preview" />
       <span v-else class="text-body-secondary text-center p-5">
-        여기를 눌러 캡처를 골라 주세요<br />
-        <small>jpg · png · webp, 10MB 이하</small>
+        <span class="d-block fw-bold text-body mb-1">캡처를 끌어다 놓거나 눌러서 골라 주세요</span>
+        <span class="d-block mb-2"
+          >화면을 캡처한 뒤 <kbd>{{ pasteKey }}</kbd
+          >로 붙여넣어도 돼요</span
+        >
+        <small>jpg · png · webp, 10MB 이하, 한 번에 한 장</small>
       </span>
     </label>
     <input
@@ -33,6 +44,9 @@
       @change="onPick"
     />
 
+    <p v-if="previewUrl" class="small text-body-secondary mb-1">
+      다른 캡처로 바꾸려면 이미지를 누르거나, 끌어다 놓거나, 붙여넣어 주세요.
+    </p>
     <p class="small text-body-secondary mb-3">
       캡처는 인식을 위해 외부 AI로 전송되며, 확정 후 7일 뒤 삭제돼요.
     </p>
@@ -65,7 +79,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { retryCapture, uploadCapture } from '@/api/captures'
@@ -82,6 +96,7 @@ const TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const file = ref(null) // 고른 파일
 const previewUrl = ref('') // 미리 보기 주소 (브라우저 안의 임시 주소)
 const isBusy = ref(false) // 인식 요청 중
+const isDragging = ref(false) // 파일을 끌고 화면 위에 있는 중
 const errorMessage = ref('')
 const failedCaptureId = ref(null) // 인식에 실패한 캡처 (다시 시도용)
 const duplicate = ref(null) // 409 duplicate_capture의 detail ({ capture_id, confirmed_at })
@@ -90,11 +105,72 @@ const duplicateDate = computed(() =>
   duplicate.value ? formatDate(duplicate.value.confirmed_at) : '',
 )
 
-// 파일 고르기: 형식·용량을 먼저 확인 (보내기 전에 바로 알려 주기)
+// 안내에 보여 줄 붙여넣기 단축키
+const pasteKey = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘V' : 'Ctrl+V'
+
+// 인식 중이거나 확인 창이 열려 있으면 캡처를 바꾸지 않음
+const canPick = computed(() => !isBusy.value && duplicate.value === null)
+
+// 끌어다 놓기와 붙여넣기는 화면 어디서든 받음
+// (상자를 빗나가게 놓으면 브라우저가 그 이미지를 열면서 화면을 떠나 버리기 때문)
+const windowEvents = { dragover: onDragOver, dragleave: onDragLeave, drop: onDrop, paste: onPaste }
+onMounted(() => {
+  for (const [name, handler] of Object.entries(windowEvents)) {
+    window.addEventListener(name, handler)
+  }
+})
+onBeforeUnmount(() => {
+  for (const [name, handler] of Object.entries(windowEvents)) {
+    window.removeEventListener(name, handler)
+  }
+})
+
+// 눌러서 고르기
 function onPick(event) {
-  const picked = event.target.files[0]
+  const files = [...event.target.files]
   event.target.value = '' // 같은 파일을 다시 골라도 change가 일어나게
-  if (!picked) return
+  if (files.length > 0) pickFile(files)
+}
+
+// 파일을 끌고 있는 중 (글자나 링크를 끄는 것은 그대로 둠)
+function onDragOver(event) {
+  if (!event.dataTransfer.types.includes('Files')) return
+  event.preventDefault() // 막아야 drop이 일어남
+  event.dataTransfer.dropEffect = canPick.value ? 'copy' : 'none'
+  isDragging.value = canPick.value
+}
+
+// 요소 사이를 지날 때도 일어나므로, 창 밖으로 나갔을 때만 (relatedTarget이 없음) 끝난 것으로 봄
+function onDragLeave(event) {
+  if (event.relatedTarget === null) isDragging.value = false
+}
+
+function onDrop(event) {
+  if (!event.dataTransfer.types.includes('Files')) return
+  event.preventDefault() // 브라우저가 파일을 여는 것을 막음
+  isDragging.value = false
+  if (canPick.value) pickFile([...event.dataTransfer.files])
+}
+
+// 붙여넣기: 화면 캡처는 클립보드에 이미지 파일로 들어 있음
+function onPaste(event) {
+  if (!canPick.value) return
+  const files = [...event.clipboardData.files]
+  if (files.length === 0) {
+    errorMessage.value = '붙여넣은 내용에 이미지가 없어요. 화면을 캡처한 뒤 다시 붙여넣어 주세요.'
+    return
+  }
+  event.preventDefault()
+  pickFile(files)
+}
+
+// 캡처 정하기: 개수·형식·용량을 먼저 확인 (보내기 전에 바로 알려 주기)
+function pickFile(files) {
+  if (files.length > 1) {
+    errorMessage.value = '캡처는 한 번에 한 장만 올릴 수 있어요.'
+    return
+  }
+  const [picked] = files
 
   errorMessage.value = ''
   failedCaptureId.value = null
@@ -178,6 +254,11 @@ onBeforeUnmount(() => setPreview(''))
   overflow: hidden;
   border: 2px dashed var(--bs-border-color);
   cursor: pointer;
+}
+
+.capture-drop.is-dragging {
+  border-color: var(--bs-primary);
+  background: var(--color-primary-soft);
 }
 
 .capture-drop.is-disabled {
