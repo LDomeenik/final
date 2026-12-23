@@ -10,7 +10,7 @@
     </div>
 
     <div v-if="events.length > 0" class="card mb-3">
-      <div class="card-body px-4 py-2">
+      <div class="card-body">
         <ScoreEventList :events="events" />
       </div>
     </div>

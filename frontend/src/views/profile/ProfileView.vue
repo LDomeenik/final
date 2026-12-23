@@ -17,6 +17,6 @@ const route = useRoute()
 
 <style scoped>
 .profile-page {
-  max-width: 640px;
+  max-width: 960px;
 }
 </style>

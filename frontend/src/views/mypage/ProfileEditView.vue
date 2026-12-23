@@ -15,7 +15,7 @@
     </template>
 
     <form v-else class="card" @submit.prevent="submit">
-      <div class="card-body d-grid gap-4 p-4">
+      <div class="card-body d-grid gap-4">
         <div>
           <p class="form-label">프로필 사진 (선택)</p>
           <ImagePicker
