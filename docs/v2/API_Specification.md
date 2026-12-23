@@ -1473,8 +1473,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `GET /reports/daily/` | v2 제외 (리포트 제거 → 뱃지로 대체) | — |
 | `GET /reports/weekly/` | v2 제외 | — |
 | `GET /reports/monthly/` | v2 제외 | — |
-| `GET /scores/weekly/` | week_start (기본 이번 주) | current_score, gauge(0~100), is_full, daily[{date, score}], recent_events(5개) / 그 주 점수 이벤트가 없으면 current_score = 50(기본 점수)으로 응답 |
-| `GET /users/me/score-events/` | week_start(선택), cursor | score_event_id, delta, reason, rule_code, effective_date, created_at |
+| `GET /scores/weekly/` | — | week_start, week_end, is_settling, current_score, gauge(0~100), is_full, daily[{date, score}], recent_events(5개), challenge{cooked_days, target_days} (아래 참고) |
+| `GET /users/me/score-events/` | cursor | results[{score_event_id, delta, reason, rule_code, effective_date, created_at}] (지난주까지 전체, 최신순 20개씩) |
 | `GET /badges/` | — | results[{code, name, description, icon, badge_type, bonus_points, is_earned, earned_count, last_earned_at, progress{current, target}}] (아래 참고) |
 | `GET /rankings/region/` (v2 신규) | week=`this`/`last` (기본 이번 주), region_code (기본 내 활동 지역) | 순위 항목 [rank, user{id, nickname, profile_image_url}, score, is_me], my_rank, my_status (아래 참고) |
 
@@ -1487,6 +1487,45 @@ multipart로 `image`와 `purpose`를 보냅니다.
   - 챌린지는 별도 규칙 없이 "이번 주 요리한 날 N/4일" 뱃지 진행 표시로 합침 (`POST /recipe-completions/` 응답의 `challenge`)
 - 지역 랭킹: 회원 활동 지역(시·군·구) 기준 주간 점수 순위, 비공개 계정 제외, 상위 50명
 - 상단 메뉴: 레시피 · 내 재료 · 커뮤니티 · 랭킹. 뱃지는 마이페이지와 랭킹 화면에서 보여 줍니다.
+
+#### `GET /scores/weekly/`: 이번 주 점수 요약 (SCR-02)
+
+**Response `200`**
+
+```json
+{
+  "week_start": "2026-12-21",
+  "week_end": "2026-12-27",
+  "is_settling": false,
+  "current_score": 58,
+  "gauge": 58,
+  "is_full": false,
+  "daily": [
+    { "date": "2026-12-21", "score": 55 },
+    { "date": "2026-12-22", "score": 55 },
+    { "date": "2026-12-23", "score": 58 },
+    { "date": "2026-12-24", "score": null }
+  ],
+  "recent_events": [
+    {
+      "score_event_id": 31,
+      "delta": 3,
+      "reason": "먼저 쓸 재료 두부 소진",
+      "rule_code": "expiring_used",
+      "effective_date": "2026-12-23",
+      "created_at": "2026-12-23T19:10:00+09:00"
+    }
+  ],
+  "challenge": { "cooked_days": 2, "target_days": 4 }
+}
+```
+
+- `current_score`: 그 주 점수 기록이 없으면 기본 점수 50 (조회할 때 주간 점수 행을 만들지 않음)
+- `gauge`: 0~100으로 자른 값, `is_full`: 100점 이상인지 ("만점 달성")
+- `daily`: 월~일 7개 (예시는 4개만 표시). 그날까지의 누적 점수이고, 점수가 없던 날은 전날과 같음. 아직 오지 않은 날은 `null`
+- `recent_events`: 그 주 기록만 최신순 5개
+- `challenge`: 요리 완료 응답의 `challenge`와 같은 값
+- `is_settling`: 점수 집계 시간(월요일 00:00~05:00)이면 `true`이고, 랭킹과 같게 지난주를 응답
 
 #### `GET /rankings/region/`: 지역 랭킹 (SCR-04)
 
