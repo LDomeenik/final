@@ -5,20 +5,21 @@
 
 /* 색 */
 $primary: #d13726; // 버튼·링크 (흰 글자와 대비 4.9)
+$info: #6f6c69; // 참고 안내 (회색 면)
 $success: #4c7a45; // 완료 안내
 $danger: #a3271a; // 오류·삭제 (버튼 색과 비슷하므로 문구를 꼭 함께 씀)
 $body-bg: #fefdfc; // 페이지 배경
 $body-color: #25221e; // 기본 글자
+$secondary: #6f6c69; // 완료 배지
 $body-secondary-color: #6f6c69; // 보조 설명 글자 (.text-body-secondary)
 $body-tertiary-bg: #f7f5f4; // 옅은 회색 면 (.bg-body-tertiary)
 $border-color: #e4e4e4; // 기본 선
 $light: #f0efef; // 회색 배지
 
-/* 흰색 면: Bootstrap 기본값은 페이지 배경을 쓰므로 카드·입력칸·목록은 흰색으로 */
-$card-bg: #fff;
+/* 흰색 면: Bootstrap 기본값은 페이지 배경을 쓰므로 입력칸·메뉴는 흰색으로 */
 $input-bg: #fff;
 $dropdown-bg: #fff;
-$list-group-bg: #fff;
+$list-group-bg: transparent;
 
 /* 글꼴 */
 $font-family-sans-serif:
@@ -60,14 +61,22 @@ $input-font-size: 1rem;
 $input-padding-y: 0.6875rem;
 $input-padding-x: 1rem;
 $input-border-color: #c9c6c3;
+$input-disabled-bg: #f0efef;
 $input-placeholder-color: $body-secondary-color;
 $form-label-font-size: 0.875rem; // 14px
 $form-label-font-weight: 600;
 $form-label-color: $body-color;
+$form-check-input-border: 1px solid #8f8b87;
 
-/* 카드: 연한 테두리 */
-$card-border-radius: $border-radius-xl;
-$card-border-color: $border-color;
+/* 카드와 목록: 테두리와 바탕 없이 간격으로만 구분 */
+$card-bg: transparent;
+$card-border-width: 0;
+$card-border-radius: 0;
+$card-spacer-x: 0;
+$card-spacer-y: 0;
+$list-group-border-width: 0;
+$list-group-item-padding-x: 0;
+$progress-bg: #ecebea; // 점수 막대의 빈 부분
 
 /* 모달: 둥근 큰 카드, 구분선 없음 */
 $modal-inner-padding: 1.5rem; // 24px

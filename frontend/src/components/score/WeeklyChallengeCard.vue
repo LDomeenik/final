@@ -4,8 +4,8 @@
   레시피 목록이 이 화면의 중심이라, 불러오지 못하면 안내 없이 카드만 숨깁니다.
 -->
 <template>
-  <RouterLink v-if="weekly" :to="{ name: 'mypage' }" class="card text-body mb-4">
-    <div class="card-body p-4">
+  <RouterLink v-if="weekly" :to="{ name: 'mypage' }" class="challenge d-block text-body">
+    <div>
       <div class="row g-4">
         <div class="col-md-6">
           <div class="d-flex align-items-baseline justify-content-between gap-2 mb-2">
@@ -72,9 +72,9 @@ const challengePercent = computed(() =>
 
 const challengeText = computed(() => {
   const { cooked_days: days, target_days: target } = weekly.value.challenge
-  if (days >= target) return `${days}일 완료 · 목표 달성!`
+  if (days >= target) return `${days}일 완료, 목표 달성!`
   if (weekly.value.is_settling) return `${days}일 완료`
-  return `${days}일 완료 · ${target - days}일 남았어요`
+  return `${days}일 완료, ${target - days}일 남았어요`
 })
 </script>
 
@@ -83,7 +83,23 @@ const challengeText = computed(() => {
   height: 10px;
 }
 
-.card:hover {
-  border-color: var(--color-primary);
+.challenge {
+  margin-bottom: 32px;
+  padding: 20px 24px;
+  border-radius: var(--radius-xl);
+  background: var(--bs-tertiary-bg);
+}
+
+@media (hover: hover) {
+  .challenge:hover {
+    background: var(--color-surface-muted);
+  }
+}
+
+@media (max-width: 767.98px) {
+  .challenge {
+    margin-bottom: 24px;
+    padding: 16px 18px;
+  }
 }
 </style>

@@ -4,7 +4,7 @@
 -->
 <template>
   <div class="card mb-4">
-    <div class="card-body p-4">
+    <div class="card-body">
       <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
         <h2 class="h5 fw-bolder mb-0">
           {{ title }}
