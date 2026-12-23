@@ -1,10 +1,12 @@
 <!--
   레시피 목록 화면입니다. (REC-04, 서비스의 첫 화면이며 비회원도 볼 수 있음)
   검색어·출처·종류·쪽 번호는 주소(?q=두부&source=user&dish_type=반찬&page=2)에 두어, 새로고침하거나 뒤로 가도 그대로 남습니다.
-  TODO(SCR-02): 이번 주 챌린지 카드 추가
+  로그인한 사용자에게는 맨 위에 이번 주 챌린지 카드를 보여 줍니다. (SCR-02)
 -->
 <template>
   <section>
+    <WeeklyChallengeCard v-if="isLoggedIn" />
+
     <!-- 머리 영역: 제목 + 검색창 -->
     <div class="d-flex align-items-center justify-content-between mb-3">
       <h1 class="h4 fw-bolder mb-0">전체 레시피</h1>
@@ -103,10 +105,15 @@ import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { fetchRecipes } from '@/api/recipes'
+import { getRefresh } from '@/api/token'
 import BaseButton from '@/components/common/BaseButton.vue'
+import WeeklyChallengeCard from '@/components/score/WeeklyChallengeCard.vue'
 
 const route = useRoute()
 const router = useRouter()
+
+// 로그인 여부 (refresh가 있으면 로그인, 상단 메뉴와 같은 기준)
+const isLoggedIn = getRefresh() !== null
 
 // 종류 필터 버튼 (value: API의 dish_type, 전체는 보내지 않음)
 const DISH_TYPES = [

@@ -136,6 +136,12 @@ const routes = [
         name: 'profile-edit',
         component: () => import('@/views/mypage/ProfileEditView.vue'),
       },
+      {
+        // 점수 내역 (SCR-02)
+        path: 'mypage/scores',
+        name: 'score-history',
+        component: () => import('@/views/mypage/ScoreHistoryView.vue'),
+      },
     ],
   },
 

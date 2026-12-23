@@ -1,12 +1,13 @@
 <!--
   마이페이지 화면입니다. (AUTH-05)
-  내 프로필에 받은 팔로우 요청, 계정 공개 설정, 비밀번호 변경, 로그아웃, 탈퇴를 더해 보여 줍니다.
+  내 프로필에 이번 주 점수(SCR-02), 받은 팔로우 요청, 계정 공개 설정, 비밀번호 변경, 로그아웃, 탈퇴를 더해 보여 줍니다.
 -->
 <template>
   <section class="mypage mx-auto">
     <p v-if="errorMessage" class="alert alert-warning" role="alert">{{ errorMessage }}</p>
 
     <UserProfile v-if="auth.user" ref="profile" :user-id="auth.user.id">
+      <WeeklyScoreCard />
       <FollowRequests :key="requestsKey" @changed="profile.reload()" />
 
       <!-- 공개 설정은 내 정보 전체를 받은 뒤에 (로그인 직후의 사용자 정보에는 공개 여부가 없음) -->
@@ -85,6 +86,7 @@ import FollowRequests from '@/components/profile/FollowRequests.vue'
 import PasswordChangeModal from '@/components/profile/PasswordChangeModal.vue'
 import UserProfile from '@/components/profile/UserProfile.vue'
 import WithdrawModal from '@/components/profile/WithdrawModal.vue'
+import WeeklyScoreCard from '@/components/score/WeeklyScoreCard.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 
