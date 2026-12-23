@@ -95,6 +95,33 @@ onMounted(async () => {
   margin-right: 28px;
 }
 
+/* 지금 보는 메뉴: 헤더 맨 아래에 메인 색 선 */
+.menus {
+  align-self: stretch;
+}
+
+.menus .nav-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.menus .nav-link::after {
+  position: absolute;
+  right: 12px; /* 글자 너비에 맞춤 ($nav-link-padding-x) */
+  bottom: -1px; /* 헤더 아래 선 위에 겹침 */
+  left: 12px;
+  height: 3px;
+  background: var(--color-primary);
+  content: '';
+  transform: scaleX(0);
+  transition: transform 0.2s ease-out;
+}
+
+.menus .nav-link.active::after {
+  transform: none;
+}
+
 /* 로고: 작은 냉장고 (가로줄은 냉동실·냉장실 사이, 세로줄은 손잡이) */
 .logo-icon {
   position: relative;

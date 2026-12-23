@@ -79,10 +79,6 @@ const challengeText = computed(() => {
 </script>
 
 <style scoped>
-.progress {
-  height: 10px;
-}
-
 .challenge {
   margin-bottom: 32px;
   padding: 20px 24px;

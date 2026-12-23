@@ -86,7 +86,7 @@
         v-for="tab in BOARDS"
         :key="tab.value"
         type="button"
-        :class="['btn btn-sm rounded-pill', board === tab.value ? 'btn-deep' : 'btn-white']"
+        class="btn btn-sm btn-choice"
         :aria-pressed="board === tab.value"
         @click="board = tab.value"
       >

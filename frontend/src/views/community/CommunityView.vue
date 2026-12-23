@@ -11,7 +11,7 @@
           v-for="tab in TABS"
           :key="tab.label"
           type="button"
-          :class="['btn btn-sm rounded-pill', isSelected(tab) ? 'btn-deep' : 'btn-white']"
+          class="btn btn-sm btn-choice"
           :aria-pressed="isSelected(tab)"
           @click="selectTab(tab)"
         >
