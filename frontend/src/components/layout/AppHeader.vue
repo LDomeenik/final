@@ -1,8 +1,8 @@
 <!--
-  화면 맨 위 상단 메뉴입니다. (로고 · 주요 메뉴 · 알림 종 · 마이페이지)
+  화면 맨 위 상단 메뉴입니다. (로고 · 주요 메뉴 · 알림 종 · 프로필)
   메뉴를 추가하거나 순서를 바꾸려면 utils/menus.js를 고칩니다. 휴대폰 너비에서는 메뉴를 하단 탭(BottomTabs)이 대신합니다.
-  알림 종과 펼쳐지는 알림 목록은 notification/NotificationMenu.vue가 맡습니다.
-  비회원에게는 알림·마이페이지 대신 로그인·회원가입 버튼을 보여 줍니다.
+  알림 종과 펼쳐지는 알림 목록은 notification/NotificationMenu.vue가 맡고, 프로필 사진과 펼쳐지는 메뉴는 profile/ProfileMenu.vue가 맡습니다.
+  비회원에게는 알림·프로필 대신 로그인·회원가입 버튼을 보여 줍니다.
 -->
 
 <template>
@@ -30,9 +30,7 @@
       <!-- 로그인: 알림 종 + 프로필 -->
       <div v-if="isLoggedIn" class="d-flex align-items-center gap-2">
         <NotificationMenu />
-        <RouterLink to="/mypage" class="profile rounded-circle" aria-label="마이페이지">
-          <UserAvatar v-if="auth.user" :user="auth.user" size="38px" />
-        </RouterLink>
+        <ProfileMenu />
       </div>
 
       <!-- 비회원: 로그인(보던 화면으로 돌아오게, 레시피 목록에서는 내 재료 화면으로) + 회원가입 -->
@@ -59,7 +57,7 @@ import { useRoute } from 'vue-router'
 import { loadMe } from '@/api/auth'
 import { getRefresh } from '@/api/token'
 import NotificationMenu from '@/components/notification/NotificationMenu.vue'
-import UserAvatar from '@/components/profile/UserAvatar.vue'
+import ProfileMenu from '@/components/profile/ProfileMenu.vue'
 import { useAuthStore } from '@/stores/auth'
 import { isMenuActive, MENUS } from '@/utils/menus'
 
@@ -143,12 +141,5 @@ onMounted(async () => {
   .logo {
     margin-right: auto;
   }
-}
-
-/* 프로필 원 (사용자 정보를 받기 전에는 빈 원) */
-.profile {
-  width: 38px;
-  height: 38px;
-  background: var(--color-avatar-bg);
 }
 </style>
