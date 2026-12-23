@@ -108,6 +108,18 @@ const routes = [
         component: () => import('@/views/community/ShareFormView.vue'),
       },
       {
+        // 내 채팅 목록 (COM-10)
+        path: 'community/chats',
+        name: 'chats',
+        component: () => import('@/views/chat/ChatListView.vue'),
+      },
+      {
+        // 나눔 글 1:1 채팅 (COM-10)
+        path: 'community/chats/:id(\\d+)',
+        name: 'chat-room',
+        component: () => import('@/views/chat/ChatRoomView.vue'),
+      },
+      {
         // 게시글 상세 (COM-04)
         path: 'community/posts/:id',
         name: 'post-detail',

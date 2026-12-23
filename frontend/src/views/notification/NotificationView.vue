@@ -96,6 +96,7 @@ function targetLink({ type, id }) {
   if (type === 'post') return { name: 'post-detail', params: { id } }
   if (type === 'user') return { name: 'user-profile', params: { id } }
   if (type === 'follow_request') return { name: 'mypage' }
+  if (type === 'chat_room') return { name: 'chat-room', params: { id } }
   if (type === 'badge') return { name: 'ranking' }
   return null
 }
