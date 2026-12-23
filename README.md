@@ -474,6 +474,7 @@ type(scope): 요약 (#이슈번호)
 - v1 재고 기능 (INV-03~06, 냉장고 그림·상세 서랍·수량·소비기한): v2에서 교체, `v1-final` 태그로 보존
 - 먼저 쓸 재료 공통 함수 (INV-04, 2026-12-21): `select_use_first`·`get_use_first_group_ids`, 비율은 점수 규칙 params
 - v2 컬럼 정리 (#49, 2026-12-21): inventory·captures v1 컬럼 삭제 마이그레이션, 점수 규칙 v2 데이터 마이그레이션(`use_first_ratio`, 폐기·방치 끄기), v1 재고 상세 API·다 씀 판정 삭제, 양념 분류 상수 `ingredients.models.SEASONING_CATEGORY`로 통합
+- 표준 재료 컬럼 정리 (#104, 2026-12-23): 소비기한·수량·보관 위치 컬럼 9개 삭제 마이그레이션, `/ingredients/` 응답과 시드 CSV `default_storage` 열 정리
 - 레시피 목록·검색 (REC-04, 2026-12-21): 메뉴명·재료명·재료 그룹명 검색, 종류·출처 필터, 내 재료 N/M, 보유순 정렬 API와 첫 화면, 비회원 분당 60회 제한
 - 레시피 상세 (REC-03, 2026-12-21): 기본 정보·재료·조리 순서·팁, 재료별 보유 표시(보유 / 없음 / 양념)와 내 재료 N/M, 비회원 제한은 목록과 합산, 요리 완료 화면 주소 `recipe-complete`
 - 레시피 추천 1차 (REC-01, 2026-12-21): 재료 겹침 검색, 세 묶음(먼저 쓸 재료 / 지금 바로 / 하나만 더), 최근 완료·오늘 보여 준 레시피는 뒤로, 추천 요청·노출 저장
@@ -543,7 +544,7 @@ type(scope): 요약 (#이슈번호)
 
 ### 2. P0 백엔드
 - [x] v1 전용 코드 삭제 (#48), inventory·captures 컬럼 삭제·점수 규칙 마이그레이션 (#49)
-- [ ] ingredients 컬럼 삭제 (대영)
+- [x] ingredients 컬럼 삭제 (#104)
 - [x] INV-04 공통 함수 (`get_use_first_group_ids`, `get_owned_group_ids`, `select_use_first`) (#50)
 - [X] INV-04 내 재료 API v2 (`is_use_first`, `category`, `recently_used`) (#50)
 - [x] INV-06 칩 끄기·1건 다 씀·되돌리기, 재료 추가 `group_id`·`event_id` (#52)

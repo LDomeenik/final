@@ -48,9 +48,6 @@ def add_stock(user, group, purchase_date):
     ingredient = Ingredient.objects.create(
         group=group,
         ingredient_name=f"{group.group_name} {user.nickname}",
-        default_storage="fridge",
-        expiry_basis="general",
-        quantity_mode="presence",
     )
     return InventoryItem.objects.create(
         user=user, ingredient=ingredient, purchase_date=purchase_date
