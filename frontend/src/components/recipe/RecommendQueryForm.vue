@@ -13,7 +13,7 @@
         class="form-control"
         :maxlength="MAX_LENGTH"
         aria-label="먹고 싶은 요리 요청"
-        placeholder="예: 매콤한 국물 요리"
+        placeholder="예: 매콤한 국물 요리…"
       />
       <BaseButton type="submit" class="flex-shrink-0" :disabled="searching || text.trim() === ''">
         추천받기

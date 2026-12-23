@@ -1,36 +1,28 @@
 <!--
   내 재료 화면입니다. (INV-04)
-  재고를 분류별 칩으로 보여 주고, 최근 14일 안에 다 쓴 재료는 빈 칩으로 보여 줍니다.
+  재고를 냉장고 그림 안에 분류별 칩으로 보여 주고(FridgeCabinet), 최근 14일 안에 다 쓴 재료는 빈 칩으로 보여 줍니다.
   칩을 누르면 메뉴(1건 다 씀·전부 없음·얼림 표시), 빈 칩을 누르면 오늘 날짜로 다시 넣고, 처리 직후 토스트에서 되돌립니다.
   "캡처로 재료 체크"는 캡처 업로드 화면(INV-01)으로 이동합니다.
   위쪽 탭에서 장보기(REC-08)로 갈 수 있습니다.
   "이 재료로 추천받기"는 추천 모달(REC-01)을 엽니다. 열림 여부는 주소(?recommend=1)에 두어, 상세에서 뒤로 오면 다시 열립니다.
 -->
 <template>
-  <section class="pb-5">
+  <section class="fridge-page">
     <FridgeTabs />
 
     <!-- 머리 영역: 제목 + 버튼 -->
-    <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-3">
+    <div class="head">
       <div>
-        <h1 class="h3 fw-bolder mb-1">지금 냉장고에 있는 재료를 확인해 주세요</h1>
+        <h1 class="mb-1">{{ title }}</h1>
         <p class="text-body-secondary mb-0">
           없어진 재료는 눌러서 빼고, 새로 산 재료는 넣어 주세요.
         </p>
       </div>
-      <div class="d-flex gap-2">
+      <div class="head-actions">
+        <BaseButton variant="outline" @click="isAddOpen = true">재료 넣기</BaseButton>
         <BaseButton variant="outline" :to="{ name: 'capture-upload' }">캡처로 재료 체크</BaseButton>
-        <BaseButton @click="isAddOpen = true">+ 재료 넣기</BaseButton>
       </div>
     </div>
-
-    <!-- 범례 -->
-    <p class="small text-body-secondary mb-3">
-      <span class="legend-dot legend-dot--filled"></span> 있음
-      <span class="legend-dot ms-2"></span> 최근 다 씀 · 넣은 지 오래된 순으로 보여 줘요 · ×2는 같은
-      재료를 두 번 넣었다는 뜻<br />
-      먼저 쓸 재료는 넣은 날짜와 재료마다 다른 보관 기간을 함께 보고 골라요.
-    </p>
 
     <!-- 불러오는 중 -->
     <p v-if="isLoading" class="text-body-secondary py-5 text-center">불러오는 중이에요…</p>
@@ -44,43 +36,36 @@
     </div>
 
     <!-- 재고 없음 (빈 칩도 없을 때) -->
-    <div v-else-if="sections.length === 0" class="card">
+    <div v-else-if="chips.length === 0 && recentlyUsed.length === 0" class="card">
       <div class="card-body text-center py-5">
         <p class="mb-3">캡처 한 장으로 재료를 등록해 보세요.</p>
         <div class="d-flex justify-content-center gap-2">
           <BaseButton :to="{ name: 'capture-upload' }">캡처로 재료 체크</BaseButton>
-          <BaseButton variant="outline" @click="isAddOpen = true">+ 재료 넣기</BaseButton>
+          <BaseButton variant="outline" @click="isAddOpen = true">재료 넣기</BaseButton>
         </div>
       </div>
     </div>
 
-    <!-- 분류별 칩 묶음 -->
-    <div v-else class="d-flex flex-column gap-3">
-      <ChipSection
-        v-for="section in sections"
-        :key="section.category"
-        :section="section"
-        @select="onSelectChip"
-      />
-    </div>
-
-    <!-- 하단 바: 있음 N개 · 먼저 쓸 재료 (재료가 없어도 한 문장 요청으로 추천받을 수 있어 보여 줌) -->
-    <div
-      v-if="!isLoading && !errorMessage"
-      class="summary-bar d-flex flex-wrap align-items-center justify-content-between gap-3 mt-4"
-    >
-      <p class="mb-0">
-        있음 <strong>{{ chips.length }}개</strong>
-        <template v-if="useFirstChips.length > 0">
-          · 먼저 쓸 재료 <strong>{{ useFirstChips.length }}개</strong>
-          <span class="summary-bar__names">
-            ({{ useFirstChips.map((chip) => chip.name).join(' · ') }})
-          </span>
-        </template>
+    <!-- 냉장고 그림 -->
+    <template v-else>
+      <FridgeCabinet :frozen-chips="frozenChips" :sections="sections" @select="onSelectChip" />
+      <p class="small text-body-secondary mt-4 mb-0">
+        넣은 지 오래된 재료부터 보여 줘요. 점선은 최근에 다 쓴 재료이고, 누르면 다시 넣어요.<br />
+        먼저 쓸 재료는 넣은 날짜와 재료마다 다른 보관 기간을 함께 보고 골라요.
       </p>
-      <BaseButton @click="openRecommend">
-        {{ chips.length > 0 ? '이 재료로 추천받기' : '먹고 싶은 요리 추천받기' }}
-      </BaseButton>
+    </template>
+
+    <!-- 하단 바: 먼저 쓸 재료 + 추천받기 (재료가 없어도 한 문장 요청으로 추천받을 수 있어 보여 줌) -->
+    <div v-if="!isLoading && !errorMessage" class="bottom-bar">
+      <div class="bottom-bar-inner">
+        <p v-if="useFirstChips.length > 0" class="use-first mb-0">
+          <strong>먼저 쓸 재료 {{ useFirstChips.length }}개</strong>
+          <span class="use-first-names">{{ useFirstNames }}</span>
+        </p>
+        <BaseButton class="recommend-button" @click="openRecommend">
+          {{ chips.length > 0 ? '이 재료로 추천받기' : '먹고 싶은 요리 추천받기' }}
+        </BaseButton>
+      </div>
     </div>
 
     <AddItemsModal :open="isAddOpen" @close="isAddOpen = false" @saved="onItemsSaved" />
@@ -121,12 +106,12 @@ import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import AddItemsModal from '@/components/fridge/AddItemsModal.vue'
 import ChipMenuModal from '@/components/fridge/ChipMenuModal.vue'
+import FridgeCabinet from '@/components/fridge/FridgeCabinet.vue'
 import FridgeTabs from '@/components/fridge/FridgeTabs.vue'
 import RecommendSection from '@/components/recipe/RecommendSection.vue'
 import { useRecommendationStore } from '@/stores/recommendation'
-import ChipSection from '@/components/fridge/ChipSection.vue'
 import { useToastStore } from '@/stores/toast'
-import { buildChips, buildEmptyChips, buildSections } from '@/utils/chips'
+import { buildChips, buildEmptyChips, buildSections, isAllFrozen } from '@/utils/chips'
 import { todayString, withJosa } from '@/utils/format'
 
 const route = useRoute()
@@ -147,10 +132,23 @@ const menuChip = ref(null) // 메뉴를 연 칩 (닫을 때 지우지 않아야 
 const isProcessing = ref(false) // 칩 처리·되돌리기 중 (두 번 누르기 방지)
 const isRecommendOpen = computed(() => route.query.recommend === '1')
 
-// 칩·분류 묶음 (N일째는 브라우저의 오늘 날짜 기준)
+// 칩 목록 (N일째는 브라우저의 오늘 날짜 기준)
 const chips = computed(() => buildChips(items.value, todayString()))
-const sections = computed(() => buildSections(chips.value, buildEmptyChips(recentlyUsed.value)))
 const useFirstChips = computed(() => chips.value.filter((chip) => chip.isUseFirst))
+const useFirstNames = computed(() => useFirstChips.value.map((chip) => chip.name).join(', '))
+
+// 냉장고 그림의 자리: 모두 얼린 재료는 냉동실, 나머지는 분류별 칸
+const frozenChips = computed(() => chips.value.filter(isAllFrozen))
+const sections = computed(() => {
+  const coldChips = chips.value.filter((chip) => !isAllFrozen(chip))
+  return buildSections(coldChips, buildEmptyChips(recentlyUsed.value))
+})
+
+const title = computed(() => {
+  if (isLoading.value || errorMessage.value) return '내 재료'
+  if (chips.value.length === 0) return '냉장고가 비어 있어요'
+  return `냉장고에 재료 ${chips.value.length}개가 있어요`
+})
 
 // 내 재료 불러오기 (처음·실패 후 다시 시도: 불러오는 중 표시)
 async function load() {
@@ -282,33 +280,93 @@ onMounted(load)
 </script>
 
 <style scoped>
-/* 범례 점: 있음(채운 초록) / 최근 다 씀(테두리) */
-.legend-dot {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  border: 1px solid var(--color-border-strong);
-  vertical-align: -1px;
+/* 마지막 내용이 하단 바에 가리지 않게 */
+.fridge-page {
+  padding-bottom: 64px;
 }
 
-.legend-dot--filled {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
+.head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 26px;
 }
 
-/* 하단 바: 진한 바탕 + 흰 글자 (와이어프레임) */
-.summary-bar {
-  position: sticky;
-  bottom: 16px; /* 스크롤해도 화면 아래에 붙어 있음 */
-  padding: 16px 20px;
-  border-radius: var(--radius-lg);
-  background: #1b2420; /* 하단 바 색 */
-  color: #fff;
+.head-actions {
+  display: flex;
+  gap: 8px;
 }
 
-.summary-bar__names {
-  color: rgba(255, 255, 255, 0.7); /* 먼저 쓸 재료 이름은 조금 흐리게 */
-  font-size: 0.875rem;
+/* 하단 바 안쪽: 본문과 같은 너비 */
+.bottom-bar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  padding: 14px var(--content-padding-x);
+}
+
+.use-first {
+  min-width: 0; /* 이름이 길면 줄이 넘치지 않고 말줄임표로 */
+}
+
+.use-first-names {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recommend-button {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* 휴대폰 너비: 버튼을 가로로 꽉 차게 */
+@media (max-width: 767.98px) {
+  .fridge-page {
+    padding-bottom: 112px;
+  }
+
+  .head {
+    display: block;
+    margin-bottom: 18px;
+  }
+
+  .head-actions {
+    margin-top: 16px;
+  }
+
+  .head-actions > * {
+    flex: 1;
+    padding-right: 8px;
+    padding-left: 8px;
+    font-size: 15px;
+  }
+
+  .bottom-bar-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+    gap: 8px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .use-first {
+    display: flex;
+    gap: 8px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .recommend-button {
+    width: 100%;
+  }
 }
 </style>

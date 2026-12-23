@@ -20,7 +20,7 @@
 
     <!-- 후보 목록: 입력칸에 글자가 있고, 포커스가 있을 때만 -->
     <ul v-if="isOpen && keyword.trim()" class="ingredient-search__list">
-      <li v-if="isSearching" class="ingredient-search__message">찾는 중...</li>
+      <li v-if="isSearching" class="ingredient-search__message">찾는 중…</li>
       <li v-else-if="errorMessage" class="ingredient-search__message">{{ errorMessage }}</li>
       <li v-else-if="!suggestions.length" class="ingredient-search__message">
         {{ emptyText }}
@@ -136,10 +136,11 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 .ingredient-search__input {
   width: 100%;
-  padding: 12px 14px;
+  height: 48px;
+  padding: 0 16px;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
-  font-size: 15px;
+  font-size: 16px; /* 이보다 작으면 아이폰이 입력할 때 화면을 확대함 */
 }
 
 .ingredient-search__input:focus {

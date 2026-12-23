@@ -12,13 +12,34 @@
   box-sizing: border-box;
 }
 
+/* 키보드로 옮긴 요소가 화면 아래에 붙은 바에 가리지 않게 */
+html {
+  scroll-padding-bottom: calc(var(--tabbar-height) + 112px);
+}
+
 /* 페이지 전체 */
 body {
   margin: 0;
-  min-width: 1280px; /* 데스크톱 우선 최소 너비 */
   background: var(--color-bg); /* 페이지 배경 */
   color: var(--color-text); /* 기본 글자색 */
   font-family: var(--font-base); /* 기본 글꼴 */
+  word-break: keep-all; /* 한글을 단어 중간에서 끊지 않음 */
+  overflow-wrap: break-word; /* 띄어쓰기 없이 긴 글자는 칸 안에서 끊음 */
+}
+
+/* 화면 제목 28px, 작은 제목 20px */
+h1,
+h1.h3,
+h1.h4 {
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+  text-wrap: balance; /* 두 줄이 되면 길이를 비슷하게 */
+}
+
+h2,
+h2.h5 {
+  font-size: 1.25rem;
+  letter-spacing: -0.015em;
 }
 
 /* 링크 */
@@ -35,4 +56,101 @@ a:hover {
 button {
   font-family: inherit;
   cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+button,
+a {
+  touch-action: manipulation; /* 두 번 눌러 확대를 막아 바로 반응하게 */
+}
+
+.btn:active {
+  transform: scale(0.98); /* 눌린 느낌 */
+}
+
+/* 키보드로 옮겨 다닐 때 지금 위치를 분명하게 */
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+.btn:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* 화면 아래에 붙는 바: 가장 중요한 버튼 자리 (휴대폰에서는 하단 탭 바로 위) */
+.bottom-bar {
+  position: fixed;
+  right: 0;
+  bottom: var(--tabbar-height);
+  left: 0;
+  z-index: 100;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+/* 화면 끝의 저장·취소 버튼 묶음: 넓은 화면에서는 내용 아래, 휴대폰에서는 화면 아래에 붙음 */
+.action-panel {
+  display: grid;
+  gap: 8px;
+}
+
+/* 로그인할 때 냉장고 안으로 들어가는 효과 (utils/fridgeEntrance.js) */
+.fridge-entrance {
+  position: fixed;
+  inset: 0;
+  z-index: 2000; /* 모든 화면 요소 위 */
+  overflow: hidden;
+  background: var(--color-primary-soft);
+}
+
+.fridge-entrance.is-covered {
+  background: var(--color-bg);
+}
+
+.fridge-entrance video {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* 휴대폰 너비 */
+@media (max-width: 767.98px) {
+  h1,
+  h1.h3,
+  h1.h4 {
+    font-size: 1.5rem;
+  }
+
+  .action-panel {
+    position: fixed;
+    right: 0;
+    bottom: var(--tabbar-height);
+    left: 0;
+    z-index: 100;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 10px 20px;
+    border-top: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  /* 안내 문구는 버튼 위 한 줄 */
+  .action-panel > p {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 기기에서 움직임 줄이기를 켠 경우 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

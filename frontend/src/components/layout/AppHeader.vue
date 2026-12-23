@@ -1,40 +1,27 @@
 <!--
   화면 맨 위 상단 메뉴입니다. (로고 · 주요 메뉴 · 알림 종 · 마이페이지)
-  메뉴를 추가하거나 순서를 바꾸려면 script의 menus 배열을 고칩니다.
+  메뉴를 추가하거나 순서를 바꾸려면 utils/menus.js를 고칩니다. 휴대폰 너비에서는 메뉴를 하단 탭(BottomTabs)이 대신합니다.
   알림 종과 펼쳐지는 알림 목록은 notification/NotificationMenu.vue가 맡습니다.
   비회원에게는 알림·마이페이지 대신 로그인·회원가입 버튼을 보여 줍니다.
 -->
 
 <template>
   <header class="bg-white border-bottom">
-    <div class="header-inner d-flex align-items-center gap-5 mx-auto">
+    <div class="header-inner d-flex align-items-center mx-auto">
       <!-- 로고: 누르면 레시피 화면으로 -->
-      <RouterLink :to="{ name: 'recipes' }" class="d-flex align-items-center gap-2 text-body">
-        <span class="logo-icon d-flex align-items-center justify-content-center bg-primary">
-          <svg
-            width="17"
-            height="17"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#fff"
-            stroke-width="2.2"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <rect x="5" y="2" width="14" height="20" rx="3" />
-            <path d="M5 10h14M9 6v1M9 13v3" />
-          </svg>
-        </span>
-        <span class="fs-5 fw-bolder">냉장고 레시피</span>
+      <RouterLink :to="{ name: 'recipes' }" class="logo d-flex align-items-center gap-2 text-body">
+        <span class="logo-icon" aria-hidden="true"></span>
+        <span class="logo-text" translate="no">Dumb Fridge</span>
       </RouterLink>
 
       <!-- 주요 메뉴: 남는 공간을 차지해서 오른쪽 묶음을 끝으로 밀어냄 (Bootstrap .nav-pills) -->
-      <nav class="nav nav-pills flex-grow-1 gap-1" aria-label="주요 메뉴">
+      <nav class="menus nav nav-pills flex-grow-1 gap-1" aria-label="주요 메뉴">
         <RouterLink
-          v-for="menu in menus"
+          v-for="menu in MENUS"
           :key="menu.to"
           :to="menu.to"
-          :class="['nav-link', { active: isMenuActive(menu.to) }]"
+          :class="['nav-link', { active: isMenuActive(route.path, menu.to) }]"
+          :aria-current="isMenuActive(route.path, menu.to) ? 'page' : undefined"
         >
           {{ menu.label }}
         </RouterLink>
@@ -74,23 +61,10 @@ import { getRefresh } from '@/api/token'
 import NotificationMenu from '@/components/notification/NotificationMenu.vue'
 import UserAvatar from '@/components/profile/UserAvatar.vue'
 import { useAuthStore } from '@/stores/auth'
+import { isMenuActive, MENUS } from '@/utils/menus'
 
 const auth = useAuthStore()
 const route = useRoute()
-
-// 상단 메뉴 (주소는 router/index.js와 맞춰야 함)
-const menus = [
-  { label: '레시피', to: '/recipes' },
-  { label: '내 재료', to: '/fridge' },
-  { label: '커뮤니티', to: '/community' },
-  { label: '랭킹', to: '/ranking' },
-]
-
-// 지금 주소가 이 메뉴 아래인지 (예: /recipes/3 이면 '레시피' 메뉴 선택)
-// router-link-active는 부모·자식 라우트만 보므로, 형제 라우트인 상세 화면을 위해 주소로 직접 판단
-function isMenuActive(to) {
-  return route.path === to || route.path.startsWith(`${to}/`)
-}
 
 // 로그인 여부 (refresh가 있으면 로그인, router 가드와 같은 기준)
 // localStorage는 바뀌어도 화면이 다시 그려지지 않으므로, 주소가 바뀔 때마다 다시 확인 (로그아웃하면 레시피 화면으로 이동함)
@@ -119,16 +93,56 @@ onMounted(async () => {
   padding: 0 var(--content-padding-x);
 }
 
-/* 로고 아이콘 (Bootstrap에 32px 크기 유틸리티가 없어서 여기서 정함) */
-.logo-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
+.logo {
+  margin-right: 28px;
 }
 
-/* 선택된 메뉴는 굵게 (색·배경은 bootstrap.scss의 $nav-pills-*) */
-.nav-link.active {
+/* 로고: 작은 냉장고 (가로줄은 냉동실·냉장실 사이, 세로줄은 손잡이) */
+.logo-icon {
+  position: relative;
+  width: 20px;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--color-fridge);
+}
+
+.logo-icon::before,
+.logo-icon::after {
+  position: absolute;
+  background: #fff;
+  content: '';
+}
+
+.logo-icon::before {
+  top: 8px;
+  right: 0;
+  left: 0;
+  height: 2px;
+}
+
+.logo-icon::after {
+  top: 13px;
+  right: 4px;
+  width: 2px;
+  height: 6px;
+  border-radius: 2px;
+}
+
+.logo-text {
+  font-size: 20px;
   font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+/* 휴대폰 너비: 메뉴는 하단 탭으로 */
+@media (max-width: 767.98px) {
+  .menus {
+    display: none;
+  }
+
+  .logo {
+    margin-right: auto;
+  }
 }
 
 /* 프로필 원 (사용자 정보를 받기 전에는 빈 원) */

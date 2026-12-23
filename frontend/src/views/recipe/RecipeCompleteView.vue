@@ -2,7 +2,8 @@
   요리 완료 확인 화면입니다. (REC-05, 로그인 필요)
   다 쓴 재료를 체크하면 그룹마다 한 건(얼리지 않은 것 중 가장 오래된 건부터)이 내 재료에서 빠지고, 
   결과(점수·이번 주 요리한 날)를 보여 줍니다.
-  - 양념은 요리 한 번에 다 쓰지 않으므로 체크할 수 없음
+  - 왼쪽 냉장고 그림에서 고른 재료를 뺀 뒤 무엇이 남는지 바로 보여 줌
+  - 양념은 요리 한 번에 다 쓰지 않으므로 고를 수 없고 이름만 보여 줌
   - "재료 추가": 레시피에 없지만 같이 쓴 내 재료를 목록에 더함 (화면에서만, 서버는 내 재료 그룹이면 받음)
   - 같은 화면에서 저장을 두 번 눌러도 request_key가 같아 한 번만 저장됨
   - 결과의 "장보기에 담기": 뺀 재료를 골라 장보기 메모(REC-08)에 담음 (자동으로 담지 않음)
@@ -10,7 +11,7 @@
   - "피드에 자랑하기": 자랑 글 작성 화면(COM-02)으로 완료 기록 번호를 넘김
 -->
 <template>
-  <section class="complete-page mx-auto">
+  <section :class="['complete-page mx-auto', { 'is-picking': isPicking }]">
     <!-- 불러오는 중 / 실패 -->
     <p v-if="isLoading" class="text-body-secondary text-center py-5" role="status">
       재료를 불러오는 중이에요.
@@ -24,7 +25,7 @@
     <template v-else-if="result">
       <div class="text-center mb-4">
         <p class="small text-body-secondary mb-1">{{ preview.recipe_name }}</p>
-        <h1 class="h3 fw-bolder mb-2">요리 완료!</h1>
+        <h1 class="mb-2">요리를 완료했어요</h1>
         <p class="fw-bold mb-1">{{ result.message }}</p>
         <!-- 점수가 있으면 크게, 없으면 작은 회색 글자 -->
         <p v-if="result.score.delta" class="display-6 fw-bolder text-primary mb-0">
@@ -37,11 +38,7 @@
       </div>
 
       <!-- 이 요리로 받은 뱃지 -->
-      <div
-        v-for="badge in result.badges_earned"
-        :key="badge.code"
-        class="card border-primary rounded-4 mb-3"
-      >
+      <div v-for="badge in result.badges_earned" :key="badge.code" class="card mb-3">
         <div class="card-body d-flex align-items-center gap-3 p-3">
           <BadgeIcon :icon="badge.icon" />
           <div class="flex-grow-1">
@@ -74,7 +71,7 @@
 
       <!-- 이번에 다 쓴 재료 -->
       <template v-if="result.consumed.length">
-        <h2 class="h6 fw-bold mb-2">내 재료에서 뺐어요</h2>
+        <h2 class="mb-2">내 재료에서 뺐어요</h2>
         <ul class="list-group mb-2">
           <li
             v-for="row in result.consumed"
@@ -94,7 +91,7 @@
       </template>
 
       <div class="d-grid gap-2">
-        <BaseButton :to="{ name: 'fridge' }">내 재료 보기</BaseButton>
+        <BaseButton size="lg" :to="{ name: 'fridge' }">내 재료 보기</BaseButton>
         <BaseButton
           variant="soft"
           :to="{ name: 'post-new', query: { completion_id: result.completion_id } }"
@@ -126,72 +123,105 @@
     </template>
 
     <!-- 완료 확인 -->
-    <template v-else>
-      <p class="small text-body-secondary mb-1">{{ preview.recipe_name }}</p>
-      <h1 class="h4 fw-bolder mb-1">다 쓴 재료를 골라 주세요</h1>
-      <p class="text-body-secondary mb-4">체크한 재료는 가장 먼저 넣은 1건이 내 재료에서 빠져요.</p>
+    <div v-else class="columns">
+      <!-- 왼쪽: 고른 재료를 뺀 뒤의 냉장고 -->
+      <aside aria-labelledby="after-title">
+        <h2 id="after-title" class="mb-1">요리하고 난 냉장고</h2>
+        <p class="text-body-secondary mb-3">양념을 빼고 재료 {{ remainingCount }}개가 남아요</p>
+        <MiniFridge :freezer="fridgeItems.freezer" :cold="fridgeItems.cold" />
+      </aside>
 
-      <p v-if="rows.length === 0" class="text-body-secondary bg-body-tertiary rounded-4 p-3 mb-3">
-        이 레시피 재료 중 내 재료에 있는 것이 없어요.
-      </p>
-      <ul v-else class="list-group mb-3">
-        <li v-for="row in rows" :key="row.group_id" class="list-group-item">
-          <div class="form-check d-flex align-items-center gap-2 mb-0">
+      <!-- 오른쪽: 다 쓴 재료 고르기 -->
+      <div class="pick">
+        <p class="text-body-secondary mb-1">{{ preview.recipe_name }}</p>
+        <h1 class="mb-1">다 쓴 재료의 통을 비워 주세요</h1>
+        <p class="text-body-secondary mb-0">누른 재료는 가장 먼저 넣은 1건이 냉장고에서 빠져요.</p>
+
+        <p v-if="potRows.length === 0" class="mt-4 mb-0">
+          이 레시피 재료 중 내 재료에 있는 것이 없어요.
+        </p>
+        <div class="pots">
+          <!-- 반찬통 하나 = 재료 하나 (체크하면 뚜껑이 열림) -->
+          <label
+            v-for="row in potRows"
+            :key="row.group_id"
+            class="pot"
+            :style="{ '--lid': potLid(row) }"
+          >
             <input
-              :id="`used-${row.group_id}`"
               v-model="checkedIds"
-              :value="row.group_id"
-              :disabled="row.is_seasoning || isSaving"
-              class="form-check-input mt-0"
               type="checkbox"
+              class="visually-hidden"
+              :value="row.group_id"
+              :disabled="isSaving"
             />
-            <label :for="`used-${row.group_id}`" class="form-check-label d-flex flex-grow-1 gap-2">
-              <span class="fw-bold">{{ row.group_name }}</span>
-              <span v-if="row.amount_text" class="small text-body-secondary">{{
-                row.amount_text
-              }}</span>
-              <span v-if="row.is_added" class="badge rounded-pill text-bg-light border">추가</span>
-              <span class="small text-body-secondary ms-auto">{{ rowNote(row) }}</span>
-            </label>
-          </div>
-        </li>
-      </ul>
+            <span class="pot-lid"></span>
+            <span class="pot-body">
+              <span class="pot-name">{{ row.group_name }}</span>
+              <span v-if="row.amount_text" class="pot-note">{{ row.amount_text }}</span>
+              <span v-if="checkedIds.includes(row.group_id)" class="pot-done">다 썼어요</span>
+              <template v-else>
+                <span class="pot-note">{{ rowNote(row) }}</span>
+                <span v-if="row.lot_cnt >= 2" class="pot-note">
+                  {{ row.lot_cnt - 1 }}건 더 있어요
+                </span>
+              </template>
+            </span>
+          </label>
 
-      <!-- 재료 추가: 레시피에 없는 내 재료 (양념 제외) -->
-      <div class="mb-4">
-        <BaseButton
-          v-if="!isAddOpen"
-          variant="outline"
-          size="sm"
-          :disabled="extraChips.length === 0 || isSaving"
-          @click="isAddOpen = true"
-        >
-          + 재료 추가
-        </BaseButton>
-        <template v-else>
+          <!-- 재료 추가: 레시피에 없는 내 재료 (양념 제외) -->
+          <button
+            v-if="extraChips.length > 0"
+            type="button"
+            class="pot pot-add"
+            :aria-expanded="isAddOpen"
+            :disabled="isSaving"
+            @click="isAddOpen = !isAddOpen"
+          >
+            <span class="pot-body">같이 쓴<br />재료 추가</span>
+          </button>
+        </div>
+
+        <div v-if="isAddOpen" class="mt-4">
           <p class="small fw-bold mb-2">같이 쓴 내 재료를 눌러 주세요</p>
           <div class="d-flex flex-wrap gap-2">
-            <button
+            <BaseButton
               v-for="chip in extraChips"
               :key="chip.groupId"
-              type="button"
-              class="btn btn-sm btn-white rounded-pill"
+              variant="outline"
+              size="sm"
               @click="addExtra(chip)"
             >
               {{ chip.name }}
-            </button>
-            <span v-if="extraChips.length === 0" class="small text-body-secondary">
-              더할 수 있는 재료가 없어요
-            </span>
+            </BaseButton>
           </div>
-        </template>
-      </div>
+        </div>
 
-      <div class="d-grid gap-2">
-        <BaseButton :disabled="isSaving" @click="save">{{ saveLabel }}</BaseButton>
-        <BaseButton variant="outline" :to="detailLink" :disabled="isSaving">취소</BaseButton>
+        <p v-if="seasoningNames" class="seasoning">
+          <strong>{{ seasoningNames }}</strong>
+          <span>양념은 계속 남아 있어요</span>
+        </p>
+
+        <div class="action-panel mt-md-4">
+          <p class="mb-0" aria-live="polite">
+            <template v-if="checkedNames">
+              냉장고에서 빠져요: <strong>{{ checkedNames }}</strong>
+            </template>
+            <template v-else>아직 고른 재료가 없어요</template>
+          </p>
+          <BaseButton size="lg" :disabled="isSaving" @click="save">{{ saveLabel }}</BaseButton>
+          <BaseButton
+            class="cancel-button"
+            variant="outline"
+            size="lg"
+            :to="detailLink"
+            :disabled="isSaving"
+          >
+            취소
+          </BaseButton>
+        </div>
       </div>
-    </template>
+    </div>
   </section>
 </template>
 
@@ -203,10 +233,11 @@ import { fetchInventory } from '@/api/inventory'
 import { completeRecipe, fetchCompletionPreview } from '@/api/recipes'
 import BadgeIcon from '@/components/badge/BadgeIcon.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
+import MiniFridge from '@/components/fridge/MiniFridge.vue'
 import CompletionCancelModal from '@/components/recipe/CompletionCancelModal.vue'
 import AddToShoppingButton from '@/components/shopping/AddToShoppingButton.vue'
 import { useToastStore } from '@/stores/toast'
-import { buildChips, daysSince } from '@/utils/chips'
+import { buildChips, daysSince, isAllFrozen, lidColor } from '@/utils/chips'
 import { formatDateTime, todayString } from '@/utils/format'
 
 const route = useRoute()
@@ -241,6 +272,59 @@ const checkedIds = ref([]) // 체크한 group_id
 // 목록: 레시피 재료 줄 + 추가한 줄
 const rows = computed(() => [...preview.value.ingredients, ...addedRows.value])
 
+// 고를 수 있는 재료(반찬통)와, 이름만 보여 줄 양념
+const potRows = computed(() => rows.value.filter((row) => !row.is_seasoning))
+const seasoningNames = computed(() => {
+  const names = []
+  for (const row of rows.value) {
+    if (row.is_seasoning) names.push(row.group_name)
+  }
+  return names.join(', ')
+})
+
+const checkedNames = computed(() => {
+  const names = []
+  for (const row of potRows.value) {
+    if (checkedIds.value.includes(row.group_id)) names.push(row.group_name)
+  }
+  return names.join(', ')
+})
+
+// 완료 확인 화면을 보고 있는지 (두 칸으로 넓게 씀)
+const isPicking = computed(() => !isLoading.value && !errorMessage.value && !result.value)
+
+// 왼쪽 냉장고: 고른 재료는 한 건 뺀 모습으로 (양념은 뺌)
+const fridgeItems = computed(() => {
+  const freezer = []
+  const cold = []
+  for (const chip of myChips.value) {
+    if (chip.isSeasoning) continue
+    const isFrozen = isAllFrozen(chip)
+    const item = {
+      key: chip.groupId,
+      name: chip.name,
+      note: `${chip.days}일째`,
+      lid: lidColor(chip.category, isFrozen),
+    }
+    if (checkedIds.value.includes(chip.groupId)) {
+      const left = chip.count - 1
+      item.state = left > 0 ? 'less' : 'out'
+      item.note = left > 0 ? `${left}건 남아요` : '다 썼어요'
+    }
+    if (isFrozen) freezer.push(item)
+    else cold.push(item)
+  }
+  return { freezer, cold }
+})
+
+const remainingCount = computed(() => {
+  let count = 0
+  for (const item of [...fridgeItems.value.freezer, ...fridgeItems.value.cold]) {
+    if (item.state !== 'out') count += 1
+  }
+  return count
+})
+
 // "재료 추가" 후보: 목록에 없는 내 재료 (양념은 체크할 수 없으므로 뺌)
 const extraChips = computed(() => {
   const shown = new Set(rows.value.map((row) => row.group_id))
@@ -249,7 +333,7 @@ const extraChips = computed(() => {
 
 // 아무것도 체크하지 않으면 "재료 처리 없이 완료"임을 버튼 글자로 확인받음
 const saveLabel = computed(() => {
-  if (isSaving.value) return '저장하는 중...'
+  if (isSaving.value) return '저장하는 중…'
   if (checkedIds.value.length === 0) return '재료 처리 없이 완료'
   return `재료 ${checkedIds.value.length}개 다 썼어요`
 })
@@ -292,12 +376,15 @@ async function load() {
   }
 }
 
-// 줄 오른쪽 안내: "넣은 지 N일째" (다 씀 처리될 건 기준), 여러 건이면 "· N건 더 있음"
+// 통 안의 안내: 다 씀 처리될 건의 날짜 기준
 function rowNote(row) {
-  if (row.is_seasoning) return '양념 · 계속 있음'
-  const days = `넣은 지 ${daysSince(row.oldest_purchase_date, todayString())}일째`
-  if (row.lot_cnt >= 2) return `${days} · ${row.lot_cnt - 1}건 더 있음`
-  return days
+  return `넣은 지 ${daysSince(row.oldest_purchase_date, todayString())}일째`
+}
+
+// 통 뚜껑 색 (내 재료 칩의 분류를 따름)
+function potLid(row) {
+  const chip = myChips.value.find((item) => item.groupId === row.group_id)
+  return chip ? lidColor(chip.category, isAllFrozen(chip)) : lidColor('', false)
 }
 
 // "재료 추가": 칩을 목록 줄 모양으로 바꿔 더하고 바로 체크
@@ -348,5 +435,193 @@ function makeRequestKey() {
 <style scoped>
 .complete-page {
   max-width: 560px;
+}
+
+.complete-page.is-picking {
+  max-width: 1120px;
+}
+
+/* 왼쪽 냉장고, 오른쪽 재료 고르기 */
+.columns {
+  display: grid;
+  grid-template-columns: minmax(280px, 400px) minmax(0, 1fr);
+  align-items: start;
+  gap: 56px;
+}
+
+/* 반찬통: 세 개씩 유리 선반 위에 */
+.pots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 60px 0; /* 뚜껑이 열릴 자리 */
+  margin-top: 56px;
+}
+
+.pot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0 11px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 통 아래 선반 */
+.pot::after {
+  position: absolute;
+  right: 0;
+  bottom: -8px;
+  left: 0;
+  height: 8px;
+  background: var(--color-glass);
+  content: '';
+}
+
+.pot-lid {
+  display: block;
+  height: 15px;
+  margin: 0 -4px;
+  border-radius: 7px 7px 3px 3px;
+  background: var(--lid);
+  transform-origin: 4% 100%;
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.pot-body {
+  display: block;
+  flex: 1;
+  min-height: 126px;
+  padding: 16px;
+  border: 1.5px solid var(--color-border-strong);
+  border-width: 0 1.5px;
+  background: var(--color-surface);
+  transition: background-color 0.2s;
+}
+
+.pot-name,
+.pot-note,
+.pot-done {
+  display: block;
+}
+
+.pot-name {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.pot-note {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pot-done {
+  margin-top: 6px;
+  color: var(--color-primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  .pot:hover .pot-body {
+    background: var(--color-surface-muted);
+  }
+}
+
+/* 고른 재료: 뚜껑이 열리고 통이 살구색으로 */
+.pot input:checked ~ .pot-lid {
+  transform: translateY(-9px) rotate(-9deg);
+}
+
+.pot input:checked ~ .pot-body {
+  background: var(--color-primary-soft);
+}
+
+.pot:has(input:focus-visible) .pot-body {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* 재료 추가: 점선 통 */
+.pot-add {
+  justify-content: flex-end;
+}
+
+.pot-add .pot-body {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border: 1.5px dashed var(--color-border-strong);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background: none;
+  color: var(--color-text-sub);
+  font-weight: 600;
+  text-align: center;
+}
+
+/* 양념 */
+.seasoning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 30px 0 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.seasoning strong {
+  padding: 5px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--color-butter);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+/* 휴대폰 너비: 재료 고르기 먼저, 냉장고는 아래로 */
+@media (max-width: 767.98px) {
+  .complete-page.is-picking {
+    padding-bottom: 116px;
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
+  }
+
+  .pick {
+    order: -1;
+  }
+
+  .pots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 48px 0;
+    margin-top: 44px;
+  }
+
+  .pot-body {
+    min-height: 112px;
+    padding: 13px 14px;
+  }
+
+  .pot-name {
+    font-size: 17px;
+  }
+
+  .cancel-button {
+    order: -1;
+    padding: 0 18px;
+  }
+
+  .action-panel p {
+    order: -2;
+    overflow: hidden;
+    font-size: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 </style>

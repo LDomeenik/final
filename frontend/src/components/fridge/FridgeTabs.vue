@@ -3,17 +3,17 @@
   장보기 옆에는 살 것의 개수를 보여 줍니다. (REC-08)
 -->
 <template>
-  <ul class="nav nav-underline mb-4" aria-label="내 재료 메뉴">
-    <li v-for="tab in tabs" :key="tab.name" class="nav-item">
-      <RouterLink
-        :to="{ name: tab.name }"
-        :class="['nav-link', { active: route.name === tab.name }]"
-        :aria-current="route.name === tab.name ? 'page' : undefined"
-      >
-        {{ tab.label }}
-      </RouterLink>
-    </li>
-  </ul>
+  <nav class="tabs" aria-label="내 재료 메뉴">
+    <RouterLink
+      v-for="tab in tabs"
+      :key="tab.name"
+      :to="{ name: tab.name }"
+      :class="['tab', { active: route.name === tab.name }]"
+      :aria-current="route.name === tab.name ? 'page' : undefined"
+    >
+      {{ tab.label }}
+    </RouterLink>
+  </nav>
 </template>
 
 <script setup>
@@ -36,3 +36,40 @@ const tabs = computed(() => {
   ]
 })
 </script>
+
+<style scoped>
+/* 회색 바탕 안에서 고른 탭만 흰색 */
+.tabs {
+  display: inline-flex;
+  margin-bottom: 24px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--color-surface-muted);
+}
+
+.tab {
+  padding: 8px 18px;
+  border-radius: 9px;
+  color: var(--color-text-muted);
+  font-weight: 600;
+  text-align: center;
+}
+
+.tab.active {
+  background: var(--color-surface);
+  box-shadow: 0 1px 2px rgb(37 34 30 / 12%);
+  color: var(--color-text);
+}
+
+@media (max-width: 767.98px) {
+  .tabs {
+    display: flex;
+    margin-bottom: 20px;
+  }
+
+  .tab {
+    flex: 1;
+    padding: 10px 0;
+  }
+}
+</style>

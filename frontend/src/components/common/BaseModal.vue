@@ -1,5 +1,5 @@
 <!--
-  화면 가운데에 뜨는 공통 모달(창)입니다. (Bootstrap .modal 모양, 열고 닫기는 Vue가 관리)
+  화면 가운데에 뜨는 공통 모달(창)입니다. 휴대폰 너비에서는 화면 아래에서 올라옵니다. (Bootstrap .modal 모양, 열고 닫기는 Vue가 관리)
   확인 창, 재료 넣기 창, 안내 창 등에 사용합니다.
   open이 true면 열리고, 바깥(어두운 배경)을 누르거나 Esc를 누르면 close 이벤트를 보냅니다.
 
@@ -130,5 +130,65 @@ onBeforeUnmount(() => {
 .base-modal-enter-from .modal-dialog,
 .base-modal-leave-to .modal-dialog {
   transform: translateY(12px); /* 살짝 아래에서 올라옴 */
+}
+
+/* 창 안에서 끝까지 스크롤해도 뒤 화면이 움직이지 않게 */
+.modal,
+.modal-body {
+  overscroll-behavior: contain;
+}
+
+/* 닫기 버튼: 누르기 쉬운 44px */
+.btn-close {
+  width: 44px;
+  height: 44px;
+  margin: -10px -10px -10px auto;
+  padding: 0;
+}
+
+/* 휴대폰 너비: 화면 아래에 붙는 창, 버튼은 가로로 꽉 차게 */
+@media (max-width: 767.98px) {
+  .modal-dialog {
+    align-items: flex-end;
+    max-width: none;
+    min-height: 100%;
+    margin: 0;
+  }
+
+  .modal-dialog-scrollable {
+    height: 100%;
+  }
+
+  .modal-dialog-scrollable .modal-content {
+    max-height: 92%;
+  }
+
+  .modal-content {
+    border-radius: 24px 24px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .modal-header {
+    padding: 20px 20px 0;
+  }
+
+  .modal-body {
+    padding: 20px;
+  }
+
+  .modal-footer {
+    flex-wrap: nowrap;
+    padding: 0 20px 20px;
+  }
+
+  .modal-footer > :deep(*) {
+    flex: 1;
+    margin: 0;
+  }
+
+  .base-modal-enter-from .modal-dialog,
+  .base-modal-leave-to .modal-dialog {
+    transform: translateY(48px);
+  }
 }
 </style>

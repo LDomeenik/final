@@ -240,4 +240,15 @@ onBeforeUnmount(() => {
 .panel-more:hover {
   background: var(--color-surface-muted);
 }
+
+/* 휴대폰 너비: 화면 너비에 맞춰 상단 메뉴 바로 아래에 */
+@media (max-width: 767.98px) {
+  .panel {
+    position: fixed;
+    top: calc(var(--header-height) + 8px);
+    right: 12px;
+    left: 12px;
+    width: auto;
+  }
+}
 </style>

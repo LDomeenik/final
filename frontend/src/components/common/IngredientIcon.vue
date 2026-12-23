@@ -44,8 +44,8 @@ const firstLetter = computed(() => props.name.charAt(0))
   justify-content: center;
   flex-shrink: 0; /* 좁은 칸에서도 찌그러지지 않게 */
   border-radius: 50%; /* 동그라미 */
-  background: var(--color-primary-soft); /* 동그라미 색 */
-  color: var(--color-primary-dark); /* 글자 색 */
+  background: var(--color-surface-muted); /* 동그라미 색 */
+  color: var(--color-text-sub); /* 글자 색 */
   font-weight: 700;
 }
 
