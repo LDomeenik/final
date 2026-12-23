@@ -420,6 +420,8 @@ async function save() {
       used_up_group_ids: checkedIds.value,
       confirm_without_inventory: checkedIds.value.length === 0,
     })
+    // 아래쪽 버튼을 눌러도 결과는 맨 위(점수)부터 보이게 함
+    window.scrollTo({ top: 0, behavior: 'instant' })
   } catch (error) {
     toast.show(error.message || '저장하지 못했어요.', { type: 'warning' })
     // 다른 탭에서 재고가 바뀐 경우: 목록을 새로 불러와 다시 고르게 함 (저장은 되돌려졌으므로 같은 키를 써도 됨)
