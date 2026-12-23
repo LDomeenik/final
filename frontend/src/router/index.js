@@ -160,14 +160,14 @@ const routes = [
         name: 'score-history',
         component: () => import('@/views/mypage/ScoreHistoryView.vue'),
       },
+      {
+        // 없는 주소 (상단 메뉴로 다른 화면에 갈 수 있게 이 틀 안에 둠, 비회원도 볼 수 있음)
+        path: ':pathMatch(.*)*',
+        name: 'not-found',
+        component: () => import('@/views/common/NotFoundView.vue'),
+        meta: { requiresAuth: false },
+      },
     ],
-  },
-
-  // 없는 주소
-  {
-    path: '/:pathMatch(.*)*',
-    name: 'not-found',
-    component: () => import('@/views/common/NotFoundView.vue'),
   },
 ]
 
