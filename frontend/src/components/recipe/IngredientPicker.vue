@@ -11,7 +11,7 @@
         v-for="chip in shownChoices"
         :key="chip.groupId"
         type="button"
-        :class="['btn btn-sm rounded-pill', isSelected(chip) ? 'btn-deep' : 'btn-white']"
+        class="btn btn-sm btn-choice"
         :aria-pressed="isSelected(chip)"
         :disabled="!isSelected(chip) && selectedIds.length >= MAX_COUNT"
         @click="toggle(chip)"

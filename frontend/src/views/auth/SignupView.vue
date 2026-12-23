@@ -128,10 +128,7 @@
                 :value="cuisine"
                 autocomplete="off"
               />
-              <label
-                :for="`cuisine-${cuisine}`"
-                class="btn btn-sm btn-outline-primary rounded-pill"
-              >
+              <label :for="`cuisine-${cuisine}`" class="btn btn-sm btn-choice">
                 {{ cuisine }}
               </label>
             </template>

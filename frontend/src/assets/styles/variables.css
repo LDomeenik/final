@@ -13,6 +13,11 @@
   --color-fridge-light: #ff8a78; /* 냉장고 윗면 빛 */
   --color-fridge-dark: #b22a1b; /* 냉장고 아랫면 그림자 */
 
+  --color-tube: #ecebea; /* 점수 그래프의 빈 관 (bootstrap.scss의 $progress-bg와 같은 색) */
+  --color-primary-dim: #e6988c; /* 흐린 메인 색: 내 재료 토글의 홈, 보조 버튼의 옆면 */
+  --color-on-dim: #6b1a10; /* 흐린 메인 색 위의 글자 (대비 5.2) */
+  --color-liquid: #f4b5a6; /* 점수 그래프에서 지난 날의 액체 */
+
   /* 배경·면 */
   --color-bg: var(--bs-body-bg); /* 페이지 배경 (bootstrap.scss의 $body-bg) */
   --color-surface: #ffffff; /* 카드·헤더 */

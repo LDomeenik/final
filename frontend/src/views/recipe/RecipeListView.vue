@@ -43,7 +43,7 @@
         v-for="type in DISH_TYPES"
         :key="type.label"
         type="button"
-        :class="['btn btn-sm rounded-pill', isSelected(type) ? 'btn-deep' : 'btn-white']"
+        class="btn btn-sm btn-choice"
         :aria-pressed="isSelected(type)"
         @click="selectType(type)"
       >

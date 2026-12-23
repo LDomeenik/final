@@ -34,9 +34,3 @@ defineProps({
   isFull: { type: Boolean, default: false },
 })
 </script>
-
-<style scoped>
-.progress {
-  height: 10px;
-}
-</style>

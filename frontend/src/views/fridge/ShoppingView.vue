@@ -77,7 +77,7 @@
                 v-for="group in shopping.data.rebuy_groups"
                 :key="group.group_id"
                 type="button"
-                class="btn btn-white btn-sm rounded-pill"
+                class="btn btn-white btn-sm"
                 :disabled="isSaving"
                 :aria-label="`${group.group_name} 장보기에 담기`"
                 @click="addGroup(group.group_id)"
