@@ -40,7 +40,7 @@ const emit = defineEmits(['select'])
 
 <style scoped>
 .title {
-  margin-bottom: 12px;
+  margin-bottom: 4px;
   color: var(--color-text-muted);
   font-size: 13px;
   font-weight: 600;
@@ -50,8 +50,14 @@ const emit = defineEmits(['select'])
 .chips {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px 10px;
+  row-gap: 10px;
+
+  /* 줄마다 재료 그림 바로 아래에 유리 선반 (88px 그림 + 6px 선반, 한 줄은 칩 154px + 간격 10px) */
+  background: repeating-linear-gradient(
+    transparent 0 88px,
+    var(--shelf-color, var(--color-glass)) 88px 94px,
+    transparent 94px 164px
+  );
 }
 
 .empty {

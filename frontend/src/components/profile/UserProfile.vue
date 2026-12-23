@@ -12,10 +12,10 @@
   </p>
 
   <div v-else>
-    <div class="card mb-4">
-      <div class="card-body d-flex align-items-start gap-3 p-4">
+    <div class="mb-5">
+      <div class="head">
         <UserAvatar :user="profile" size="72px" />
-        <div class="flex-grow-1">
+        <div class="info">
           <h1 class="h4 fw-bolder text-break mb-1">{{ profile.nickname }}</h1>
           <p v-if="profile.region" class="small text-body-secondary mb-1">
             {{ profile.region.sido_name }} {{ profile.region.sigungu_name }}
@@ -60,7 +60,7 @@
       <!-- 받은 뱃지 (여러 번 받은 뱃지는 횟수도) -->
       <ul
         v-if="profile.badges.length > 0"
-        class="list-unstyled d-flex flex-wrap gap-3 border-top px-4 py-3 mb-0"
+        class="list-unstyled d-flex flex-wrap gap-3 mt-4 mb-0"
         aria-label="받은 뱃지"
       >
         <li
@@ -86,7 +86,7 @@
         v-for="tab in BOARDS"
         :key="tab.value"
         type="button"
-        :class="['btn btn-sm rounded-pill', board === tab.value ? 'btn-primary' : 'btn-white']"
+        :class="['btn btn-sm rounded-pill', board === tab.value ? 'btn-deep' : 'btn-white']"
         :aria-pressed="board === tab.value"
         @click="board = tab.value"
       >
@@ -196,6 +196,29 @@ defineExpose({ reload })
 </script>
 
 <style scoped>
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.info {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 휴대폰 너비: 버튼을 아래 줄로 내려 닉네임 자리를 넓힘 */
+@media (max-width: 767.98px) {
+  .head {
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+
+  .head > .btn {
+    width: 100%;
+  }
+}
+
 .count-button {
   min-height: 32px;
   padding: 0;

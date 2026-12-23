@@ -55,9 +55,9 @@ const index = ref(0) // 지금 보여 주는 사진
 .post-image {
   display: block;
   width: 100%;
-  aspect-ratio: 1;
+  aspect-ratio: 4 / 3;
   object-fit: contain;
-  background: var(--color-avatar-bg);
+  background: var(--color-surface-muted);
 }
 
 .slide-button {

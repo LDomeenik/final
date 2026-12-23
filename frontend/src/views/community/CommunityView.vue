@@ -3,53 +3,57 @@
   고른 범위와 탭은 주소(?scope=following&type=brag)에 두어 새로고침해도 남고, 아래로 내리면 다음 10개를 이어서 불러옵니다.
 -->
 <template>
-  <section class="feed mx-auto">
-    <CommunityHeader :write-link="{ name: 'post-new' }" />
+  <section class="community-layout has-aside">
+    <CommunityHeader :write-link="{ name: 'post-new' }">
+      <!-- 글 종류 -->
+      <div class="types scroll-row d-flex gap-2" role="group" aria-label="글 종류">
+        <button
+          v-for="tab in TABS"
+          :key="tab.label"
+          type="button"
+          :class="['btn btn-sm rounded-pill', isSelected(tab) ? 'btn-deep' : 'btn-white']"
+          :aria-pressed="isSelected(tab)"
+          @click="selectTab(tab)"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+    </CommunityHeader>
 
-    <!-- 글 종류 탭 -->
-    <div class="d-flex gap-2 mb-3" role="group" aria-label="글 종류">
-      <button
-        v-for="tab in TABS"
-        :key="tab.label"
-        type="button"
-        :class="['btn btn-sm rounded-pill', isSelected(tab) ? 'btn-primary' : 'btn-white']"
-        :aria-pressed="isSelected(tab)"
-        @click="selectTab(tab)"
+    <div class="center">
+      <!-- 글 목록 -->
+      <ul class="feed list-unstyled mb-5">
+        <li v-for="post in posts" :key="post.post_id">
+          <FeedCard :post="post" @like="updateLike(post, $event)" />
+        </li>
+      </ul>
+
+      <!-- 목록 아래 상태: 실패 / 불러오는 중 / 글 없음 / 마지막 -->
+      <div v-if="errorMessage" class="alert alert-danger" role="alert">
+        <p class="mb-2">{{ errorMessage }}</p>
+        <BaseButton variant="outline" size="sm" @click="loadMore">다시 불러오기</BaseButton>
+      </div>
+      <p v-else-if="loading" class="text-body-secondary text-center py-4" role="status">
+        글을 불러오는 중이에요.
+      </p>
+      <p
+        v-else-if="posts.length === 0"
+        class="text-body-secondary text-center py-5 mb-0"
+        role="status"
       >
-        {{ tab.label }}
-      </button>
+        {{
+          route.query.scope === 'following'
+            ? '팔로우한 사람의 글이 아직 없어요. 전체 글에서 마음에 드는 사람을 팔로우해 보세요.'
+            : '아직 올라온 글이 없어요'
+        }}
+      </p>
+      <p v-else-if="!hasNext" class="small text-body-secondary text-center mb-0">마지막 글이에요</p>
+
+      <!-- 화면에 들어오면 다음 글을 불러오는 자리 -->
+      <div ref="bottom" aria-hidden="true"></div>
     </div>
 
-    <!-- 글 목록 -->
-    <ul class="list-unstyled d-grid gap-4 mb-4">
-      <li v-for="post in posts" :key="post.post_id">
-        <FeedCard :post="post" @like="updateLike(post, $event)" />
-      </li>
-    </ul>
-
-    <!-- 목록 아래 상태: 실패 / 불러오는 중 / 글 없음 / 마지막 -->
-    <div v-if="errorMessage" class="alert alert-danger" role="alert">
-      <p class="mb-2">{{ errorMessage }}</p>
-      <BaseButton variant="outline" size="sm" @click="loadMore">다시 불러오기</BaseButton>
-    </div>
-    <p v-else-if="loading" class="text-body-secondary text-center py-4" role="status">
-      글을 불러오는 중이에요.
-    </p>
-    <p
-      v-else-if="posts.length === 0"
-      class="text-body-secondary text-center py-5 mb-0"
-      role="status"
-    >
-      {{
-        route.query.scope === 'following'
-          ? '팔로우한 사람의 글이 아직 없어요. 전체 글에서 마음에 드는 사람을 팔로우해 보세요.'
-          : '아직 올라온 글이 없어요'
-      }}
-    </p>
-    <p v-else-if="!hasNext" class="small text-body-secondary text-center mb-0">마지막 글이에요</p>
-
-    <!-- 화면에 들어오면 다음 글을 불러오는 자리 -->
-    <div ref="bottom" aria-hidden="true"></div>
+    <CommunityAside v-if="isWide" class="aside" />
   </section>
 </template>
 
@@ -59,6 +63,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { fetchFeed } from '@/api/community'
 import BaseButton from '@/components/common/BaseButton.vue'
+import CommunityAside from '@/components/community/CommunityAside.vue'
 import CommunityHeader from '@/components/community/CommunityHeader.vue'
 import FeedCard from '@/components/community/FeedCard.vue'
 
@@ -71,6 +76,10 @@ const TABS = [
   { label: '자랑', value: 'brag' },
   { label: '레시피', value: 'recipe' },
 ]
+
+// 오른쪽 동네 소식은 자리가 있는 넓은 화면에서만 불러옴
+// shortcut: 처음 열 때의 너비만 봄, 창 크기를 바꾸는 사용이 많아지면 change 이벤트로 바꾸기
+const isWide = window.matchMedia('(min-width: 992px)').matches
 
 const posts = ref([])
 const nextCursor = ref(null) // 다음 글을 부를 때 보낼 값
@@ -160,8 +169,50 @@ function selectTab(tab) {
 </script>
 
 <style scoped>
-/* 인스타그램처럼 한 줄에 카드 하나 */
-.feed {
-  max-width: 560px;
+/* 한 줄에 글 하나, 사진이 너무 커지지 않는 너비로 */
+.center {
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+}
+
+.feed > li + li {
+  margin-top: 64px;
+}
+
+@media (min-width: 992px) {
+  /* 왼쪽 메뉴 안에서는 화면 끝까지 늘리지 않음 */
+  .types {
+    gap: 6px !important;
+    margin: 0;
+    padding: 0;
+  }
+
+  .aside {
+    position: sticky;
+    top: calc(var(--header-height) + 37px); /* 처음 놓인 자리와 같은 높이 */
+    align-self: start;
+  }
+}
+
+@media (max-width: 991.98px) {
+  .types {
+    margin-bottom: 24px;
+  }
+
+  /* 창을 줄이면 자리가 없으므로 숨김 */
+  .aside {
+    display: none;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .center {
+    max-width: none;
+  }
+
+  .feed > li + li {
+    margin-top: 44px;
+  }
 }
 </style>

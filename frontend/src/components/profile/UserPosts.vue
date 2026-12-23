@@ -73,7 +73,7 @@ async function load() {
 .post-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  gap: 4px;
 }
 
 /* 대표 사진: 정사각형으로 자름 */
@@ -81,9 +81,8 @@ async function load() {
   display: block;
   width: 100%;
   aspect-ratio: 1;
-  border-radius: 8px;
   object-fit: cover;
   overflow: hidden;
-  background: var(--color-avatar-bg);
+  background: var(--color-butter);
 }
 </style>

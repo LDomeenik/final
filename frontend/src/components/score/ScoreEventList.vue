@@ -32,10 +32,6 @@ defineProps({
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 0;
-}
-
-.event-row + .event-row {
-  border-top: 1px solid var(--color-border);
+  padding: 8px 0;
 }
 </style>

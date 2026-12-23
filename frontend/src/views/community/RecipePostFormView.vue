@@ -18,7 +18,7 @@
     </template>
 
     <form v-else class="card" @submit.prevent="submit">
-      <div class="card-body d-grid gap-4 p-4">
+      <div class="card-body d-grid gap-4">
         <!-- 1. 기본 정보 -->
         <div>
           <label for="recipe-name" class="form-label">메뉴명</label>

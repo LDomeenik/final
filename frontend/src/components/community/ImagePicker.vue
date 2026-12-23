@@ -44,7 +44,7 @@
     />
 
     <p class="small text-body-secondary mb-0">
-      {{ images.length }}/{{ max }}장 · jpg, png, webp, 한 장에 {{ maxMb }}MB 이하
+      {{ images.length }}/{{ max }}장, jpg, png, webp, 한 장에 {{ maxMb }}MB 이하
     </p>
     <p v-if="errorMessage" class="small text-danger mb-0" role="alert">{{ errorMessage }}</p>
   </div>
@@ -136,7 +136,7 @@ function remove(target) {
   height: 112px;
   border-radius: var(--bs-border-radius);
   object-fit: cover;
-  background: var(--color-avatar-bg);
+  background: var(--color-surface-muted);
 }
 
 .add-tile {

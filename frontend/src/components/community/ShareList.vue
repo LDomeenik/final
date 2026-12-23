@@ -6,11 +6,11 @@
 -->
 <template>
   <div>
-    <ul v-if="posts.length > 0" class="list-unstyled card mb-3">
-      <li v-for="post in posts" :key="post.post_id" class="share-row">
+    <ul v-if="posts.length > 0" class="shares list-unstyled mb-4">
+      <li v-for="post in posts" :key="post.post_id">
         <RouterLink
           :to="{ name: 'post-detail', params: { id: post.post_id } }"
-          class="d-flex gap-3 p-3 text-body"
+          :class="['share text-body', { 'is-done': post.trade_status === 'done' }]"
         >
           <img
             v-if="post.thumbnail_url"
@@ -19,27 +19,21 @@
             loading="lazy"
             class="thumbnail"
           />
-          <span
-            v-else
-            class="thumbnail d-flex align-items-center justify-content-center small text-body-secondary"
-          >
-            사진 없음
-          </span>
-          <span class="flex-grow-1 d-flex flex-column gap-1">
-            <span :class="['fw-bold text-break', { done: post.trade_status === 'done' }]">
-              {{ post.title }}
+          <span v-else class="thumbnail no-photo">사진 없음</span>
+          <span class="text">
+            <span class="title">{{ post.title }}</span>
+            <span class="meta">
+              {{ post.region.sido_name }} {{ post.region.sigungu_name }}
+              <time :datetime="post.created_at">{{ formatDateTime(post.created_at) }}</time>
             </span>
-            <span class="small text-body-secondary">
-              {{ post.region.sido_name }} {{ post.region.sigungu_name }} ·
-              {{ formatDateTime(post.created_at) }}
-            </span>
-            <span class="d-flex align-items-center gap-2 small mt-auto">
+            <span class="state">
               <span :class="['badge', findOption(TRADE_STATUSES, post.trade_status).badge]">
                 {{ findOption(TRADE_STATUSES, post.trade_status).label }}
               </span>
               <span>{{ findOption(SHARE_TYPES, post.share_type).label }}</span>
-              <span class="ms-auto text-body-secondary">
-                관심 {{ post.interest_cnt }} · 댓글 {{ post.comment_cnt }}
+              <span class="counts">
+                <span>관심 {{ post.interest_cnt }}</span>
+                <span>댓글 {{ post.comment_cnt }}</span>
               </span>
             </span>
           </span>
@@ -106,21 +100,99 @@ async function load() {
 </script>
 
 <style scoped>
-.share-row + .share-row {
-  border-top: 1px solid var(--bs-border-color);
+/* 놓인 칸의 너비에 맞춰 한 줄에 들어가는 만큼 */
+.shares {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 44px 24px;
+}
+
+.share {
+  display: block;
 }
 
 .thumbnail {
-  flex: none;
-  width: 96px;
-  height: 96px;
-  border-radius: 8px;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
   object-fit: cover;
   background: var(--color-surface-muted);
 }
 
+.no-photo {
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.text {
+  display: block;
+  margin-top: 12px;
+}
+
+.title {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.counts {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--color-text-muted);
+}
+
 /* 거래가 끝난 글은 흐리게 */
-.done {
-  color: var(--bs-secondary-color);
+.is-done .title {
+  color: var(--color-text-muted);
+}
+
+.is-done .thumbnail {
+  opacity: 0.55;
+}
+
+/* 휴대폰 너비: 작은 사진 옆에 글 */
+@media (max-width: 767.98px) {
+  .shares {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .share {
+    display: grid;
+    grid-template-columns: 108px minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .text {
+    display: flex;
+    flex-direction: column;
+    margin-top: 0;
+  }
+
+  .state {
+    margin-top: auto;
+  }
 }
 </style>

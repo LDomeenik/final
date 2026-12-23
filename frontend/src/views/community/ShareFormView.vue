@@ -17,7 +17,7 @@
     </template>
 
     <form v-else class="card" @submit.prevent="submit">
-      <div class="card-body d-grid gap-4 p-4">
+      <div class="card-body d-grid gap-4">
         <p class="alert alert-info small py-2 mb-0">나눔 글은 비공개 계정이어도 모두에게 보여요.</p>
 
         <!-- 연결할 내 재료 (작성할 때만) -->
@@ -31,7 +31,7 @@
           >
             <option :value="null">연결 안 함</option>
             <option v-for="item in items" :key="item.item_id" :value="item.item_id">
-              {{ item.ingredient.ingredient_name }} · {{ item.purchase_date }}에 넣음
+              {{ item.ingredient.ingredient_name }}, {{ item.purchase_date }}에 넣음
             </option>
           </select>
           <p id="share-item-help" class="small text-body-secondary mt-1 mb-0">

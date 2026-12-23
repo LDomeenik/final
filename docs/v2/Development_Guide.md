@@ -396,7 +396,7 @@ type(scope): 요약 (#이슈번호)
 - access 토큰은 메모리(Pinia), refresh 토큰은 localStorage (401 처리 규칙은 API 명세 0.1)
 - 시각은 `2026-11-27 11:34`, 날짜는 `2026-11-27` 형식으로 표시 (공통 함수 사용)
 - **공통 함수**: 날짜·시각·금액·조사는 `utils/format.js` (`formatDate`, `formatDateTime`, `formatPrice`, `withJosa`, `todayString`: 오늘 날짜 `YYYY-MM-DD`, 로컬 시간 기준), 냉장고 칸·보관 위치 이름은 `utils/fridge.js` (`ZONES`, `getZoneLabel`, `getStorageLabel`), 내 재료 칩 묶기·정렬은 utils/chips.js (`buildChips`, `buildEmptyChips`, `buildSections`, `daysSince`: 넣은 날 = 1일째, `isSeasoning`)
-- 데스크톱 화면 우선으로 작성하고, 모바일 대응은 이후 확장 (화면 설계 문서 기준)
+- 너비 1280px와 360px에서 모두 가로 스크롤 없이 보이게 작성 (767px 이하는 휴대폰 화면, 하단 탭)
 
 ---
 

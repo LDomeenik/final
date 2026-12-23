@@ -38,10 +38,10 @@
     <section
       v-if="isOpen"
       id="notification-panel"
-      class="panel card shadow overflow-hidden"
+      class="panel shadow overflow-hidden"
       aria-label="최근 알림"
     >
-      <div class="d-flex align-items-center justify-content-between border-bottom px-3 py-2">
+      <div class="d-flex align-items-center justify-content-between px-3 py-2">
         <h2 class="h6 fw-bolder mb-0">알림</h2>
         <button
           type="button"
@@ -70,7 +70,7 @@
           최근 30일 동안 받은 알림이 없어요
         </p>
         <ul v-else class="list-unstyled mb-0">
-          <li v-for="row in rows" :key="row.notification_id" class="panel-row">
+          <li v-for="row in rows" :key="row.notification_id">
             <NotificationRow :row="row" @moved="close" />
           </li>
         </ul>
@@ -78,7 +78,7 @@
 
       <RouterLink
         :to="{ name: 'notifications' }"
-        class="panel-more border-top text-center fw-bold"
+        class="panel-more d-block text-center fw-bold"
         @click="close"
       >
         알림 전체 보기
@@ -221,16 +221,14 @@ onBeforeUnmount(() => {
   right: 0;
   z-index: 1000;
   width: 380px;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
 }
 
 /* 알림이 많으면 이 안에서만 스크롤 */
 .panel-list {
   max-height: 420px;
   overflow-y: auto;
-}
-
-.panel-row + .panel-row {
-  border-top: 1px solid var(--color-border);
 }
 
 .panel-more {

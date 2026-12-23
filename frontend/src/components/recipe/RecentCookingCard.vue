@@ -5,7 +5,7 @@
 -->
 <template>
   <div v-if="completions.length > 0" class="card mb-4">
-    <div class="card-body p-4">
+    <div class="card-body">
       <h2 class="h5 fw-bolder mb-1">최근 완료한 요리</h2>
       <p class="small text-body-secondary mb-2">잘못 완료한 요리는 24시간 안에 취소할 수 있어요.</p>
       <ul class="list-group list-group-flush">
@@ -22,7 +22,7 @@
               {{ completion.recipe_name }}
             </RouterLink>
             <span class="small text-body-secondary">
-              {{ formatDateTime(completion.created_at) }} 완료 ·
+              {{ formatDateTime(completion.created_at) }} 완료,
               {{ formatDateTime(completion.revertible_until) }}까지 취소 가능
             </span>
           </span>

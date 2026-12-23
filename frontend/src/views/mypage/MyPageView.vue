@@ -7,40 +7,44 @@
     <p v-if="errorMessage" class="alert alert-warning" role="alert">{{ errorMessage }}</p>
 
     <UserProfile v-if="auth.user" :key="profileKey" ref="profile" :user-id="auth.user.id">
-      <WeeklyScoreCard />
-      <RecentCookingCard @cancelled="profileKey += 1" />
-      <FollowRequests :key="requestsKey" @changed="profile.reload()" />
+      <div class="panels">
+        <WeeklyScoreCard />
+        <div>
+          <RecentCookingCard @cancelled="profileKey += 1" />
+          <FollowRequests :key="requestsKey" @changed="profile.reload()" />
 
-      <!-- 공개 설정은 내 정보 전체를 받은 뒤에 (로그인 직후의 사용자 정보에는 공개 여부가 없음) -->
-      <div v-if="isLoaded" class="card mb-4">
-        <div class="card-body p-4">
-          <h2 class="h5 fw-bolder mb-3">계정 공개</h2>
-          <div class="form-check form-switch">
-            <input
-              id="is-public"
-              class="form-check-input"
-              type="checkbox"
-              role="switch"
-              :checked="auth.user.is_public"
-              :disabled="saving"
-              aria-describedby="is-public-help"
-              @click.prevent="onSwitch"
-            />
-            <label class="form-check-label fw-bold" for="is-public">공개 계정</label>
+          <!-- 공개 설정은 내 정보 전체를 받은 뒤에 (로그인 직후의 사용자 정보에는 공개 여부가 없음) -->
+          <div v-if="isLoaded" class="card mb-4">
+            <div class="card-body">
+              <h2 class="h5 fw-bolder mb-3">계정 공개</h2>
+              <div class="form-check form-switch">
+                <input
+                  id="is-public"
+                  class="form-check-input"
+                  type="checkbox"
+                  role="switch"
+                  :checked="auth.user.is_public"
+                  :disabled="saving"
+                  aria-describedby="is-public-help"
+                  @click.prevent="onSwitch"
+                />
+                <label class="form-check-label fw-bold" for="is-public">공개 계정</label>
+              </div>
+              <p id="is-public-help" class="small text-body-secondary mt-2 mb-0">
+                {{
+                  auth.user.is_public
+                    ? '누구나 내 피드 글과 점수를 볼 수 있어요.'
+                    : '승인한 팔로워만 내 피드 글과 점수를 볼 수 있어요.'
+                }}
+              </p>
+            </div>
           </div>
-          <p id="is-public-help" class="small text-body-secondary mt-2 mb-0">
-            {{
-              auth.user.is_public
-                ? '누구나 내 피드 글과 점수를 볼 수 있어요.'
-                : '승인한 팔로워만 내 피드 글과 점수를 볼 수 있어요.'
-            }}
-          </p>
         </div>
       </div>
     </UserProfile>
 
-    <div class="card mt-4">
-      <div class="card-body p-4">
+    <div class="card mt-5">
+      <div class="card-body">
         <h2 class="h5 fw-bolder mb-3">계정</h2>
         <div class="d-flex flex-wrap gap-2">
           <BaseButton variant="outline" size="sm" @click="isPasswordOpen = true">
@@ -155,6 +159,24 @@ async function onLogout() {
 
 <style scoped>
 .mypage {
-  max-width: 640px;
+  max-width: 960px;
+}
+
+/* 넓은 화면: 점수는 왼쪽, 최근 요리와 공개 설정은 오른쪽 */
+.panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 56px;
+  margin-bottom: 24px;
+}
+
+.panels .card {
+  margin-bottom: 40px !important;
+}
+
+@media (max-width: 767.98px) {
+  .panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

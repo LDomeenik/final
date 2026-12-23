@@ -3,10 +3,10 @@
   작성자, 대표 사진, 소진 배지, 본문 일부, 연결된 레시피, 좋아요·댓글 수를 보여 줍니다.
 -->
 <template>
-  <article class="card overflow-hidden">
-    <AuthorLine :author="post.author" :created-at="post.created_at" class="p-3" />
+  <article>
+    <AuthorLine :author="post.author" :created-at="post.created_at" class="mb-2" />
 
-    <!-- 사진과 본문을 누르면 상세로 (사진이 없으면 같은 크기의 빈칸) -->
+    <!-- 사진을 누르면 상세로 (사진이 없으면 같은 크기의 칸에 본문을 크게) -->
     <RouterLink :to="detailLink">
       <img
         v-if="post.thumbnail_url"
@@ -15,37 +15,33 @@
         loading="lazy"
         class="feed-image"
       />
-      <div v-else class="feed-image"></div>
+      <p v-else class="feed-image feed-note">{{ post.content_preview }}</p>
     </RouterLink>
 
-    <div class="card-body">
-      <CompletionBadge :badge="post.completion_badge" class="mb-2" />
-      <RouterLink
-        v-if="post.content_preview"
-        :to="detailLink"
-        class="feed-content d-block text-body mb-2"
-      >
-        {{ post.content_preview }}
-      </RouterLink>
-      <RouterLink
-        v-if="post.recipe"
-        :to="{ name: 'recipe-detail', params: { id: post.recipe.recipe_id } }"
-        class="small fw-bold"
-      >
-        레시피 보기 · {{ post.recipe.recipe_name }}
-      </RouterLink>
-      <div class="like-row d-flex align-items-center gap-2 mt-2">
-        <LikeButton
-          :target-id="post.post_id"
-          :liked="post.is_liked"
-          :count="post.like_cnt"
-          @change="emit('like', $event)"
-        />
-        <RouterLink :to="detailLink" class="small text-body-secondary">
-          댓글 {{ post.comment_cnt }}
-        </RouterLink>
-      </div>
+    <div class="actions">
+      <LikeButton
+        :target-id="post.post_id"
+        :liked="post.is_liked"
+        :count="post.like_cnt"
+        @change="emit('like', $event)"
+      />
+      <RouterLink :to="detailLink" class="comments">댓글 {{ post.comment_cnt }}</RouterLink>
+      <CompletionBadge :badge="post.completion_badge" class="ms-auto" />
     </div>
+    <RouterLink
+      v-if="post.content_preview && post.thumbnail_url"
+      :to="detailLink"
+      class="feed-content text-body"
+    >
+      {{ post.content_preview }}
+    </RouterLink>
+    <RouterLink
+      v-if="post.recipe"
+      :to="{ name: 'recipe-detail', params: { id: post.recipe.recipe_id } }"
+      class="small fw-bold"
+    >
+      {{ post.recipe.recipe_name }} 레시피 보기
+    </RouterLink>
   </article>
 </template>
 
@@ -71,23 +67,62 @@ const detailLink = computed(() => ({
 </script>
 
 <style scoped>
-/* 대표 사진: 정사각형으로 자름 */
+/* 대표 사진: 글까지 한눈에 들어오게 가로로 긴 비율로 자름 */
 .feed-image {
   display: block;
   width: 100%;
-  aspect-ratio: 1;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-md);
   object-fit: cover;
-  background: var(--color-avatar-bg);
+  background: var(--color-surface-muted);
 }
 
-/* 본문의 줄바꿈을 그대로 보여 주고, 긴 영문·주소는 카드 안에서 끊음 */
-.feed-content {
+/* 사진 없는 글: 메모지처럼 본문을 보여 줌 */
+.feed-note {
+  overflow: hidden;
+  margin: 0;
+  padding: 24px;
+  background: var(--color-butter);
+  color: var(--color-text);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.6;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
-/* 버튼 안쪽 여백만큼 왼쪽으로 당겨 본문과 줄을 맞춤 */
-.like-row {
-  margin-left: -8px;
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 2px -8px; /* 버튼 안쪽 여백만큼 당겨 사진과 줄을 맞춤 */
+}
+
+.comments {
+  padding: 8px 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* 본문은 두 줄까지 (전체는 상세에서) */
+.feed-content {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* 휴대폰 너비: 사진을 화면 끝까지, 정사각형으로 */
+@media (max-width: 767.98px) {
+  .feed-image {
+    width: calc(100% + var(--content-padding-x) * 2);
+    max-width: none;
+    aspect-ratio: 1;
+    margin: 0 calc(var(--content-padding-x) * -1);
+    border-radius: 0;
+  }
 }
 </style>

@@ -28,7 +28,7 @@
       </div>
     </div>
 
-    <ul v-if="rows.length > 0" class="list-unstyled card overflow-hidden mb-3">
+    <ul v-if="rows.length > 0" class="list-unstyled mb-3">
       <li
         v-for="row in rows"
         :key="row.notification_id"
@@ -163,14 +163,16 @@ async function removeAll() {
   max-width: 640px;
 }
 
-.notification-row + .notification-row {
-  border-top: 1px solid var(--bs-border-color);
-}
-
 /* 알림(남는 너비) + 삭제 버튼 */
 .notification-row {
   display: flex;
   align-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+
+.notification-row + .notification-row {
+  margin-top: 4px;
 }
 
 .notification-row:hover {

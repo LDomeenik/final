@@ -16,19 +16,19 @@
       <p v-if="!recipe.is_active" class="alert alert-warning" role="alert">삭제된 레시피예요</p>
 
       <!-- 머리 영역: 이미지 + 기본 정보 -->
-      <div class="row g-4 mb-4">
-        <div class="col-5">
+      <div class="top">
+        <div>
           <!-- 이미지가 없으면 같은 크기의 빈칸 -->
           <img
             v-if="recipe.image_url"
             :src="recipe.image_url"
             :alt="recipe.recipe_name"
-            class="main-image rounded-4"
+            class="main-image"
           />
-          <div v-else class="main-image rounded-4"></div>
+          <div v-else class="main-image"></div>
         </div>
 
-        <div class="col-7 d-flex flex-column">
+        <div class="d-flex flex-column">
           <h1 class="h3 fw-bolder mb-2">{{ recipe.recipe_name }}</h1>
           <p class="text-body-secondary mb-2">{{ info }}</p>
           <!-- 사용자가 공유한 레시피만 -->
@@ -41,7 +41,7 @@
           </RouterLink>
           <!-- 비회원은 total_cnt가 null이라 표시하지 않음 -->
           <p v-if="recipe.total_cnt" class="fw-bold mb-0">
-            내 재료 {{ recipe.owned_cnt }}/{{ recipe.total_cnt }}
+            재료 {{ recipe.total_cnt }}개 중 {{ recipe.owned_cnt }}개가 냉장고에 있어요
           </p>
           <!-- 추천에서 들어온 경우만 -->
           <p v-if="recipe.recommendation" class="recommend-reason rounded-3 px-3 py-2 mt-3 mb-0">
@@ -49,57 +49,63 @@
           </p>
 
           <!-- 삭제된 레시피는 요리 완료를 할 수 없음 -->
-          <div v-if="recipe.is_active" class="mt-auto">
-            <BaseButton @click="complete">요리 완료</BaseButton>
+          <div v-if="recipe.is_active" class="complete">
+            <BaseButton size="lg" @click="complete">요리 완료</BaseButton>
           </div>
         </div>
       </div>
 
-      <!-- 재료 -->
-      <h2 class="h5 fw-bold mb-3">재료</h2>
-      <p v-if="recipe.ingredients.length === 0" class="text-body-secondary mb-4">
-        재료 정보가 없어요
-      </p>
-      <ul v-else class="list-group mb-4">
-        <li
-          v-for="item in recipe.ingredients"
-          :key="item.recipe_ingredient_id"
-          class="list-group-item d-flex align-items-center gap-2"
-        >
-          <span class="fw-bold">{{ item.ingredient_name }}</span>
-          <span class="small text-body-secondary">{{ item.amount_text }}</span>
-          <span v-if="getBadge(item)" :class="['badge rounded-pill ms-auto', getBadge(item).style]">
-            {{ getBadge(item).label }}
-          </span>
-        </li>
-      </ul>
-
-      <!-- 조리 순서 -->
-      <h2 class="h5 fw-bold mb-3">조리 순서</h2>
-      <p v-if="recipe.steps.length === 0" class="text-body-secondary mb-4">
-        조리 순서 정보가 없어요
-      </p>
-      <ol v-else class="list-unstyled mb-4">
-        <li v-for="step in recipe.steps" :key="step.order" class="d-flex gap-3 mb-3">
-          <img
-            v-if="step.image_url"
-            :src="step.image_url"
-            alt=""
-            loading="lazy"
-            class="step-image rounded-3"
-          />
-          <p class="mb-0">
-            <span class="fw-bold">{{ step.order }}.</span>
-            {{ step.text }}
+      <div class="columns">
+        <div>
+          <!-- 재료 -->
+          <h2 class="h5 fw-bold mb-3">재료</h2>
+          <p v-if="recipe.ingredients.length === 0" class="text-body-secondary mb-4">
+            재료 정보가 없어요
           </p>
-        </li>
-      </ol>
+          <ul v-else class="ingredients list-unstyled mb-0">
+            <li
+              v-for="item in recipe.ingredients"
+              :key="item.recipe_ingredient_id"
+              class="ingredient"
+            >
+              <span class="fw-bold">{{ item.ingredient_name }}</span>
+              <span class="small text-body-secondary">{{ item.amount_text }}</span>
+              <span v-if="getBadge(item)" :class="['owned', getBadge(item).style]">
+                {{ getBadge(item).label }}
+              </span>
+            </li>
+          </ul>
+        </div>
 
-      <!-- 조리 팁 (없는 레시피도 있음) -->
-      <template v-if="recipe.tip">
-        <h2 class="h5 fw-bold mb-3">조리 팁</h2>
-        <p class="mb-0">{{ recipe.tip }}</p>
-      </template>
+        <div>
+          <!-- 조리 순서 -->
+          <h2 class="h5 fw-bold mb-3">조리 순서</h2>
+          <p v-if="recipe.steps.length === 0" class="text-body-secondary mb-4">
+            조리 순서 정보가 없어요
+          </p>
+          <ol v-else class="list-unstyled mb-4">
+            <li v-for="step in recipe.steps" :key="step.order" class="step">
+              <img
+                v-if="step.image_url"
+                :src="step.image_url"
+                alt=""
+                loading="lazy"
+                class="step-image"
+              />
+              <p class="mb-0">
+                <span class="fw-bold">{{ step.order }}.</span>
+                {{ step.text }}
+              </p>
+            </li>
+          </ol>
+
+          <!-- 조리 팁 (없는 레시피도 있음) -->
+          <template v-if="recipe.tip">
+            <h2 class="h5 fw-bold mb-3">조리 팁</h2>
+            <p class="mb-0">{{ recipe.tip }}</p>
+          </template>
+        </div>
+      </div>
     </template>
   </section>
 </template>
@@ -120,7 +126,7 @@ const recipe = ref(null)
 const loading = ref(true)
 const errorMessage = ref('')
 
-// 이름 아래 한 줄: 요리 종류 · 조리 방법 · 인분 · 출처 (값이 없는 항목은 뺌)
+// 이름 아래 한 줄: 요리 종류, 조리 방법, 인분, 출처 (값이 없는 항목은 뺌)
 const info = computed(() => {
   const source = recipe.value.source === 'public' ? '공공 레시피' : recipe.value.author
   const parts = [
@@ -129,7 +135,7 @@ const info = computed(() => {
     `${recipe.value.servings}인분`,
     source,
   ]
-  return parts.filter(Boolean).join(' · ')
+  return parts.filter(Boolean).join(', ')
 })
 
 // 주소의 레시피 번호가 바뀔 때마다 다시 불러옴 (처음 열 때 포함)
@@ -162,9 +168,9 @@ function recordClick() {
 // 비회원(owned_status가 null)과 물·육수류(unknown)는 표시하지 않고, 양념은 보유 여부와 관계없이 "양념"
 function getBadge(item) {
   if (!item.owned_status || item.owned_status === 'unknown') return null
-  if (item.is_seasoning) return { label: '양념', style: 'text-bg-light border' }
-  if (item.owned_status === 'owned') return { label: '보유', style: 'text-bg-primary' }
-  return { label: '없음', style: 'text-bg-secondary' }
+  if (item.is_seasoning) return { label: '양념', style: 'is-seasoning' }
+  if (item.owned_status === 'owned') return { label: '있어요', style: 'is-owned' }
+  return { label: '없어요', style: 'is-missing' }
 }
 
 function complete() {
@@ -184,23 +190,114 @@ function complete() {
 </script>
 
 <style scoped>
-/* 대표 이미지: 크기가 달라도 같은 높이로 자름 */
+/* 큰 사진과 기본 정보 */
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 48px;
+  margin-bottom: 56px;
+}
+
+/* 대표 이미지: 크기가 달라도 같은 비율로 자름 */
 .main-image {
   width: 100%;
-  height: 280px;
+  aspect-ratio: 3 / 2;
   object-fit: cover;
-  background: var(--color-avatar-bg);
+  background: var(--color-surface-muted);
 }
 
 .recommend-reason {
   background: var(--color-primary-soft);
 }
 
+.complete {
+  margin-top: auto;
+  padding-top: 24px;
+}
+
+/* 재료는 왼쪽, 조리 순서는 오른쪽 */
+.columns {
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  gap: 64px;
+}
+
+.ingredient {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 0;
+}
+
+/* 냉장고에 있는지: 빨강은 경고로 읽혀서 쓰지 않음 */
+.owned {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 2px 9px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.is-owned {
+  background: #dcebe4;
+  color: #2f5c33;
+}
+
+.is-seasoning {
+  background: var(--color-butter);
+}
+
+.is-missing {
+  color: var(--color-text-muted);
+}
+
+.step {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 24px;
+  line-height: 1.65;
+}
+
 /* 조리 순서 이미지: 글이 길어도 줄어들지 않게 크기 고정 */
 .step-image {
   flex-shrink: 0;
-  width: 160px;
-  height: 110px;
+  width: 200px;
+  height: 140px;
   object-fit: cover;
+}
+
+/* 휴대폰 너비 */
+@media (max-width: 767.98px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    margin-bottom: 36px;
+  }
+
+  .main-image {
+    width: calc(100% + var(--content-padding-x) * 2);
+    max-width: none;
+    margin: -20px calc(var(--content-padding-x) * -1) 0;
+    aspect-ratio: 5 / 4;
+  }
+
+  .complete .btn {
+    width: 100%;
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
+  }
+
+  .step {
+    gap: 14px;
+  }
+
+  .step-image {
+    width: 112px;
+    height: 84px;
+  }
 }
 </style>
