@@ -5,6 +5,8 @@
   - 같은 주문으로 보이면(possible_duplicate_order) 방금 넣은 재료를 취소할지 물어봄
   - 이미 저장한 캡처는 등록된 품목을 잠그고, 빠뜨린 품목만 골라 추가 (add-items)
   - 넣기로 한 재료는 옆의 작은 냉장고(MiniFridge)에 바로 들어가 보임
+  - 여러 장을 올렸으면 주소의 batch 순서대로 한 장씩 확인 (/captures/12?batch=12,13,14)
+    앞 캡처에서 이미 넣은 상품은 체크를 끈 채로 시작 (긴 주문을 나눠 찍으면 겹치기 때문)
   - 새로고침해도 GET /captures/{id}/로 다시 그림
 -->
 <template>
@@ -18,6 +20,9 @@
     </div>
 
     <template v-else>
+      <p v-if="batchIds.length > 1" class="fw-bold text-primary mb-1" role="status">
+        캡처 {{ batchIds.length }}장 중 {{ batchIndex + 1 }}번째
+      </p>
       <h1 class="mb-1">
         {{ canEdit && hasItems ? '냉장고에 넣을 재료를 확인해 주세요' : '캡처에서 읽은 재료' }}
       </h1>
@@ -50,7 +55,8 @@
             v-else-if="canEdit && hasItems && !capture.purchase_date"
             class="small text-body-secondary mt-2 mb-0"
           >
-            주문일을 찾지 못해 오늘로 넣었어요. 다르면 바꿔 주세요.
+            주문일을 찾지 못해 {{ isDateFromEarlier ? '앞 캡처의 구매일로' : '오늘로' }} 넣었어요.
+            다르면 바꿔 주세요.
           </p>
 
           <!-- 인식 실패: 다시 시도 -->
@@ -118,10 +124,11 @@
               :class="{ 'back-button': showSave }"
               variant="outline"
               size="lg"
-              :to="{ name: 'fridge' }"
+              :to="nextLink ?? { name: 'fridge' }"
+              :replace="nextLink !== null"
               :disabled="isSaving"
             >
-              {{ canEdit && showSave ? '나중에 하기' : '내 재료로' }}
+              {{ backLabel }}
             </BaseButton>
           </div>
         </div>
@@ -152,7 +159,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { addCaptureItems, confirmCapture, fetchCapture, retryCapture } from '@/api/captures'
@@ -176,15 +183,32 @@ const PLATFORM_LABELS = {
 const route = useRoute()
 const router = useRouter()
 const toast = useToastStore()
-const captureId = Number(route.params.id)
+const captureId = computed(() => Number(route.params.id))
 const today = todayString()
+
+// 함께 올린 캡처 번호 (한 장이면 빈 배열)
+const batchIds = computed(() => {
+  const ids = String(route.query.batch ?? '')
+    .split(',')
+    .map(Number)
+    .filter((id) => Number.isInteger(id) && id > 0)
+  return ids.includes(captureId.value) ? ids : []
+})
+const batchIndex = computed(() => batchIds.value.indexOf(captureId.value))
+
+// 다음에 확인할 캡처의 주소 (마지막이거나 한 장이면 null)
+const nextLink = computed(() => {
+  const id = batchIds.value[batchIndex.value + 1]
+  return id ? { name: 'capture-review', params: { id }, query: route.query } : null
+})
 
 // 서버 응답
 const capture = ref(null)
+const earlierCaptures = ref([]) // 함께 올린 캡처 중 앞에서 저장한 것
 
 // 사용자가 고치는 값 (저장할 때 한 번에 보냄)
 const purchaseDate = ref('')
-const rows = ref([]) // [{ id, productName, isIncluded, isRegistered, isFrozen, choice }]
+const rows = ref([]) // [{ id, productName, isIncluded, isRegistered, isFrozen, isOverlap, isUnmatched, choice }]
 
 // 화면 상태
 const isLoading = ref(true)
@@ -219,10 +243,23 @@ const canSave = computed(() => {
 const saveLabel = computed(() => {
   const count = newRows.value.length
   if (isSaving.value) return '저장하는 중…'
+  if (nextLink.value && !isConfirmed.value) {
+    return count > 0 ? `재료 ${count}개 넣고 다음 캡처로` : '넣을 재료 없이 다음 캡처로'
+  }
   if (isConfirmed.value)
     return count > 0 ? `재료 ${count}개 추가로 넣기` : '추가할 재료를 골라 주세요'
   return count > 0 ? `재료 ${count}개 넣기` : '넣을 재료 없이 마치기'
 })
+
+const backLabel = computed(() => {
+  if (nextLink.value) return showSave.value ? '건너뛰기' : '다음 캡처로'
+  return canEdit.value && showSave.value ? '나중에 하기' : '내 재료로'
+})
+
+// 구매일을 못 읽어서 앞 캡처의 구매일로 시작했는지 (한 주문을 나눠 찍은 경우)
+const isDateFromEarlier = computed(
+  () => !capture.value.purchase_date && earlierCaptures.value.length > 0,
+)
 
 // 작은 냉장고에 보여 줄 재료 (같은 재료를 여러 개 사도 그림은 하나)
 const fridgeItems = computed(() => {
@@ -237,32 +274,68 @@ const fridgeItems = computed(() => {
   return { freezer: [...freezer.values()], cold: [...cold.values()] }
 })
 
-onMounted(async () => {
+// 다음 캡처로 넘어가면 같은 화면에서 번호만 바뀌므로, 번호가 바뀔 때마다 처음부터 불러옴
+watch(captureId, load, { immediate: true })
+
+async function load() {
+  const id = captureId.value
+  if (!id) return // 다른 화면으로 떠나는 중 (주소에 번호가 없음)
+
+  isLoading.value = true
+  loadError.value = ''
+  saveError.value = ''
+  dateError.value = ''
+  rowErrors.value = {}
   try {
-    setCapture(await fetchCapture(captureId))
+    const [data, earlier] = await Promise.all([fetchCapture(id), fetchEarlier()])
+    if (id !== captureId.value) return
+    earlierCaptures.value = earlier
+    setCapture(data)
   } catch (error) {
+    if (id !== captureId.value) return
     loadError.value =
       error.status === 404 ? '캡처를 찾을 수 없어요.' : error.message || '불러오지 못했어요.'
   } finally {
-    isLoading.value = false
+    if (id === captureId.value) isLoading.value = false
   }
-})
+}
+
+// 앞에서 저장한 캡처 (겹치는 상품과 구매일을 맞춰 보는 용도라, 못 불러온 것은 빼고 진행)
+async function fetchEarlier() {
+  const ids = batchIds.value.slice(0, Math.max(batchIndex.value, 0))
+  const results = await Promise.allSettled(ids.map((id) => fetchCapture(id)))
+  return results
+    .filter(({ status, value }) => status === 'fulfilled' && value.status === 'confirmed')
+    .map(({ value }) => value)
+}
+
+// 앞 캡처에서 이미 넣은 상품인지 (같은 구매일에 같은 상품명)
+function isInEarlier(productName) {
+  return earlierCaptures.value.some(
+    (earlier) =>
+      earlier.purchase_date === purchaseDate.value &&
+      earlier.items.some((item) => item.is_registered && item.raw_product_name === productName),
+  )
+}
 
 // 서버 응답 → 고칠 수 있는 값
 // - 처음 확인: 식재료가 아니거나 맞는 재료를 찾지 못한 품목(과자·즉석식품 등)은 체크를 끈 채로 시작
+//   앞 캡처에서 이미 넣은 상품도 체크를 끈 채로 시작 (두 번 넣지 않게)
 // - 저장한 캡처: 등록된 품목만 체크(잠김), 빠뜨린 품목은 체크를 끈 채로 시작
 function setCapture(data) {
   capture.value = data
-  purchaseDate.value = data.purchase_date ?? today
+  purchaseDate.value = data.purchase_date ?? earlierCaptures.value.at(-1)?.purchase_date ?? today
   rows.value = data.items.map((item) => {
     const ingredient = item.confirmed_ingredient ?? item.predicted_ingredient
-    const isStartIncluded = item.is_food && ingredient !== null
+    const isOverlap = data.status !== 'confirmed' && isInEarlier(item.raw_product_name)
+    const isStartIncluded = item.is_food && ingredient !== null && !isOverlap
     return {
       id: item.capture_item_id,
       productName: item.raw_product_name,
       isIncluded: data.status === 'confirmed' ? item.is_registered : isStartIncluded,
       isRegistered: item.is_registered,
       isFrozen: item.is_frozen,
+      isOverlap,
       isUnmatched: item.is_food && ingredient === null,
       choice: ingredient && {
         ingredientId: ingredient.ingredient_id,
@@ -275,7 +348,7 @@ function setCapture(data) {
 async function retry() {
   isRetrying.value = true
   try {
-    setCapture(await retryCapture(captureId))
+    setCapture(await retryCapture(captureId.value))
   } catch (error) {
     capture.value = { ...capture.value, error_message: error.message }
   } finally {
@@ -300,7 +373,7 @@ function confirmAll() {
       ? { ...toPayload(row), is_excluded: false }
       : { capture_item_id: row.id, is_excluded: true },
   )
-  return confirmCapture(captureId, purchaseDate.value, items)
+  return confirmCapture(captureId.value, purchaseDate.value, items)
 }
 
 async function save() {
@@ -313,8 +386,8 @@ async function save() {
   try {
     // 저장한 캡처면 새로 고른 품목만 추가
     if (isConfirmed.value) {
-      const added = await addCaptureItems(captureId, newRows.value.map(toPayload))
-      goToFridge(added.created_items.length, added.badges_earned)
+      const added = await addCaptureItems(captureId.value, newRows.value.map(toPayload))
+      finish(added.created_items.length, added.badges_earned)
       return
     }
 
@@ -324,7 +397,7 @@ async function save() {
       duplicateEventIds.value = data.created_items.map((item) => item.event_id)
       return
     }
-    goToFridge(data.created_items.length, earnedBadges.value)
+    finish(data.created_items.length, earnedBadges.value)
   } catch (error) {
     await showSaveError(error)
   } finally {
@@ -337,7 +410,7 @@ async function showSaveError(error) {
   if (error.status === 409) {
     toast.show(error.message, { type: 'warning' })
     try {
-      setCapture(await fetchCapture(captureId))
+      setCapture(await fetchCapture(captureId.value))
     } catch {
       saveError.value = error.message
     }
@@ -357,18 +430,23 @@ async function showSaveError(error) {
   saveError.value = others.join(' ') || error.message || '저장하지 못했어요.'
 }
 
-// 내 재료로 이동 (replace: 뒤로 가기로 끝난 확인 화면에 돌아오지 않게)
-function goToFridge(count, badges) {
+// 이 캡처를 마치고 이동
+function finish(count, badges) {
   const message = count > 0 ? `재료 ${count}개를 넣었어요.` : '캡처 확인을 마쳤어요.'
   toast.show(message + earnedBadgeText(badges), { type: 'success' })
-  router.replace({ name: 'fridge' })
+  goNext()
+}
+
+// 다음 캡처로, 마지막이면 내 재료로 (replace: 뒤로 가기로 끝난 확인 화면에 돌아오지 않게)
+function goNext() {
+  router.replace(nextLink.value ?? { name: 'fridge' })
 }
 
 // 같은 주문이지만 그대로 두기
 function keepDuplicate() {
   const count = duplicateEventIds.value.length
   duplicateEventIds.value = []
-  goToFridge(count, earnedBadges.value)
+  finish(count, earnedBadges.value)
 }
 
 // 방금 넣은 재료 취소 (칩 되돌리기와 같은 API)
@@ -379,7 +457,7 @@ async function revertDuplicate() {
     await revertEvents(duplicateEventIds.value)
     duplicateEventIds.value = []
     toast.show('방금 넣은 재료를 취소했어요.')
-    router.replace({ name: 'fridge' })
+    goNext()
   } catch (error) {
     toast.show(error.message || '취소하지 못했어요.', { type: 'warning' })
   } finally {
