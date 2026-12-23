@@ -104,7 +104,7 @@ async function load() {
 .shares {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 36px 12px;
+  gap: 44px 24px;
 }
 
 .share {

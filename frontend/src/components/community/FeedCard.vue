@@ -67,11 +67,12 @@ const detailLink = computed(() => ({
 </script>
 
 <style scoped>
-/* 대표 사진: 정사각형으로 자름 */
+/* 대표 사진: 글까지 한눈에 들어오게 가로로 긴 비율로 자름 */
 .feed-image {
   display: block;
   width: 100%;
-  aspect-ratio: 1;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-md);
   object-fit: cover;
   background: var(--color-surface-muted);
 }
@@ -114,12 +115,14 @@ const detailLink = computed(() => ({
   -webkit-line-clamp: 2;
 }
 
-/* 휴대폰 너비: 사진을 화면 끝까지 */
+/* 휴대폰 너비: 사진을 화면 끝까지, 정사각형으로 */
 @media (max-width: 767.98px) {
   .feed-image {
     width: calc(100% + var(--content-padding-x) * 2);
     max-width: none;
+    aspect-ratio: 1;
     margin: 0 calc(var(--content-padding-x) * -1);
+    border-radius: 0;
   }
 }
 </style>

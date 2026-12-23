@@ -106,6 +106,30 @@ summary:focus-visible,
   flex-shrink: 0;
 }
 
+/* 커뮤니티: 헤더를 고정해서 스크롤할 때 글만 움직이게 함 */
+html:has(.community-layout) {
+  scroll-padding-top: calc(var(--header-height) + 16px);
+}
+
+.layout:has(.community-layout) > header {
+  position: sticky;
+  z-index: 101; /* 하단 탭보다 위 (펼친 알림 목록이 가리지 않게) */
+  top: 0;
+}
+
+/* 커뮤니티: 넓은 화면에서는 왼쪽 메뉴 + 내용 (피드는 오른쪽 동네 소식까지 세 칸) */
+@media (min-width: 992px) {
+  .community-layout {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 48px;
+  }
+
+  .community-layout.has-aside {
+    grid-template-columns: 200px minmax(0, 1fr) 280px;
+  }
+}
+
 /* 화면 끝의 저장·취소 버튼 묶음: 넓은 화면에서는 내용 아래, 휴대폰에서는 화면 아래에 붙음 */
 .action-panel {
   display: grid;
