@@ -1,606 +1,881 @@
 # AI 기반 냉장고 관리·레시피 추천 서비스
 
-> 🚧 개발 진행 중입니다. 이 README는 팀 작업 안내서이며, 서비스 소개는 개발 완료 후 다시 정리합니다.
-
 > 처치곤란 냉장고 속 재료들의 활용방안 추천 서비스
 
-결제내역 캡처 한 장으로 식재료를 등록하고, 먼저 쓰면 좋은 재료("먼저 쓸 재료")를 활용할 수 있는 레시피를 추천하는 1인 가구용 냉장고 관리 웹 서비스입니다.
-소비기한·수량·가격은 다루지 않고, 재료를 넣은 순서(선입재고)와 있음/없음만으로 관리합니다. "매콤한 국물 요리"처럼 한 문장으로 원하는 요리를 요청할 수도 있습니다.
+결제내역 캡처 한 장으로 식재료를 등록하고, 먼저 쓰면 좋은 재료로 만들 수 있는 레시피를 추천하는 1인 가구용 웹 서비스입니다.
 
-- **핵심 흐름**: 캡처 업로드 → 비전 LLM 인식(품목·구매일) → 내 재료 칩 등록 → RAG 레시피 추천(자동·한 문장 요청) → 다 쓴 재료 체크 → 주간 점수 반영
-- **AI 활용**: 캡처 인식(비전 LLM), 레시피 후보 검색(임베딩)과 추천 선택·이유 생성(텍스트 LLM). 먼저 쓸 재료 계산과 점수는 규칙과 SQL로 처리합니다.
-- **함께 쓰는 기능**: 요리 피드·레시피 공유, 팔로우(비공개 계정 승인), 남는 재료 나눔 게시판, 뱃지, 지역 랭킹, 장보기 메모
-- **기술 스택**: Vue 3 · Django + DRF (JWT) · PostgreSQL + pgvector · LLM API (비전·텍스트·임베딩)
-
-자세한 내용은 [문서](#문서)를 참고하세요.
+- **개발 기간**: 2026-11-25 ~ 2026-12 (기획부터 구현까지)
+- **개발 인원**: 2명
+- **기술 스택**: Vue 3 · Bootstrap 5.3 · Django 5.2 + DRF · PostgreSQL 16 + pgvector · 비전/텍스트 LLM · 임베딩
 
 ---
 
-## Table of contents
+## 목차
 
-- [문서](#문서)
-- [화면 설계](#화면-설계)
-- [개발 환경](#개발-환경)
-- [역할 분담](#역할-분담)
-- [개발 방식](#개발-방식)
-- [브랜치 전략](#브랜치-전략)
-- [커밋 규칙](#커밋-규칙)
-- [PR 규칙](#pr-규칙)
-- [코드 규칙](#코드-규칙)
-- [진행 현황](#진행-현황)
-
----
-
-## 문서
-
-| 문서 | 내용 | 상태 |
-| :--- | --- | :---: |
-| [서비스 기획서](docs/v2/Service_Plan.md) ([v1](docs/Service_Plan.md)) | 문제 정의, MVP 범위, 사용자·시스템 Flow, 기술 스택 | ✅ |
-| [데이터 명세서](docs/v2/Data_Specification.md) ([v1](docs/Data_Specification.md)) | 테이블·View 정의, 외부 데이터 수집 기준 | ✅ |
-| [기능 명세서](docs/v2/Feature_Specification.md) ([v1](docs/Feature_Specification.md)) | 기능 ID별 동작, 입력, 처리 규칙, 예외, 우선순위 | ✅ |
-| [화면 설계](docs/v2/Wireframe.md) ([v1](docs/Wireframe.md)) | 화면 목록과 기능 ID 매핑, 와이어프레임, 핵심 흐름, 설계 변경 메모 | ✅ |
-| [API 명세](docs/v2/API_Specification.md) ([v1](docs/API_Specification.md)) | 공통 규칙(인증·에러·페이지·형식·이미지·호출 제한), 엔드포인트, 요청·응답 (P0 상세, P1 요약) | ✅ |
-
-> **v2 (2026-12-19 범위 축소)**: 소비기한·수량·가격·리포트·감점을 빼고 선입재고(넣은 날짜)와 있음/없음 중심으로 바꿨습니다. 기준 문서는 v2이고, v1은 12회차 초기 기획으로 남겨 둡니다. 각 v2 문서 맨 위에 v1 대비 변경점과 이유가 있습니다.
->
-> **v2 확정 추가 (2026-12-20 합의)**: 칩 메뉴·되돌리기·빈 칩, 이벤트 이름(consumed / used_up / turned_off), 먼저 쓸 재료 동점 규칙, 양념 처리, 컬럼·v1 코드 삭제를 v2 문서에 반영했습니다. v1 코드는 git 태그 [`v1-final`](https://github.com/LDomeenik/final/tree/v1-final)로 볼 수 있습니다.
-
-> 기능·API·화면·이슈·커밋은 모두 **기능 ID**(예: `INV-01`)로 연결합니다. 기능 ID 목록은 기능 명세서 1장을 참고하세요.
-> 2026-12-10 설계 정리로 JWT 인증, 한 문장 요청 추천, 비공개 계정·팔로우 승인, 등록 취소, 캡처 보관 정책 등이 문서에 반영되었습니다.
+1. [서비스 소개](#1-서비스-소개)
+2. [팀원과 업무 분담](#2-팀원과-업무-분담)
+3. [목표 서비스와 실제 구현 정도](#3-목표-서비스와-실제-구현-정도)
+4. [실행 화면](#4-실행-화면)
+5. [시스템 구조](#5-시스템-구조)
+6. [데이터베이스 모델링 (ERD)](#6-데이터베이스-모델링-erd)
+7. [핵심 기능](#7-핵심-기능)
+8. [추천 알고리즘](#8-추천-알고리즘)
+9. [생성형 AI를 활용한 부분](#9-생성형-ai를-활용한-부분)
+10. [API 설계](#10-api-설계)
+11. [데이터](#11-데이터)
+12. [실행 방법](#12-실행-방법)
+13. [협업 방식](#13-협업-방식)
+14. [배운 점과 어려웠던 점](#14-배운-점과-어려웠던-점)
+15. [한계와 다음 계획](#15-한계와-다음-계획)
+16. [문서](#16-문서)
 
 ---
 
-## 화면 설계
+## 1. 서비스 소개
 
-데스크톱 기준으로 기능 명세서의 기능 ID에 맞춰 설계했습니다. 첫 화면은 레시피 목록이며, 비로그인 사용자는 레시피 목록·상세만 볼 수 있습니다.
+### 해결하려는 문제
 
-![흐름도](docs/v2/wireframes/00-flow.png)
+- 구매처와 구매 시점이 흩어져 있어 냉장고에 무엇이 있는지, 무엇을 먼저 써야 하는지 기억하기 어렵습니다.
+- 재료가 있어도 무엇을 만들지 매번 따로 찾아야 합니다.
+- 기존 냉장고 앱은 재료를 하나씩 입력하고 사용량을 차감해야 해서 오래 쓰기 어렵습니다.
 
-| 레시피 (첫 화면) | 내 재료 |
-| :---: | :---: |
-| ![레시피](docs/v2/wireframes/11-recipe-home.png) | ![내 재료](docs/v2/wireframes/12-my-ingredients.png) |
-| **추천 결과** | **요리 완료** |
-| ![추천](docs/v2/wireframes/13-recommend.png) | ![요리 완료](docs/v2/wireframes/14-cook-done.png) |
+### 핵심 흐름
 
-- **주요 메뉴**: 레시피 · 내 재료 · 커뮤니티 · 랭킹 (오른쪽 위: 알림 · 마이)
-- **내 재료**: 재료 그룹 분류 7개 묶음의 칩 목록. 칩 하나 = 재료 그룹 하나이며, 남은 건 중 가장 오래된 넣은 날짜("N일째")와 건수(×N)를 보여 줍니다. 양념은 "계속 있음"
-- **칩 메뉴**: 칩을 누르면 ×1은 "다 썼어요", ×2 이상은 "가장 오래된 1건만 다 씀 / 전부 없음". 처리 직후 토스트에서 되돌릴 수 있고, 최근 14일 안에 다 쓴 재료는 빈 칩으로 다시 넣을 수 있습니다.
-- **먼저 쓸 재료**: 넣은 날짜 + 재료별 보관 기준 일수가 빠른 칩 상위 30% (색 강조 없이 순서로만 구분)
-- **추천**: 먼저 쓸 재료를 쓰는 레시피 · "지금 바로 만들 수 있어요" · "하나만 더 있으면"
-- **요리 완료**: 다 쓴 재료만 체크하면 그 재료의 가장 오래된 건 하나만(얼린 건은 나중에) 없음 처리하고 점수를 바로 보여 줍니다.
+```mermaid
+flowchart LR
+    A[결제내역 캡처] --> B[비전 LLM 인식]
+    B --> C[사용자 확인]
+    C --> D[내 재료 칩]
+    D --> E[레시피 추천]
+    E --> F[요리 완료<br/>다 쓴 재료 체크]
+    F --> G[점수·뱃지·랭킹]
+    F --> H[장보기 메모]
+    F --> I[피드에 자랑]
+    H --> A
+```
 
-화면 목록·흐름·설계 변경 메모는 [화면 설계 v2](docs/v2/Wireframe.md)에 있습니다. v1 화면(냉장고 그림·드래그 이동)은 [화면 설계 v1](docs/Wireframe.md)에 남아 있습니다.
+### 소비기한과 수량을 다루지 않는 이유
+
+처음에는 소비기한, 수량, 가격까지 관리하는 v1을 만들었지만, 개발 중에 범위를 줄여 v2로 바꿨습니다.
+
+- **소비기한**: 결제내역에는 소비기한이 없어 추정해야 하는데, 추정한 날짜는 실제 재료 상태와 다를 수 있고 그 날짜를 믿고 먹었을 때의 책임도 생깁니다.
+- **수량**: 요리할 때마다 사용량을 입력해야 해서 번거롭고, 한 번만 건너뛰어도 실제 냉장고와 달라집니다.
+
+그래서 v2는 **넣은 날짜와 있음/없음만** 관리하고, 요리를 마치면 다 쓴 재료만 체크합니다. v1 코드는 `v1-final` 태그에 남아 있습니다.
 
 ---
 
-## 개발 환경
+## 2. 팀원과 업무 분담
 
-### 필요한 도구
+한 사람이 맡은 기능을 모델 → API → 화면까지 끝까지 만드는 **기능 단위 분담**을 했습니다. 두 사람의 코드가 만나는 곳은 공통 함수의 이름과 형식을 먼저 정해 연결했습니다.
 
-| 도구 | 버전 | 비고 |
+| 영역 | 이종윤 ([@LDomeenik](https://github.com/LDomeenik)) | 대영 ([@dang0321](https://github.com/dang0321)) |
 | :--- | --- | --- |
-| Python | **3.11** | Windows는 3.11.9 설치 파일 사용 (3.11.10 이후는 설치 파일이 없음) |
-| Node.js | 24 | npm 포함 |
-| Docker Desktop | 최신 | 로컬 PostgreSQL + pgvector 실행 |
-| Git | 최신 | Windows는 Git Bash 기준으로 안내 |
+| 공통 | 개발 환경, 프론트 공통 기반(레이아웃·라우터·공통 컴포넌트) | 이미지 업로드 API |
+| 회원 | | 회원가입·로그인(JWT), 프로필 수정, 비밀번호 변경, 탈퇴 |
+| 재료 | 캡처 인식·확인·저장, 내 재료 칩, 칩 메뉴·되돌리기, 얼림 표시, 먼저 쓸 재료 계산 | 재료 그룹 364개 기준 데이터 |
+| 레시피 | 요리 완료, 장보기 메모 | 공공 레시피 수집·재료 분리·임베딩, 목록·검색·상세, 좋아요·즐겨찾기 |
+| 추천 | 추천에 쓰는 보유·먼저 쓸 재료 함수 | 자동 추천, 한 문장 요청 추천 |
+| 점수 | 점수 규칙·기록, 점수 게이지, 뱃지, 지역 랭킹 | |
+| 커뮤니티 | | 피드, 레시피 공유, 댓글, 좋아요, 팔로우, 나눔 게시판, 1:1 채팅 |
+| 알림 | 상단 알림 펼쳐 보기, 알림 삭제 | 알림 생성, 목록, 읽음 처리 |
 
-> 컴퓨터에 Python이 여러 버전 있으면 `py -0p`(또는 `py list`)로 3.11이 있는지 확인하고, 가상환경을 `py -3.11`로 만듭니다.
+---
 
-### 주요 라이브러리
+## 3. 목표 서비스와 실제 구현 정도
 
-| 구분 | 라이브러리 |
+| 목표 | 구현 | 상태 |
+| :--- | --- | :---: |
+| 입력 부담 줄이기 | 결제내역 캡처 인식, 재료 검색으로 직접 넣기 | ✅ |
+| 먼저 쓸 재료 알려 주기 | 넣은 날짜 + 재료별 보관 기준 일수로 계산, 얼린 재료 구분 | ✅ |
+| 다음에 만들 요리 추천 | 내 재료 기반 자동 추천, 한 문장 요청 추천, 추천 이유와 대체 재료 | ✅ |
+| 결과를 바로 확인 | 요리 완료 점수, 요일별 점수, 뱃지 5종, 지역 랭킹 | ✅ |
+| 함께 이어 가기 | 피드, 레시피 공유, 댓글, 좋아요, 팔로우, 비공개 계정, 나눔 게시판, 1:1 채팅, 알림 | ✅ |
+| 다음 장보기로 연결 | 장보기 메모, 쇼핑몰 검색 링크 | ✅ |
+| 요리 완료 취소, 특정 재료로 추천 | 설계만 함 | ⬜ |
+| 인식·추천 정확도 평가 | 캡처 13장으로 재료 분류 실험만 함, 정식 평가는 하지 않음 | 🔶 |
+| 모바일 화면, 클라우드 배포 | 데스크톱 화면, 로컬 실행 | ⬜ |
+
+백엔드 자동 테스트 667개가 통과합니다. (2026-12-23)
+
+---
+
+## 4. 실행 화면
+
+<!-- TODO: 프론트 작업이 끝난 뒤 docs/screenshots/에 캡처를 넣고 표를 이미지로 바꿉니다. 예: ![레시피](docs/screenshots/01-recipes.png) -->
+
+| 화면 | 주소 | 캡처 |
+| :--- | --- | :---: |
+| 레시피 목록 (첫 화면) | `/recipes` | 추가 예정 |
+| 레시피 상세 | `/recipes/:id` | 추가 예정 |
+| 내 재료 | `/fridge` | 추가 예정 |
+| 캡처 인식 결과 확인 | `/captures/:id` | 추가 예정 |
+| 추천 결과 (자동 / 한 문장 요청) | `/fridge?recommend=1` | 추가 예정 |
+| 요리 완료 | `/recipes/:id/complete` | 추가 예정 |
+| 장보기 | `/fridge/shopping` | 추가 예정 |
+| 피드, 게시글 상세 | `/community` | 추가 예정 |
+| 나눔 게시판, 채팅 | `/community/share` | 추가 예정 |
+| 지역 랭킹, 뱃지 | `/ranking` | 추가 예정 |
+| 마이페이지 | `/mypage` | 추가 예정 |
+
+---
+
+## 5. 시스템 구조
+
+```mermaid
+flowchart LR
+    subgraph Client
+        V[Vue 3 SPA<br/>Router · Pinia · Axios]
+    end
+    subgraph Server
+        D[Django REST Framework<br/>JWT 인증]
+        B[관리 명령<br/>수집 · 임베딩 · 주간 확정]
+    end
+    P[(PostgreSQL 16<br/>pgvector · pg_trgm)]
+    V <-->|REST API| D
+    D <--> P
+    B <--> P
+    D --> L1[비전 LLM<br/>캡처 인식]
+    D --> L2[텍스트 LLM<br/>추천 선택·이유]
+    D --> L3[임베딩 API<br/>요청 문장]
+    B --> F[식품안전나라<br/>레시피 DB]
+```
+
+| 구분 | 사용 기술 |
 | :--- | --- |
-| 인증 | djangorestframework-simplejwt (access 30분, refresh 14일, 회전·블랙리스트) |
-| 백엔드 | Pydantic(LLM 응답 검증), pgvector-python, django-filter, drf-spectacular(Swagger), django-import-export(기준 데이터 CSV) |
-| 테스트 | time-machine(날짜·주 경계), TransactionTestCase(동시 처리) |
-| 프론트엔드 | Bootstrap 5.3 (Sass로 서비스 색 테마 적용, JS는 쓰지 않음), Vue Router, Pinia, Axios, VueUse, Chart.js |
-| DB 확장 | pgvector, pg_trgm (재료 자동완성·상품명 유사도) |
+| 프론트엔드 | Vue 3, Vue Router, Pinia, Axios, Bootstrap 5.3 (Sass 테마), Vite |
+| 백엔드 | Python 3.11, Django 5.2, Django REST Framework, simplejwt, Pydantic |
+| 데이터베이스 | PostgreSQL 16, pgvector(벡터 검색), pg_trgm(이름 유사도 검색) |
+| AI | gemini-3.5-flash-lite(캡처 인식), claude-haiku-5-5(추천, 레시피 재료 분리), gemini-embedding-2(임베딩, 1536차원) |
 
-> MVP는 로컬(docker-compose)에서 시연합니다. 클라우드 배포는 확장 범위입니다.
+백엔드는 기능 영역마다 앱을 나눴습니다: `accounts` `ingredients` `captures` `inventory` `recipes` `scores` `community` `chat` `notifications` `shopping`
 
-### 처음 한 번 세팅
+---
 
-**1. 코드 받기**
+## 6. 데이터베이스 모델링 (ERD)
+
+테이블은 33개입니다. 한 그림에 담으면 읽기 어려워 핵심 흐름과 영역별로 나눴습니다. 영역별 그림은 시각이나 로그 같은 일부 컬럼을 뺐고, 전체 정의는 [데이터 명세서](docs/v2/Data_Specification.md)에 있습니다.
+
+### 핵심 흐름
+
+```mermaid
+erDiagram
+    users ||--o{ capture : "업로드"
+    capture ||--o{ capture_item : "인식 품목"
+    capture_item |o--o{ inventory_item : "확인 후 등록"
+    users ||--o{ inventory_item : "내 재료"
+    ingredient_group ||--o{ ingredient : "묶음"
+    ingredient ||--o{ inventory_item : "재료"
+    ingredient_group |o--o{ recipe_ingredient : "재료 매칭"
+    recipe ||--o{ recipe_ingredient : "구성"
+    recommendation_request ||--o{ recommendation_impression : "보여 준 레시피"
+    recipe ||--o{ recommendation_impression : "추천"
+    recommendation_impression |o--o{ recipe_completion : "추천에서 이어짐"
+    recipe ||--o{ recipe_completion : "요리 완료"
+    recipe_completion |o--o{ inventory_event : "다 쓴 재료"
+    inventory_item ||--o{ inventory_event : "이력"
+    inventory_event |o--o{ score_event : "점수"
+```
+
+### 영역별 상세
+
+<details>
+<summary><b>재고·캡처·장보기</b></summary>
+
+```mermaid
+erDiagram
+    region |o--o{ users : "region_code"
+    users ||--o{ follow : "follower_id"
+    users ||--o{ follow : "following_id"
+    ingredient_group ||--o{ ingredient : "group_id"
+    ingredient ||--o{ product_alias : "ingredient_id"
+    users ||--o{ capture : "user_id"
+    capture ||--o{ capture_item : "capture_id"
+    ingredient |o--o{ capture_item : "predicted_ingredient_id"
+    ingredient |o--o{ capture_item : "confirmed_ingredient_id"
+    users ||--o{ inventory_item : "user_id"
+    ingredient ||--o{ inventory_item : "ingredient_id"
+    capture_item |o--o{ inventory_item : "capture_item_id"
+    inventory_item ||--o{ inventory_event : "item_id"
+    recipe_completion |o--o{ inventory_event : "completion_id"
+    inventory_event |o--o{ inventory_event : "reverted_event_id"
+    users ||--o{ shopping_memo : "user_id"
+    ingredient_group |o--o{ shopping_memo : "group_id"
+    users {
+        bigint id PK
+        boolean is_active
+        varchar email UK
+        varchar nickname UK
+        varchar profile_image_path
+        varchar bio
+        int household_size
+        jsonb preferred_cuisines
+        varchar region_code FK
+        boolean is_public
+    }
+    region {
+        varchar region_code PK
+        varchar sido_name
+        varchar sigungu_name
+        boolean is_active
+    }
+    follow {
+        bigint follow_id PK
+        bigint follower_id FK
+        bigint following_id FK
+        varchar status
+        timestamptz accepted_at
+    }
+    ingredient_group {
+        bigint group_id PK
+        varchar group_name UK
+        varchar category
+        int keep_days
+    }
+    ingredient {
+        bigint ingredient_id PK
+        bigint group_id FK
+        varchar ingredient_name UK
+    }
+    product_alias {
+        bigint alias_id PK
+        varchar alias_text UK
+        bigint ingredient_id FK
+        varchar source
+        int confirmed_count
+    }
+    capture {
+        bigint capture_id PK
+        bigint user_id FK
+        varchar image_path
+        varchar image_hash
+        date purchase_date
+        varchar status
+        varchar llm_model
+        timestamptz confirmed_at
+    }
+    capture_item {
+        bigint capture_item_id PK
+        bigint capture_id FK
+        varchar raw_product_name
+        bigint predicted_ingredient_id FK
+        boolean predicted_is_food
+        boolean predicted_is_frozen
+        bigint confirmed_ingredient_id FK
+        boolean is_excluded
+    }
+    inventory_item {
+        bigint item_id PK
+        bigint user_id FK
+        bigint ingredient_id FK
+        bigint capture_item_id FK
+        date purchase_date
+        boolean is_frozen
+        varchar status
+    }
+    inventory_event {
+        bigint event_id PK
+        bigint item_id FK
+        bigint completion_id FK
+        bigint reverted_event_id FK
+        varchar event_type
+        date effective_date
+    }
+    shopping_memo {
+        bigint memo_id PK
+        bigint user_id FK
+        bigint group_id FK
+        varchar name
+        boolean is_done
+        timestamptz done_at
+    }
+```
+
+</details>
+
+<details>
+<summary><b>레시피·추천</b></summary>
+
+```mermaid
+erDiagram
+    users |o--o{ recipe : "author_id"
+    recipe ||--o{ recipe_ingredient : "recipe_id"
+    ingredient_group |o--o{ recipe_ingredient : "group_id"
+    recipe ||--o{ recipe_like : "recipe_id"
+    users ||--o{ recipe_like : "user_id"
+    users ||--o{ recipe_completion : "user_id"
+    recipe ||--o{ recipe_completion : "recipe_id"
+    recommendation_impression |o--o{ recipe_completion : "impression_id"
+    users ||--o{ recommendation_request : "user_id"
+    recommendation_request |o--o{ recommendation_request : "cached_from_id"
+    recommendation_request ||--o{ recommendation_impression : "request_id"
+    users ||--o{ recommendation_impression : "user_id"
+    recipe ||--o{ recommendation_impression : "recipe_id"
+    recipe {
+        bigint recipe_id PK
+        varchar source
+        varchar source_recipe_id
+        bigint author_id FK
+        varchar recipe_name
+        varchar dish_type
+        jsonb steps
+        varchar image_url
+        boolean is_recommendable
+        boolean is_active
+        vector embedding
+    }
+    recipe_ingredient {
+        bigint recipe_ingredient_id PK
+        bigint recipe_id FK
+        bigint group_id FK
+        varchar section
+        varchar ingredient_name
+        varchar amount_text
+        boolean is_seasoning
+        boolean is_optional
+        varchar match_source
+    }
+    recipe_like {
+        bigint like_id PK
+        bigint recipe_id FK
+        bigint user_id FK
+    }
+    recipe_completion {
+        bigint completion_id PK
+        bigint user_id FK
+        bigint recipe_id FK
+        uuid request_key UK
+        int use_first_used_cnt
+        bigint impression_id FK
+    }
+    recommendation_request {
+        uuid request_id PK
+        bigint user_id FK
+        varchar trigger
+        varchar meal_slot
+        varchar query_text
+        jsonb input_snapshot
+        jsonb candidates
+        varchar llm_model
+        varchar status
+    }
+    recommendation_impression {
+        bigint impression_id PK
+        uuid request_id FK
+        bigint user_id FK
+        bigint recipe_id FK
+        int rank
+        text reason
+        jsonb used_items
+        jsonb features
+        boolean is_clicked
+    }
+```
+
+</details>
+
+<details>
+<summary><b>점수·뱃지</b></summary>
+
+```mermaid
+erDiagram
+    users ||--o{ score_event : "user_id"
+    score_rule ||--o{ score_event : "rule_id"
+    inventory_item |o--o{ score_event : "item_id"
+    inventory_event |o--o{ score_event : "inventory_event_id"
+    score_event |o--o{ score_event : "reverted_score_event_id"
+    users ||--o{ weekly_score : "user_id"
+    users ||--o{ user_badge : "user_id"
+    badge ||--o{ user_badge : "badge_id"
+    score_rule {
+        bigint rule_id PK
+        varchar code UK
+        varchar name
+        int points
+        jsonb params
+        boolean is_active
+    }
+    score_event {
+        bigint score_event_id PK
+        bigint user_id FK
+        bigint rule_id FK
+        bigint item_id FK
+        bigint inventory_event_id FK
+        date week_start
+        date effective_date
+        int delta
+        varchar reason_text
+    }
+    weekly_score {
+        bigint weekly_score_id PK
+        bigint user_id FK
+        date week_start
+        int base_score
+        int current_score
+        boolean is_finalized
+        int final_score
+    }
+    badge {
+        bigint badge_id PK
+        varchar code UK
+        varchar name
+        varchar description
+        varchar badge_type
+        jsonb params
+        int bonus_points
+        boolean is_active
+    }
+    user_badge {
+        bigint user_badge_id PK
+        bigint user_id FK
+        bigint badge_id FK
+        date week_start
+        timestamptz earned_at
+    }
+```
+
+</details>
+
+<details>
+<summary><b>커뮤니티·채팅·알림</b></summary>
+
+```mermaid
+erDiagram
+    users ||--o{ post : "author_id"
+    post ||--o| feed_detail : "post_id"
+    recipe_completion |o--o{ feed_detail : "completion_id"
+    recipe |o--o{ feed_detail : "recipe_id"
+    post ||--o| share_detail : "post_id"
+    region ||--o{ share_detail : "region_code"
+    inventory_item |o--o{ share_detail : "item_id"
+    post ||--o{ post_image : "post_id"
+    post ||--o{ post_reaction : "post_id"
+    users ||--o{ post_reaction : "user_id"
+    post ||--o{ comment : "post_id"
+    users ||--o{ comment : "author_id"
+    comment |o--o{ comment : "parent_id"
+    post ||--o{ chat_room : "post_id"
+    users ||--o{ chat_room : "guest_id"
+    chat_room ||--o{ chat_message : "room_id"
+    users ||--o{ chat_message : "sender_id"
+    users ||--o{ chat_block : "blocker_id"
+    users ||--o{ chat_block : "blocked_id"
+    users ||--o{ chat_report : "reporter_id"
+    users ||--o{ chat_report : "reported_id"
+    chat_room ||--o{ chat_report : "room_id"
+    chat_message |o--o{ chat_report : "message_id"
+    users ||--o{ notification : "recipient_id"
+    users |o--o{ notification : "actor_id"
+    post {
+        bigint post_id PK
+        bigint author_id FK
+        varchar board
+        text content
+        boolean is_deleted
+    }
+    feed_detail {
+        bigint post_id PK,FK
+        varchar feed_type
+        bigint completion_id FK
+        bigint recipe_id FK
+    }
+    share_detail {
+        bigint post_id PK,FK
+        varchar title
+        varchar share_type
+        varchar region_code FK
+        varchar trade_status
+        bigint item_id FK
+        timestamptz done_at
+    }
+    post_image {
+        bigint image_id PK
+        bigint post_id FK
+        varchar image_path
+    }
+    post_reaction {
+        bigint reaction_id PK
+        bigint post_id FK
+        bigint user_id FK
+    }
+    comment {
+        bigint comment_id PK
+        bigint post_id FK
+        bigint author_id FK
+        bigint parent_id FK
+        varchar content
+        boolean is_deleted
+    }
+    chat_room {
+        bigint room_id PK
+        bigint post_id FK
+        bigint guest_id FK
+        int author_last_read_id
+        int guest_last_read_id
+        timestamptz last_message_at
+    }
+    chat_message {
+        bigint message_id PK
+        bigint room_id FK
+        bigint sender_id FK
+        varchar content
+        varchar image_path
+        boolean is_edited
+        boolean is_deleted
+    }
+    chat_block {
+        bigint block_id PK
+        bigint blocker_id FK
+        bigint blocked_id FK
+    }
+    chat_report {
+        bigint report_id PK
+        bigint reporter_id FK
+        bigint reported_id FK
+        bigint room_id FK
+        bigint message_id FK
+        varchar reason
+    }
+    notification {
+        bigint notification_id PK
+        bigint recipient_id FK
+        varchar notif_type
+        bigint actor_id FK
+        varchar target_type
+        int target_id
+        varchar message
+        varchar dedup_key UK
+        boolean is_read
+        boolean is_deleted
+    }
+```
+
+</details>
+
+### 설계에서 신경 쓴 점
+
+- **재료 그룹**: 내 재료와 레시피 재료를 같은 `ingredient_group`에 연결했습니다. "곰곰 국산콩 두부 300g"과 레시피의 "두부"가 여기서 만나 추천이 가능해집니다.
+- **이벤트 기록**: 재료 상태를 바꾸면 `inventory_event`를, 점수가 바뀌면 `score_event`를 남깁니다. 언제 왜 바뀌었는지 확인할 수 있고 되돌리기도 기록으로 남습니다.
+- **게시판 상세 분리**: 피드와 나눔 글은 공통 내용을 `post`에, 서로 다른 내용을 `feed_detail`·`share_detail`에 나눠 댓글과 좋아요를 함께 씁니다.
+- **DB 제약으로 중복 방지**: 요리 완료 요청 키, 좋아요, 채팅방, 주간 뱃지, 장보기 메모는 유니크 제약을 걸어 동시에 두 번 눌러도 하나만 저장됩니다.
+
+---
+
+## 7. 핵심 기능
+
+### 결제내역 캡처로 재료 등록
+
+1. 캡처를 올리면 비전 LLM이 구매일과 품목을 읽고, 품목마다 식품 여부·냉동 여부·재료 그룹을 고릅니다.
+2. 서버가 응답 형식과 재료 이름을 검증합니다. 목록에 없는 이름은 비워 둡니다.
+3. 사용자가 확인 화면에서 고친 뒤에만 내 재료에 저장됩니다.
+4. 확정한 상품명은 `product_alias`에 쌓여, 다음에 같은 상품이 나오면 LLM의 답보다 먼저 사용됩니다.
+
+이미 저장한 이미지를 다시 올리면 해시로 찾아 전에 저장한 결과로 안내하고, 구매일과 품목이 같은 주문은 경고합니다. 이름·주소·연락처·주문번호는 출력하지 않도록 프롬프트에 정했고, 원본 이미지는 확정 7일 뒤 관리 명령으로 지웁니다.
+
+### 내 재료와 먼저 쓸 재료
+
+- 재료를 분류별 칩으로 보여 주고, 칩에는 넣은 지 며칠째인지와 건수를 표시합니다.
+- 칩을 눌러 1건만 다 씀, 전부 없음, 얼림 표시를 할 수 있고 바로 되돌릴 수 있습니다.
+- 먼저 쓸 재료는 **넣은 날짜 + 재료별 보관 기준 일수**가 빠른 순으로 상위 30%를 고릅니다. 넣은 날짜만 보면 오래가는 김치가 우유보다 항상 먼저 뽑히기 때문입니다. 얼린 재료는 90일로 계산합니다.
+
+### 요리 완료와 점수
+
+- 다 쓴 재료만 체크하면 그 재료의 가장 오래된 1건이 빠집니다. 냉장과 냉동이 섞여 있으면 냉장부터 빠집니다.
+- 먼저 쓸 재료를 다 쓰면 +3점, 그 외 재료는 +2점입니다. 등록한 날 바로 쓴 재료는 점수가 없고 하루 가점은 20점까지입니다(뱃지 보너스 제외).
+- 재료 처리와 점수 기록은 한 트랜잭션으로 묶고 재고 행과 점수 행을 잠가, 동시에 눌러도 어긋나지 않습니다.
+- 점수는 매주 월요일에 새로 시작하고, 같은 시·군·구 안에서 순위를 보여 줍니다.
+
+### 커뮤니티
+
+- **피드**: 요리 자랑과 레시피 공유. 요리 완료 기록을 연결하면 소진한 재료 수가 함께 표시됩니다.
+- **팔로우**: 비공개 계정은 요청을 승인해야 글과 점수를 볼 수 있습니다.
+- **나눔 게시판**: 지역별로 남는 재료를 나누고, 거래를 마치면 연결한 재료가 내 재료에서 빠집니다.
+- **1:1 채팅**: 나눔 글에서 대화하고 차단·신고할 수 있습니다. 웹소켓 대신 3초마다 새 메시지를 확인합니다.
+
+### 장보기 메모
+
+요리 완료 화면과 추천 카드에서 살 재료를 담고, 쇼핑몰에서 재료 이름으로 검색한 결과를 새 창으로 엽니다.
+
+---
+
+## 8. 추천 알고리즘
+
+공공 레시피를 근거로 하는 **RAG(검색 증강 생성)** 방식입니다. LLM이 레시피를 지어내지 않도록, 후보는 DB 검색으로 정하고 LLM은 그 안에서만 고릅니다.
+
+```mermaid
+flowchart TD
+    S[내 재료 · 먼저 쓸 재료 · 최근 요리 · 시간대] --> T{추천 방식}
+    T -->|자동 추천| A[재료 겹침 검색]
+    T -->|한 문장 요청| Q[요청 임베딩 + 재료 보유 비율]
+    A --> C[세 묶음으로 나누고 묶음마다 후보 10개]
+    Q --> D[점수 상위 후보 30개]
+    C --> L[LLM이 후보에서 선택<br/>이유 · 대체 재료 작성]
+    D --> L
+    L --> V{서버 검증}
+    V -->|통과| O[화면 표시]
+    V -->|LLM 실패 · 유효한 선택 없음| F[검색 순서 그대로 + 기본 문구]
+    F --> O
+    O --> R[(요청 · 노출 · 클릭 · 요리 완료 기록)]
+```
+
+### 1단계. 먼저 쓸 재료
+
+```
+기준일 = 넣은 날짜 + 재료별 보관 기준 일수   (얼린 재료는 90일, 원래 더 길면 그 값)
+먼저 쓸 재료 = 기준일이 빠른 순으로 상위 30% (올림, 최소 1개, 양념 제외)
+```
+
+경계에서 날짜가 같은 재료는 통째로 빼고, 그래서 하나도 남지 않으면 기준일이 가장 빠른 묶음을 넣습니다. 재료가 2개 이상인데 기준일이 모두 같으면 고르지 않습니다. 기준일은 순서를 정할 때만 쓰며 화면에 소비기한으로 보여 주지 않습니다.
+
+### 2단계. 후보 검색
+
+**자동 추천 (재료 겹침)**
+
+- 레시피마다 보유 재료 수, 부족 재료 수, 먼저 쓸 재료 수를 셉니다. 양념과 물·육수는 세지 않습니다.
+- 보유 재료가 1개 이상이고 부족 재료가 1개 이하인 레시피만 남겨 세 묶음으로 나눕니다.
+
+| 묶음 | 조건 |
+| :--- | --- |
+| 먼저 쓸 재료로 만들어요 | 먼저 쓸 재료를 1개 이상 사용 |
+| 지금 바로 만들 수 있어요 | 부족한 재료 없음 |
+| 하나만 더 있으면 | 부족한 재료 1개 |
+
+- 정렬: 최근에 만든 레시피는 뒤로 → 먼저 쓸 재료가 많은 순 → 부족한 재료가 적은 순 → 보유 재료가 많은 순
+
+**한 문장 요청 (의미 검색 + 재료 겹침)**
+
+"매콤한 국물 요리" 같은 문장을 임베딩해 레시피 임베딩(메뉴명 / 요리 종류 / 재료명)과 비교합니다.
+
+```
+점수 = 코사인 유사도 + 0.1 × (보유 재료 수 / 전체 재료 수)
+```
+
+재료 비율을 0.2 이상으로 높이면 요청과 먼 레시피가 앞에 섞여 0.1로 정했습니다. 요청이 우선이고, 비슷하면 가진 재료가 많은 레시피가 앞에 옵니다.
+
+### 3단계. LLM 선택과 이유 작성
+
+- 후보의 이름, 가진 재료, 부족한 재료, 시간대만 넘깁니다. 사용자 정보는 넘기지 않습니다.
+- 자동 추천은 묶음마다 3개까지, 한 문장 요청은 6개까지 고르고 추천 이유와 대체 재료를 씁니다.
+- 요리와 관계없는 요청이면 추천하지 않고 안내합니다.
+- 요청 문장은 지시가 아닌 데이터로 다루도록 프롬프트에 적었습니다.
+
+### 4단계. 검증과 실패 대비
+
+- 응답을 Pydantic으로 검증하고, **후보에 없는 레시피 ID**, 다른 묶음으로 옮긴 레시피, 중복, 개수 초과를 서버에서 걸러 냅니다.
+- LLM은 15초, 요청 임베딩은 5초까지만 기다립니다. LLM이 실패하면 검색 순서 그대로 보여 줍니다.
+- 후보, LLM 응답, 검증 오류, 걸린 시간, 토큰 수를 저장하고, 노출 → 클릭 → 요리 완료를 연결해 나중에 추천 성과를 분석할 수 있게 했습니다.
+
+---
+
+## 9. 생성형 AI를 활용한 부분
+
+### 서비스 안에서
+
+| 기능 | 모델 | 하는 일 | 믿지 않고 확인하는 것 |
+| :--- | --- | --- | --- |
+| 캡처 인식 | gemini-3.5-flash-lite | 구매일·품목 읽기, 식품·냉동 여부, 재료 그룹 고르기 | 형식 검증, 목록에 없는 재료는 비움, 사용자 확인 후 저장 |
+| 레시피 추천 | claude-haiku-5-5 | 후보에서 고르기, 추천 이유, 대체 재료 | 후보에 있는 ID인지, 묶음·중복·개수 |
+| 요청 문장 검색 | gemini-embedding-2 | 문장과 레시피의 의미 비교 | 실패하면 재료 겹침 검색으로 대체 |
+| 레시피 재료 분리 | claude-haiku-5-5 | 재료 원문을 재료명·분량으로 나누고 그룹 연결 (적재할 때 한 번) | 목록에 없는 그룹은 버림, 재료가 절반 이상 연결되지 않으면 추천에서 제외 |
+
+먼저 쓸 재료 계산과 점수는 AI를 쓰지 않고 규칙과 SQL로 처리합니다. 결과가 항상 같아야 하고 이유를 설명할 수 있어야 하기 때문입니다.
+
+### 재료 분류 방식 비교
+
+처음에는 상품명 글자를 재료 이름과 비교했는데 "우유 모닝빵"이 우유로 등록됐습니다. 글자만으로는 상품이 무엇인지 알 수 없어, 캡처를 읽는 LLM이 재료 그룹도 고르게 바꿨습니다.
+
+| 방식 | 재료 그룹 수 | 실제 캡처 13장, 품목 76개 중 맞은 수 |
+| :--- | :---: | :---: |
+| 상품명 글자 비교 | 163개 | 55개 |
+| 비전 LLM이 선택 | 364개 | 75개 |
+
+> 프롬프트를 고칠 때 본 캡처로 잰 값이라 실제 정확도보다 높게 나왔을 수 있습니다. 두 방식의 재료 그룹 수도 다릅니다.
+
+### 개발 과정에서
+
+- 설계 선택지 비교, 코드 초안 작성, 코드 리뷰, 오류 원인 찾기, 테스트 사례 만들기, 문서 정리에 생성형 AI(Claude)를 활용했습니다.
+- 무엇을 만들고 뺄지는 팀이 정했고, AI가 만든 코드는 구현 방식을 설명받고 자동 테스트와 실제 화면으로 확인한 뒤 반영했습니다.
+<!-- TODO: 두 사람이 실제로 활용한 방식에 맞게 확인하고 고칩니다. -->
+
+---
+
+## 10. API 설계
+
+주소는 69개이고 모두 `/api/v1/` 아래에 있습니다. 전체 목록과 요청·응답 형식은 [API 명세](docs/v2/API_Specification.md)에 있습니다.
+
+| 원칙 | 적용 |
+| :--- | --- |
+| 자원은 복수형 명사 | `/recipes/`, `/inventory-items/`, `/posts/{id}/comments/` |
+| 메서드로 동작 구분 | 조회 `GET`, 생성 `POST`, 일부 수정 `PATCH`, 삭제 `DELETE`. 허용하지 않은 메서드는 `405` |
+| 켜고 끄는 관계 | 좋아요·팔로우는 `POST`(추가)와 `DELETE`(취소)로 나눠, 같은 요청을 여러 번 보내도 결과가 같음 |
+| 상황에 맞는 상태 코드 | `201` 생성, `204` 내용 없음, `400` 입력 오류, `401` 미인증, `403` 권한 없음, `404` 없음, `409` 상태 충돌, `429` 횟수 초과, `502` 외부 API 실패 |
+| 같은 오류 형식 | `{"error": {"code", "message", "fields"}}` |
+
+`/inventory-items/turn-off/`처럼 동사가 들어간 주소도 있습니다. 여러 재료의 상태를 바꾸면서 이력까지 함께 남기는 동작이라, 값 하나를 고치는 `PATCH`와 구분하려고 `POST` 하위 주소로 나눴습니다.
+
+---
+
+## 11. 데이터
+
+| 데이터 | 규모 | 출처 | 넣는 방법 |
+| :--- | :---: | --- | --- |
+| 레시피 | 1,156건 | [식품안전나라 조리식품 레시피 DB](https://www.foodsafetykorea.go.kr/api/openApiInfo.do?svc_no=COOKRCP01) (COOKRCP01) | `loaddata recipes` (fixture) |
+| 레시피 재료 | 13,143줄 | 위 재료 원문을 LLM으로 분리 | `loaddata recipes` (fixture) |
+| 재료 그룹 | 364개 | 직접 작성 (CSV) | `seed_reference` |
+| 시·군·구 | 256개 | CSV | `seed_reference` |
+| 커뮤니티 예시 | 글 18건, 댓글 14개, 좋아요 35개 | 직접 작성 | `seed_community` (fixture) |
+| 랭킹 예시 | 사용자 4명 | 직접 작성 | `seed_ranking` |
+
+- **레시피는 모두 실제 공공 데이터**이며 생성한 레시피는 없습니다. 추천에는 재료가 충분히 연결된 1,146건을 사용합니다.
+- **이용 조건**: 레시피 DB는 [공공데이터포털](https://www.data.go.kr/data/15060073/openapi.do)에 이용허락범위 "제한 없음"으로 안내되어 있습니다. (2026-12-23 확인)
+- **예시 사진**: Wikimedia Commons의 사진이며 작성자와 라이선스는 [IMAGE_CREDITS.md](backend/community/fixtures/IMAGE_CREDITS.md)에 있습니다.
+
+---
+
+## 12. 실행 방법
+
+필요한 도구: Python 3.11, Node.js 24, Docker Desktop
 
 ```bash
+# 1. 코드와 환경변수
 git clone https://github.com/LDomeenik/final.git
 cd final
-git switch develop
-```
+cp .env.example .env          # change-me와 API 키를 채웁니다
 
-**2. 환경변수 파일 만들기** (루트)
-
-```bash
-cp .env.example .env
-```
-
-`.env`에서 `change-me` 세 곳을 채웁니다.
-- `DJANGO_SECRET_KEY`는 아래 명령으로 만든 값을 넣습니다. 개발용이라 컴퓨터마다 달라도 됩니다.
-
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(50))"
-```
-
-**3. DB 실행** (루트, Docker Desktop 실행 중이어야 함)
-
-```bash
+# 2. DB (PostgreSQL + pgvector)
 docker compose up -d
-docker compose ps   # STATUS가 (healthy)면 성공
-```
 
-**4. 백엔드**
-
-```bash
+# 3. 백엔드
 cd backend
-py -3.11 -m venv .venv          # macOS/Linux: python3.11 -m venv .venv
-source .venv/Scripts/activate   # macOS/Linux: source .venv/bin/activate
+py -3.11 -m venv .venv        # macOS/Linux: python3.11 -m venv .venv
+source .venv/Scripts/activate # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 python manage.py migrate
-python manage.py seed_reference    # 시·군·구, 재료 그룹·표준 재료 기준 데이터 (여러 번 실행해도 중복 없음)
-python manage.py loaddata recipes  # 공공 레시피 1,156건과 재료 매칭 결과 (seed_reference 다음에 실행)
-python manage.py seed_community    # 커뮤니티 예시 사용자·자랑 글·레시피 공유 글·나눔 글·댓글·좋아요 (loaddata recipes 다음에 실행, 여러 번 실행해도 중복 없음, --email 내이메일을 붙이면 나눔 글을 내 활동 지역에 맞춤)
-python manage.py seed_ranking      # 랭킹 예시 점수 (seed_community 다음에 실행, --email 내이메일을 붙이면 내 활동 지역에 맞춤)
-python manage.py embed_recipes     # 레시피 임베딩 (.env의 EMBEDDING_API_KEY 필요, 없으면 건너뛰어도 서버는 실행됨)
-python manage.py createsuperuser   # 이메일, 닉네임, 비밀번호
+python manage.py seed_reference
+python manage.py loaddata recipes
+python manage.py seed_community
+python manage.py seed_ranking
+python manage.py embed_recipes   # 한 문장 요청 추천용, EMBEDDING_API_KEY 필요
 python manage.py runserver
-```
 
-- http://localhost:8000/api/v1/health/ 에서 `{"status": "ok"}`가 보이면 성공
-- 관리자 페이지: http://localhost:8000/admin/
-
-**5. 프론트엔드** (터미널을 하나 더 열어서)
-
-```bash
+# 4. 프론트엔드 (새 터미널, 저장소 루트에서)
 cd frontend
 cp .env.example .env
 npm install
 npm run dev
 ```
 
-- http://localhost:5173 에서 화면이 뜨면 성공
+- http://localhost:5173 에서 화면이 열립니다.
+- 데이터 명령은 **위 순서대로** 실행해야 합니다.
+- API 키가 없어도 실행됩니다. 이때 자동 추천은 검색 결과로 대신하고, 캡처 인식은 실패로 표시됩니다.
+- API 키는 `.env`에만 두고 저장소에 올리지 않습니다. 백엔드는 python-dotenv, 프론트는 Vite의 환경변수를 사용합니다.
 
-### 작업 시작할 때 (매번)
-
-```bash
-# 터미널 1: DB + 백엔드
-git switch develop && git pull
-docker compose up -d
-cd backend && source .venv/Scripts/activate
-pip install -r requirements.txt   # requirements.txt가 바뀌었을 때
-python manage.py migrate          # 다른 사람이 모델을 바꿨을 수 있으므로
-python manage.py runserver
-
-# 터미널 2: 프론트엔드
-cd frontend
-npm install                       # package.json이 바뀌었을 때
-npm run dev
-```
-
-### 커밋 전 확인
-
-```bash
-# 백엔드 (backend/에서)
-ruff check .
-ruff format .
-
-# 프론트엔드 (frontend/에서)
-npm run lint
-npm run format
-```
-
-### 프로젝트 구조
-
-```
-final/
-├── docs/                   # 기획·데이터·기능·화면·API 문서
-├── backend/                # Django + DRF
-│   ├── config/             # 설정(settings), 전체 URL
-│   ├── accounts/           # 회원 (커스텀 User, 시·군·구 Region, JWT 로그인)
-│   ├── common/             # 공통 에러 형식, 이미지 업로드, health API
-│   ├── ingredients/        # 재료 그룹·표준 재료·상품명 매핑, 기준 데이터 시드 (seed_reference)
-│   ├── inventory/          # 재고·재고 이벤트 (직접 추가, 내 재료 조회, 칩 끄기·1건 다 씀·되돌리기, 먼저 쓸 재료)
-│   ├── recipes/            # 레시피·레시피 재료, 수집·재료 분리·임베딩 명령, 레시피 fixture
-│   ├── captures/           # 결제내역 캡처·인식 품목
-│   ├── scores/             # 점수 규칙·점수 이벤트·주간 점수
-│   ├── community/          # 커뮤니티 게시글·피드·댓글·좋아요, 예시 데이터 fixture (seed_community, 사진 출처: fixtures/IMAGE_CREDITS.md)
-│   ├── chat/               # 나눔 글 1:1 채팅·차단·신고
-│   ├── shopping/           # 장보기 메모
-│   ├── notifications/      # 알림 만들기(create_notification)·목록·읽음 처리
-│   ├── requirements.txt
-│   └── pyproject.toml      # ruff 설정
-├── frontend/               # Vue 3 (Vite, Router, Pinia)
-│   └── src/
-│       ├── api/            # axios 공통 설정(client), 토큰 저장, 기능별 API 함수
-│       ├── assets/styles/  # Bootstrap 테마(bootstrap.scss), 디자인 변수(variables.css), 기본 스타일(main.css)
-│       ├── components/
-│       │   ├── common/     # 공통 컴포넌트 (BaseButton, BaseModal, AppToast, IngredientIcon)
-│       │   ├── fridge/     # 내 재료 화면 컴포넌트 (칩·칩 묶음, 재료 넣기 창)
-│       │   └── layout/     # 상단 메뉴 (AppHeader)
-│       ├── layouts/        # DefaultLayout(메뉴 있음), BlankLayout(메뉴 없음)
-│       ├── router/         # 페이지 주소, 로그인 가드
-│       ├── stores/         # Pinia 스토어 (toast, auth)
-│       ├── utils/          # 공통 함수 (format: 날짜·금액·조사·오늘 날짜, chips: 칩 묶기·정렬, fridge: 보관 위치 이름)
-│       └── views/          # 화면 (기능별 폴더: recipe/, fridge/, ranking/ ...)
-├── docker-compose.yml      # PostgreSQL 16 + pgvector
-└── .env.example            # 환경변수 예시 (실제 값은 .env, 커밋 금지)
-```
-
-- Django 앱은 기능 영역(AUTH, INV, REC, COM, SCR, NOTI, RPT 등)에 맞춰 추가합니다.
-- API 주소는 모두 `/api/v1/`로 시작합니다.
-
-### 환경변수
-
-**루트 `.env`** (백엔드·Docker)
-
-| 환경변수 | 설명 |
-| :--- | --- |
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT` | Docker DB 설정 (Django도 같은 값으로 접속) |
-| `POSTGRES_HOST` | DB 주소 (로컬 Docker는 `localhost`) |
-| `DJANGO_SECRET_KEY` | Django 암호화 키 (배포용은 새로 만들어 따로 관리) |
-| `DJANGO_DEBUG` | 개발 중 `True` |
-| `DJANGO_ALLOWED_HOSTS` | 접속 허용 주소 |
-| `CORS_ALLOWED_ORIGINS` | 백엔드를 호출할 수 있는 프론트 주소 |
-| `FOODSAFETY_API_KEY` | 식품안전나라 레시피 DB(COOKRCP01) 인증키 |
-| `LLM_API_KEY` | 비전·텍스트 LLM API 키 |
-| `EMBEDDING_API_KEY` | 임베딩 API 키 |
-| `EMBEDDING_BASE_URL` | 임베딩 API 주소 (GMS) |
-
-**`frontend/.env`**
-
-| 환경변수 | 설명 |
-| :--- | --- |
-| `VITE_API_BASE_URL` | 백엔드 API 주소 (기본 `http://localhost:8000/api/v1`) |
-
-> 실제 키 값은 `.env`에만 두고 커밋하지 않습니다. 외부 API 키는 팀 내부 채널로 공유합니다.
-> 인식 평가용 캡처 원본과 실제 LLM 응답 JSON은 저장소에 올리지 않습니다. (개인정보를 가린 사본을 저장소 밖에 보관, 평가 폴더는 `.gitignore`)
-
-### 자주 막히는 점
-
-| 증상 | 해결 |
-| :--- | --- |
-| `manage.py`를 못 찾음 | `backend/` 폴더에서 실행 |
-| DB 접속 실패 (password authentication failed) | 이미 DB를 만든 뒤 `.env`의 `POSTGRES_PASSWORD`를 바꿨다면 `docker compose down -v`로 DB를 지우고 다시 실행 (데이터 삭제됨) |
-| 5432 포트가 이미 사용 중 | 다른 PostgreSQL을 끄거나 `.env`의 `POSTGRES_PORT`를 바꿈 |
-| 프론트에서 API 호출 시 CORS 에러 | `.env`의 `CORS_ALLOWED_ORIGINS`에 `http://localhost:5173`이 있는지 확인 |
-| 가상환경 Python 버전이 3.11이 아님 | `.venv`를 지우고 `py -3.11 -m venv .venv`로 다시 만들기 |
+자세한 세팅과 자주 막히는 점은 [개발 가이드](docs/Development_Guide.md#개발-환경)에 있습니다.
 
 ---
 
-## 역할 분담
+## 13. 협업 방식
 
-둘 다 전체 파이프라인(모델 → API → 화면)을 경험할 수 있도록 **기능 단위**로 나눕니다.
-맡은 기능은 백엔드부터 화면까지 한 사람이 끝까지 만들고, 두 사람 코드가 만나는 곳은 공통 함수로 연결합니다.
-
-### P0 (2026-12-20 v2 재분담, 2026-12-22 커뮤니티 담당 변경)
-
-| 영역 | 종윤 | 대영 |
-| :--- | --- | --- |
-| 공통 | FE-00 프론트 기반 (v2 메뉴로 수정) | |
-| 회원 | | AUTH-01·02 ✅ |
-| 재고 | INV-01·02 캡처 인식·확인 저장, INV-03·04·06 재작업 (그룹 검색·내 재료 칩·칩 메뉴·되돌리기) | |
-| 레시피·추천 | REC-05 요리 완료·다 쓴 재료 처리 | REC-01 RAG 추천 ✅, REC-03 레시피 상세 ✅, REC-04 레시피 목록·검색 ✅ |
-| 점수 | SCR-01 점수 반영 (판정 교체) | |
-| 커뮤니티 | | COM-01·02·04·07·08 ✅, 이미지 업로드 API ✅ |
-| 데이터 | | ADM-01 기준 데이터 (그룹 시드 364개 ✅, 컬럼 정리), ADM-02 레시피 재료 분리·매칭·임베딩 ✅ |
-| fixture | | 레시피 ✅ (기준 데이터는 `seed_reference`), 커뮤니티 ✅ |
-
-> 캡처 인식 평가(#60)와 추천 평가(#61)는 P2로 옮겨, P1 기능 구현이 끝난 뒤 종윤이 진행합니다. (2026-12-22)
-> P1은 P0가 끝난 뒤 나눕니다. 커뮤니티(COM-03·05·06·09)와 커뮤니티 알림(NOTI)은 대영이 맡습니다.
-> 지역 랭킹·뱃지·점수 게이지·장보기 메모(#99~#102)는 종윤, 캡처 재료 분류(#105)도 종윤, 프로필 수정·탈퇴와 재료 데이터 정리(#103·#104)는 대영이 맡습니다.
-
-### 공통 함수·계약 (두 사람 코드가 만나는 곳)
-
-| 함수·계약 | 위치 | 만드는 사람 | 쓰는 사람 | 내용 |
-| :--- | --- | --- | --- | --- |
-| `get_use_first_group_ids(user, today=None)` | `inventory/services.py` | 종윤 | 대영 (REC-01) | 먼저 쓸 재료 그룹 ID `set[int]` (양념 제외) |
-| `get_owned_group_ids(user)` | `inventory/services.py` | 종윤 | 대영 (REC-01·03·04) | active 재고가 있는 그룹 ID `set[int]` (양념 포함), "내 재료 N/M"·보유 여부 |
-| `apply_judgement()`, `record_score()` | `scores/services.py` | 종윤 | 종윤 (REC-05) | 점수 판정 결과 반영, 하루 가점 상한·주간 점수 행 잠금 |
-| `award_badges()`, `summarize_awarded()` | `scores/badge_services.py` | 종윤 | 종윤 (INV-02, REC-05), 대영 (COM-06) | 조건을 채운 뱃지 지급(점수·알림 포함), 응답의 `badges_earned` 만들기 |
-| 요리 완료 화면 진입 | REC-03 상세의 "요리 완료" 버튼 | 대영 | 종윤 (REC-05) | 레시피 ID, impression_id 전달 |
-| `recipe_completion` 모델 | REC-05 | 종윤 | 대영 (추천 성과, COM-02) | REC-05와 함께 생성 |
-| 추천 로그 형식 | recommendation_request·impression | 대영 | 종윤 (추천 평가) | 후보·LLM 응답 저장 형식 |
-
-- 이름·인자·반환 형식을 먼저 정해 올리고, 구현은 뒤따라 올려 서로 기다리지 않게 합니다.
-- 재고와 점수를 함께 바꾸는 처리는 잠금 순서(재고 행 → 주간 점수 행)를 따릅니다.
-
-### 작업 순서 (v2)
-
-| 단계 | 종윤 | 대영 |
-| :---: | --- | --- |
-| 0 | v2 문서 반영 (#47) → v1 코드 삭제 (#48) → inventory·captures 컬럼 삭제 (#49) | ingredients 컬럼 삭제 (v1 코드 삭제 PR 머지 후) |
-| 1 | 공통 함수 2개 (형식 먼저), INV-03·04·06 재작업, SCR-01 판정 교체 | REC-04 |
-| 2 | REC-05 요리 완료 | ADM-02 재료 매칭, REC-03 |
-| 3 | | REC-01 RAG 추천, 커뮤니티 P0, 이미지 업로드 |
-| 4 | INV-01·02 캡처 (밀리면 직접 추가만으로 시연) | 추천 다듬기, fixture |
-| 5 | P1 기능 구현 후 추천 평가, 캡처 평가 | P1 기능 구현 |
-
----
-
-## 개발 방식
-
-- **기능 ID 단위로 작업**합니다. 기능 하나 = 이슈 하나이고, 기능이 끝날 때마다 develop으로 PR을 올립니다.
-- **P0 → P1 순서**로 개발합니다. P0(핵심 흐름)이 끝까지 동작하기 전에는 P1을 시작하지 않습니다.
-- **API 명세가 기준**입니다. 맡은 기능의 백엔드와 화면을 한 사람이 함께 만들되, 명세를 바꿀 때는 문서를 먼저 고치고 상대에게 알립니다.
-- **문서가 기준**입니다. 구현하다가 기획·데이터 구조·화면·API가 바뀌면 해당 문서도 같은 PR에서 함께 수정합니다.
-- **이슈 관리**: GitHub Issues에 기능 ID로 이슈를 만들고(제목 `[기능ID] 기능명`), Projects 보드(Todo / In Progress / Done)로 진행 상황을 관리합니다. 새 이슈는 보드에 자동으로 추가되고, PR이 머지되면 Done으로 옮겨집니다.
-
----
-
-## 브랜치 전략
+### 브랜치 원칙
 
 ```
 master ← develop ← dev/{이름} (개인 브랜치)
                  ← feature/*, fix/*, docs/*, chore/* (필요할 때만)
 ```
 
-| 브랜치 | 용도 | 규칙 |
-| :--- | --- | --- |
-| `master` | 배포 브랜치 | 직접 push 금지, 마일스톤마다 develop에서 병합하고 태그(v0.1.0 등) |
-| `develop` | 통합 브랜치 | 직접 push 금지, PR로만 병합 |
-| `dev/{이름}` | 개인 작업 브랜치 | 각자 하나씩 계속 사용 (예: `dev/domee`), 기능이 끝날 때마다 develop으로 PR |
-| `feature/{기능ID}-{설명}` | 동시 작업용 | 개인 브랜치의 PR이 열려 있는 동안 다른 기능을 해야 할 때만 develop에서 분기 |
-| `fix/`, `docs/`, `chore/` | 작은 단독 작업 | 개인 브랜치와 섞이지 않게 따로 올릴 때 사용, 병합 후 삭제 |
-
-- **한 번에 한 기능씩**: 개인 브랜치에 두 기능을 섞어 커밋하면 PR에 반쯤 된 기능이 같이 올라갑니다.
-- **PR이 열려 있는 동안** 개인 브랜치에 push한 커밋은 그 PR에 자동으로 추가됩니다. 다른 기능을 시작하려면 `feature/*` 브랜치를 따로 만듭니다.
-- **작업 시작 전과 PR 전**에 develop 최신 내용을 개인 브랜치로 받아 충돌을 먼저 해결합니다.
-
-```bash
-git switch dev/domee
-git pull origin develop    # develop → 내 브랜치로 가져오기
-git push origin dev/domee  # 내 브랜치를 GitHub에 올리기 (develop은 PR로만 바뀜)
-```
-
-- 브랜치 이름은 영어 소문자와 하이픈 사용
-- 문서 단계(개발 환경 구성 전)의 문서 PR은 master로 병합했으며, develop 생성 이후에는 모든 작업을 develop으로 병합합니다.
-
----
-
-## 커밋 규칙
-
-```
-type(scope): 요약 (#이슈번호)
-
-본문 (선택: 무엇을, 왜 바꿨는지)
-```
-
-| type | 설명 |
+| 브랜치 | 용도 |
 | :--- | --- |
-| `feat` | 기능 추가 |
-| `fix` | 버그 수정 |
-| `docs` | 문서 수정 |
-| `refactor` | 동작 변경 없는 코드 개선 |
-| `style` | 포맷, 세미콜론 등 (로직 변경 없음) |
-| `test` | 테스트 추가·수정 |
-| `chore` | 설정, 의존성, 빌드 |
-| `data` | 시드 데이터, 데이터 수집·적재 스크립트 |
+| `master` | 마일스톤마다 `develop`을 병합하는 제출·배포용 |
+| `develop` | 통합용. 직접 푸시하지 않고 PR로만 병합 |
+| `dev/domee` | 이종윤의 작업 브랜치. 하나를 계속 사용 |
+| `dev/dang`, `dev/dang-*` | 대영의 작업 브랜치. 기능마다 나눠 사용 (예: `dev/dang-rec01`, `dev/dang-share-chat`) |
 
-- **scope**: 기능 ID 또는 앱 이름 (예: `INV-01`, `FE-00`, `recipes`)
-- **이슈번호**: 관련 이슈가 있으면 끝에 `(#21)`처럼 붙이기 (이슈에 커밋이 자동으로 연결됨)
-- **요약**: 한국어, 50자 이내, 마침표 없이, "무엇을 했다"로 작성
-- 예시
-  - `feat(INV-01): 캡처 업로드 및 비전 LLM 인식 API 추가 (#7)`
-  - `fix(REC-05): 절반 선택 시 차감량 반올림 오류 수정 (#15)`
-  - `data(recipes): COOKRCP01 수집 명령 추가 (#5)`
-  - `chore(FE-00): 공통 버튼 컴포넌트 추가 (#21)`
-- 한 커밋에는 한 가지 변경만 담기
+- 기능 하나를 이슈 하나로 만들고, 끝날 때마다 `develop`으로 PR을 올립니다.
+- 팀원이 확인하고 승인한 뒤 병합합니다.
+- 기능 ID(예: `INV-01`)로 문서, 이슈, 커밋, PR을 연결합니다.
 
----
+### 커밋 원칙
 
-## PR 규칙
+`type(기능 ID): 요약 (#이슈번호)` 형식으로 한국어로 적고, 한 커밋에는 한 가지 변경만 담습니다.
 
-- **제목**: 커밋 규칙과 같은 형식, 이슈 번호 없이 (예: `feat(INV-02): 인식 결과 확인·재고 저장`)
-- **본문**: 관련 이슈(`Closes #12`), 변경 내용, 사용 방법(공통 코드라면), 테스트 방법, 화면 변경이 있으면 스크린샷
-- **리뷰**: 팀원 1명 승인 후 병합, 리뷰 요청 후 24시간 안에 확인
-- **병합 방식**: **Create a merge commit**
-  - 개인 브랜치를 계속 쓰기 때문에 Squash·Rebase로 병합하면 다음 PR에 이미 병합한 커밋이 다시 섞입니다.
-- **병합 후**: 개인 브랜치(`dev/*`)는 **삭제하지 않습니다.** `feature/*`, `fix/*` 등 한 번 쓰는 브랜치만 삭제합니다.
-- **크기**: 리뷰하기 어려울 만큼 크면 나눠서 올리기 (기준: 변경 400줄 안팎)
+```
+feat(REC-08): 장보기 메모 API 추가 (#102)
+fix(INV-06): 시각이 같은 재고 이벤트의 순서 고정
+```
 
----
+`feat` 기능 · `fix` 버그 · `refactor` 구조 개선 · `test` 테스트 · `docs` 문서 · `style` 포맷 · `chore` 설정 · `data` 데이터
 
-## 코드 규칙
+### 원칙이 지켜졌는지 점검
 
-### 공통
-- 비밀 값(API 키, DB 비밀번호)은 `.env`에만 두고 절대 커밋하지 않기
-- 날짜·시각은 DB에 TIMESTAMPTZ로 저장하고, 일·주 계산은 한국 시간(Asia/Seoul) 기준 (오늘의 냉장고 카드의 하루만 05시 기준)
-- 금액은 원 단위 정수
+- **커밋 형식**: 병합 커밋을 뺀 261개 중 258개가 원칙을 지켰습니다. 나머지는 초기 설정 때의 2개와 `pref`로 잘못 적은 1개입니다. (2026-12-23, `develop` 기준)
+- **브랜치 정리**: 한 번 쓰는 브랜치는 병합 뒤 지우기로 했는데, 기능별로 나눈 `dev/dang-*`가 아직 남아 있습니다.
 
-### 백엔드 (Django)
-- 포맷·린트: `ruff` (+ `ruff format`)
-- **주석**
-  - 클래스·함수 위에 한 줄로 무엇인지 적기 (예: `# 시·군·구 기준 목록`)
-  - 모델은 docstring에 필드 목록과 설명 적기
-  - 모델 안은 `# 필드 정의`, `# 데이터베이스 정의`처럼 구역을 나눠 표시
-  - 코드만 봐서 이유를 알기 어려운 줄은 바로 위에 이유를 적기
-- 앱은 기능 영역별로 나누고, 테이블·컬럼 이름은 데이터 명세서를 따름
-- API 경로·응답·에러 형식은 API 명세를 따름 (`/api/v1/...`, 복수형 명사, 이벤트·점수가 따라오는 동작은 `POST .../동작/`, 켜고 끄는 관계는 `POST`/`DELETE`)
-- **마이그레이션**
-  - `makemigrations` 전에 develop 최신 반영
-  - 이미 develop에 병합된 마이그레이션 파일은 수정하지 않고 새 마이그레이션으로 변경
-  - 같은 앱의 모델을 동시에 수정해야 하면 미리 공유
-  - 리포트 View는 `RunSQL` 마이그레이션으로 만들고 `managed = False` 모델로 조회
-- 재고 이벤트와 점수 반영처럼 함께 바뀌어야 하는 처리는 하나의 트랜잭션으로 묶기
-- 재고를 바꾸는 처리는 `select_for_update`로 재고 행을 잠근 뒤 상태·수량을 다시 확인 (여러 건이면 `item_id` 순)
-- 외부 API(LLM, 공공 데이터) 호출은 서비스 모듈로 분리하고 시간 제한·예외 처리 필수, LLM 응답은 Pydantic 스키마로 검증
-- 파일 저장·삭제는 `default_storage`로만 처리 (직접 경로 조작 금지)
-- 배치는 관리 명령으로만 작성하고, 다시 실행해도 결과가 중복되지 않게 작성
-- 날짜·주 경계가 있는 로직은 time-machine으로 시각을 고정해 테스트
+### 겪은 문제와 원인
 
-### 프론트엔드 (Vue 3)
-- 포맷·린트: ESLint + oxlint + Prettier (커밋 전 `npm run format`, `npm run lint`)
-- 컴포넌트는 PascalCase, Composition API(`<script setup>`) 사용
-- **Vue 파일 순서**: `<template>` → `<script setup>` → `<style scoped>`
-- **주석**
-  - 파일 맨 위에 무엇을 하는 파일인지, 어떻게 쓰는지 2~3줄 (합니다체)
-  - 구역·주요 코드 위에 한 줄로 역할 적기, 값 옆에는 짧은 설명
-  - 나중에 연결할 부분은 `TODO(기능ID): 설명`
-- **스타일은 Bootstrap 클래스 우선**: 레이아웃·간격·글자(`d-flex`, `gap-3`, `mb-0`, `fw-bold`, `text-body-secondary` 등), 폼(`form-control`, `form-select`, `form-label`), 카드(`card`)는 Bootstrap 클래스로 작성하고, Bootstrap에 없는 것만 `<style scoped>`에 씀
-- **색·크기**: 대표 색·배경·글자·선·글꼴·모서리·버튼·입력칸·모달은 `assets/styles/bootstrap.scss`의 Sass 변수에서 바꾸고, 그 외 서비스 전용 값은 `variables.css`의 변수(`var(--color-primary-soft)` 등)를 사용 (색 코드를 직접 쓰지 않음)
-- **공통 컴포넌트**를 먼저 사용하고, 새로 만들 때는 상대와 공유
+| 문제 | 원인 | 해결 |
+| :--- | --- | --- |
+| Squash 병합이 개인 브랜치 방식과 맞지 않음 | Squash는 새 커밋을 만들어, 계속 쓰는 개인 브랜치의 다음 PR에 이미 병합한 커밋이 다시 섞임 | 개인 브랜치 방식으로 바꾸면서 **merge commit**으로 변경 (#26부터) |
+| `README.md`에서 충돌이 자주 남 | 두 사람이 같은 진행 현황 목록에 줄을 추가함 | 작업 전과 PR 전에 `develop`을 받아 충돌을 먼저 해결 |
+| 작업 중에 상대 PR이 병합됨 | 같은 시기에 가까운 파일을 수정함 | 최신 `develop`과 합친 상태에서 전체 테스트를 다시 실행 |
 
-  | 컴포넌트 | 사용 예 |
-  | :--- | --- |
-  | `BaseButton` | `<BaseButton variant="dark">` (primary · dark · outline · soft · danger, size: md · sm, Bootstrap `.btn` 기반) |
-  | `BaseModal` | `<BaseModal :open="isOpen" title="..." @close="isOpen = false">` (Bootstrap `.modal` 모양, 본문만 스크롤하려면 `scrollable`, 자동완성처럼 본문 밖으로 펼쳐지는 내용이 있으면 쓰지 않음) |
-  | `IngredientIcon` | `<IngredientIcon name="두부" size="sm" />` (재료 첫 글자 동그라미, 그림이 생기면 이 파일만 교체) |
-  | 토스트 | `useToastStore().show('+3점 · 먼저 쓸 재료 1개 소진', { type: 'success', action: { label: '되돌리기', onClick } })` (Bootstrap `.toast` 모양, 모달 위에 뜸) |
+### 커밋 기록
 
-- **화면 파일**은 `views/{기능 폴더}/`에 두고, 주소는 `router/index.js`에 추가 (로그인 필요 여부는 `meta.requiresAuth`)
-- API 호출은 `api/` 모듈에 모아서 관리하고, 토큰 저장·헤더·401 처리(JWT 재발급 포함)는 `api/client.js` 한 곳에서만 처리
-- access 토큰은 메모리(Pinia), refresh 토큰은 localStorage (401 처리 규칙은 API 명세 0.1)
-- 시각은 `2026-11-27 11:34`, 날짜는 `2026-11-27` 형식으로 표시 (공통 함수 사용)
-- **공통 함수**: 날짜·시각·금액·조사는 `utils/format.js` (`formatDate`, `formatDateTime`, `formatPrice`, `withJosa`, `todayString`: 오늘 날짜 `YYYY-MM-DD`, 로컬 시간 기준), 냉장고 칸·보관 위치 이름은 `utils/fridge.js` (`ZONES`, `getZoneLabel`, `getStorageLabel`), 내 재료 칩 묶기·정렬은 utils/chips.js (`buildChips`, `buildEmptyChips`, `buildSections`, `daysSince`: 넣은 날 = 1일째, `isSeasoning`)
-- 데스크톱 화면 우선으로 작성하고, 모바일 대응은 이후 확장 (화면 설계 문서 기준)
+<!-- TODO: 제출 직전에 커밋 목록·브랜치 그래프 화면을 캡처해 docs/screenshots/commits.png로 넣습니다. -->
+
+추가 예정
 
 ---
 
-## 진행 현황
+## 14. 배운 점과 어려웠던 점
 
-> 마지막 업데이트: 2026-12-23 (v2 기준)
+### 단계별 기록
 
-### ✅ 완료
-- 기획 문서 v1 (12회차): 서비스 기획서, 데이터·기능·API 명세, 화면 설계 22개 화면
-- 기획 문서 v2 (2026-12-19 범위 축소): 소비기한·수량·가격·리포트·감점 제외, 선입재고·있음/없음 중심, 와이어프레임 v2
-- v2 확정 추가 (2026-12-20): 역할 재분담, 칩 메뉴·되돌리기·빈 칩, 이벤트 이름, 먼저 쓸 재료 동점 규칙, 양념 처리, v1 코드·컬럼 삭제 결정, `v1-final` 태그
-- 외부 데이터 확인: 식품안전나라 COOKRCP01 호출 확인 (약 1,156건)
-- 개발 환경 구성: Django 5.2 + DRF, Vue 3 + Vite, Docker PostgreSQL 16 + pgvector
-- 회원 (AUTH-01·02): 회원가입·로그인·로그아웃·토큰 재발급 API와 화면, JWT 인터셉터
-- 점수 기반 (SCR-01 1차): 점수 규칙·점수 이벤트·주간 점수, 하루 가점 상한, 점수 토스트
-- 레시피 수집 (ADM-02 1차, 2026-12-18): 레시피·레시피 재료 모델, COOKRCP01 1,156건 수집·정제 명령(`import_recipes`)
-- 재료 그룹 시드 (ADM-01 2차, 2026-12-19): 재료 그룹 154개, 그룹마다 대표 표준 재료 자동 생성 (`seed_reference`)
-- 레시피 재료 매칭 (ADM-02 2차, 2026-12-20): 재료 원문을 LLM으로 나눠 재료 그룹 154개에 매칭 (`split_recipe_ingredients`), 주재료 절반 이상 미매칭이면 추천 후보 제외
-- 레시피 임베딩 (ADM-02 3차, 2026-12-20): 재료 그룹 163개로 확장, 레시피 1,156건 임베딩 (`embed_recipes`), 레시피 fixture (`loaddata recipes`)
-- 재료 그룹 확장 (ADM-01, 2026-12-22): 재료 그룹 163개 → 364개, 그룹이 없던 레시피 재료 1,156줄 연결 (`link_recipe_groups`), 레시피 fixture 갱신. 레시피를 이미 넣은 DB는 `loaddata` 대신 `seed_reference` → `link_recipe_groups` 실행
-- v1 재고 기능 (INV-03~06, 냉장고 그림·상세 서랍·수량·소비기한): v2에서 교체, `v1-final` 태그로 보존
-- 먼저 쓸 재료 공통 함수 (INV-04, 2026-12-21): `select_use_first`·`get_use_first_group_ids`, 비율은 점수 규칙 params
-- v2 컬럼 정리 (#49, 2026-12-21): inventory·captures v1 컬럼 삭제 마이그레이션, 점수 규칙 v2 데이터 마이그레이션(`use_first_ratio`, 폐기·방치 끄기), v1 재고 상세 API·다 씀 판정 삭제, 양념 분류 상수 `ingredients.models.SEASONING_CATEGORY`로 통합
-- 표준 재료 컬럼 정리 (#104, 2026-12-23): 소비기한·수량·보관 위치 컬럼 9개 삭제 마이그레이션, `/ingredients/` 응답과 시드 CSV `default_storage` 열 정리
-- 레시피 목록·검색 (REC-04, 2026-12-21): 메뉴명·재료명·재료 그룹명 검색, 종류·출처 필터, 내 재료 N/M, 보유순 정렬 API와 첫 화면, 비회원 분당 60회 제한
-- 레시피 상세 (REC-03, 2026-12-21): 기본 정보·재료·조리 순서·팁, 재료별 보유 표시(보유 / 없음 / 양념)와 내 재료 N/M, 비회원 제한은 목록과 합산, 요리 완료 화면 주소 `recipe-complete`
-- 레시피 추천 1차 (REC-01, 2026-12-21): 재료 겹침 검색, 세 묶음(먼저 쓸 재료 / 지금 바로 / 하나만 더), 최근 완료·오늘 보여 준 레시피는 뒤로, 추천 요청·노출 저장
-- 레시피 추천 2차 (REC-01, 2026-12-22): LLM이 묶음별 후보에서 최대 3개 선택, 추천 이유·대체 재료 제안, 응답 검증, 15초 제한과 검색 결과 대체
-- 레시피 추천 3차 (REC-01, 2026-12-22): 내 재료 화면의 추천 모달(세 묶음, 새로 추천 받기), 상세의 추천 이유와 클릭 기록, 요리 완료 기록에 추천 연결(`impression_id`), 로그인·가입 후 내 재료 화면으로 이동
-- 레시피 추천 4차 (REC-01, 2026-12-22): 한 문장 요청 추천(요청 문장 임베딩 유사도 + 보유 비율 → LLM 선택, 최대 6개), 요리와 관계없는 요청 안내, 하루 30회 제한, 추천 모달의 요청 입력란
-- 커뮤니티 1차 (COM-01, 2026-12-22): 이미지 업로드 API(`POST /uploads/images/`), 최신순 피드와 글 종류 탭·무한 스크롤 화면, 예시 데이터 (`seed_community`)
-- 커뮤니티 2차 (COM-02·04, 2026-12-22): 게시글 상세, 자랑 글 작성·수정·삭제 API와 화면 (사진 1~5장, 완료 기록 연결)
-- 커뮤니티 3차 (COM-07·08, 2026-12-22): 좋아요 누르기·취소, 댓글·1단계 답글 작성·수정·삭제 API와 화면
-- 자랑 글 완료 기록 고르기 (COM-02, 2026-12-22): 작성 화면에서 최근 7일의 요리 완료 기록을 골라 연결
-- 팔로우·비공개 계정 (COM-09, 2026-12-22): 팔로우 요청·승인·거절, 팔로워 목록·삭제, 팔로잉 피드, 사용자 프로필과 마이페이지, 계정 공개 설정. 비공개 계정의 피드 글은 승인된 팔로워에게만 표시
-- 레시피 공유 글 (COM-03, 2026-12-22): 양식으로 작성·수정·삭제, 등록하면 레시피 탭에도 추가(공공 / 사용자 필터, 원본 글 링크). 비공개 계정의 레시피는 승인된 팔로워에게만 표시
-- 나눔 게시판 (COM-05·06, 2026-12-22): 지역·거래 상태·방식으로 거르는 목록, 작성·수정·삭제, 거래 상태 변경. 완료하면 연결한 재료 없음 처리와 나눔 +3점. 내 재료 칩 메뉴의 "나눔하기". 비공개 계정의 나눔 글도 모두에게 표시
-- 커뮤니티 알림 (NOTI-01·02, 2026-12-22): 댓글·답글·좋아요·관심·팔로우·거래 상태 알림, 종 아이콘의 안 읽은 개수(30초마다 확인), 알림 목록·읽음 처리. 종을 누르면 최근 알림을 펼쳐 보여 주고 "알림 전체 보기"로 이동, 알림 삭제·전체 삭제 (2026-12-23)
-- 캡처 인식 (INV-01, 2026-12-21): 캡처 업로드·비전 LLM 인식·재시도 API와 업로드 화면, 재료 예측, 원본 삭제 명령(`purge_capture_images`)
-- 캡처 확인·저장 (INV-02, 2026-12-22): 구매일·재료 수정과 제외 후 재고 저장, 상품 별칭 누적, 같은 주문 경고와 취소
-- 캡처 재료 분류 개선 (INV-01, 2026-12-22): 상품명 글자 비교 대신 비전 LLM이 재료 그룹을 고름 (우유 모닝빵 → 빵), 맞는 재료가 없는 식품은 제외로 시작, 그룹 정답 비교 실험(`eval/capture/recognize.py`)
-- 얼린 재료 표시 (INV-06, 2026-12-22): 칩 메뉴의 "얼려 뒀어요"·"녹였어요", 캡처의 냉동 표시 인식과 확인 화면에서 수정, 얼린 재료는 먼저 쓸 재료 순서에서 뒤로
-- 지역 랭킹 (SCR-04, 2026-12-22): 같은 시·군·구의 이번 주·지난주 점수 순위와 내 순위, 활동 지역이 없으면 지역 고르기, 예시 데이터 (`seed_ranking`)
-- 뱃지·주간 점수 확정 (SCR-03, BAT-03, 2026-12-22): 뱃지 5종을 조건을 채운 순간 지급(보너스 +3~5점), 내 뱃지와 진행, `python manage.py finalize_week`로 매주 월요일 0시 점수 확정, 0~5시 점수 중지와 5시 새 랭킹 시작
-- 프로필 수정 (AUTH-03, 2026-12-22): 닉네임·사진·소개·활동 지역·가구 인원·선호 요리 수정 API와 화면, 상단 메뉴와 프로필에 사진 표시
-- 비밀번호 변경 (AUTH-03, 2026-12-23): 현재 비밀번호 확인 후 변경, 바꾸면 모든 기기에서 로그아웃
-- 회원 탈퇴 (AUTH-04, 2026-12-23): 비밀번호 확인 후 개인정보 삭제, 진행 중인 나눔 글 삭제, 쓴 글과 댓글은 "탈퇴한 사용자"로 유지
-- 점수 게이지 (SCR-02, 2026-12-23): 이번 주 점수 요약·점수 내역 API, 레시피 화면의 이번 주 챌린지 카드, 마이페이지의 점수 게이지·요일별 그래프·최근 점수, 점수 내역 화면
-- 나눔 1:1 채팅 (COM-10, 2026-12-23): 나눔 글에서 글쓴이와 대화, 채팅 목록, 사진, 읽음 표시, 메시지 수정·삭제, 차단·신고(Admin에서 확인). 웹소켓 없이 3초마다 확인
-- 장보기 메모 (REC-08, 2026-12-23): 내 재료의 장보기 탭(검색·직접 입력·최근에 다 쓴 재료, 샀음 표시), 요리 완료와 추천의 "장보기에 담기", 쿠팡·컬리·네이버쇼핑 검색 링크
-- 레시피 즐겨찾기 (REC-04, 2026-12-23): 레시피 카드의 좋아요 버튼과 개수, 즐겨찾기 탭, 내 재료가 많은 레시피부터 보여 주는 기본 정렬, 출처 "전체" 탭 제거
-- 채팅방 삭제 (COM-10, 2026-12-23): 내 목록과 지난 대화만 지우고, 상대가 새 메시지를 보내면 다시 표시
+| 단계 | 배운 것 | 어려웠던 점과 해결 |
+| :--- | --- | --- |
+| 기획·설계 | 기능 ID로 문서, 이슈, 코드를 연결하면 무엇이 바뀌었는지 찾기 쉬움 | 소비기한과 수량을 추정하는 방식은 정확하지도 편하지도 않았음 → 만든 기능을 덜어 내고 v2로 다시 설계 |
+| 환경·공통 기반 | 공통 오류 형식을 하나로 두면 화면 처리가 단순해짐 | 설정 이름의 오타를 Django가 알려 주지 않아 오류 형식이 적용되지 않음 → 설정값이 아니라 **응답 모양**을 확인하는 테스트 추가 |
+| 재고·점수 | 트랜잭션, 행 잠금, 잠금 순서로 동시 요청 처리 | 서로 다른 재료를 동시에 처리하면 하루 점수 상한이 깨질 수 있음 → 사용자의 주간 점수 행을 잠가 차례로 계산 |
+| 먼저 쓸 재료 | 규칙을 DB와 분리한 순수 함수로 두면 사례표를 그대로 테스트할 수 있음 | 넣은 날짜만 보면 김치가 우유보다 먼저 나옴 → 재료별 보관 기준 일수를 더해 비교 |
+| 캡처 인식 | LLM 응답은 형식과 값을 서버에서 다시 검증해야 함 | "우유 모닝빵"이 우유로 등록됨 → 글자 비교 대신 상품이 무엇인지 LLM이 판단하게 변경 |
+| 요리 완료 | 요청 키로 같은 요청을 두 번 보내도 한 번만 처리 | 테스트는 통과했는데 브라우저에서 404 → 주소를 이름이 아닌 명세의 문자열로 확인하는 테스트 추가 |
+| 화면 | 늦게 온 응답 버리기, 여러 화면이 같은 상태를 보게 하는 Pinia 저장소 | 한 화면에서 읽은 알림이 다른 목록에 남음 → 읽음 처리를 저장소 한 곳으로 모음 |
+| 알림 | 중복 방지를 저장된 행으로 하면 행을 지울 수 없음 | 알림을 지우면 같은 알림이 다시 올 수 있음 → 지우지 않고 숨김 처리 |
 
-### 0. 문서·개발 환경 세팅
-- [x] 서비스 기획서
-- [x] 데이터 명세서
-- [x] 기능 명세서
-- [x] README (팀 작업 안내서)
-- [x] 화면 설계 (화면 목록, 와이어프레임)
-- [x] 기능 명세서에 비회원 기능(시작 화면 레시피 보기)·냉장고 드래그 반영
-- [x] API 명세
-- [x] develop 브랜치 생성, 브랜치 보호 규칙
-- [x] Django·Vue 프로젝트 생성, docker-compose(PostgreSQL + pgvector), `.env.example`
-- [x] 커스텀 User 모델 설정 (첫 마이그레이션 전)
-- [x] DRF 토큰 인증·CORS·공통 에러 형식, health API, 프론트 axios 공통 모듈
-- [x] README에 실제 실행 방법·프로젝트 구조 추가
-- [x] 이슈·Projects 보드 생성 (P0 이슈 16개, 이슈 템플릿)
-- [x] 역할 분담 확정 (기능 단위, 개인 브랜치 방식)
-- [x] 설계 정리 반영: DRF 토큰 → simplejwt 전환 (회원가입 응답 포함)
-- [x] 설계 정리 반영: users 프로필 공개 여부(`is_public`)
-- [x] 설계 정리 반영: pgvector-python, time-machine 설치
-- [ ] 설계 정리 반영: 나머지 라이브러리 추가 (각 기능 PR에서 체크)
-  - [x] Pydantic
-  - [ ] django-filter
-  - [ ] drf-spectacular
-  - [ ] django-import-export
-  - [ ] VueUse
-- [x] 설계 정리 반영: pg_trgm 확장 활성화
-- [x] 설계 정리 반영: 팔로우 상태 (COM-09)
+<!-- TODO(대영): 회원, 레시피 데이터, 추천, 커뮤니티에서 배운 것과 어려웠던 점을 위 표에 추가합니다. -->
 
-### 1. 데이터 준비
-- [x] 식품안전나라 인증키 발급
-- [x] 레시피 수집·정제 (COOKRCP01, `import_recipes`)
-- [x] LLM 재료 분리·재료 그룹 매칭
-- [ ] 매칭 결과 검수 화면 (ADM-03, P1)
-- [x] 재료 그룹 364개 시드, 그룹마다 대표 표준 재료 자동 생성 (v2: 소비기한 기준값 구축은 제외)
-- [x] 시·군·구 시드
-- [x] 점수 규칙 시드 (데이터 마이그레이션 `scores/0002_seed_score_rules`)
-- [x] 뱃지 시드 (데이터 마이그레이션 `scores/0007_seed_badges`)
-- [ ] 인식 평가용 결제내역 캡처 20~30장 수집(개인정보 마스킹), 정답 데이터 작성
-- [ ] 요청 문장 추천 평가용 요청 문장 20개 안팎 작성
-- [x] 비전 LLM 4개 비교 후 모델 선정 (gemini-3.5-flash-lite, 캡처 13장 기준, 정확도 측정은 #60)
-- [x] 임베딩 모델 선정 (gemini-embedding-2, 1536차원)
+### 느낀 점
 
-### 2. P0 백엔드
-- [x] v1 전용 코드 삭제 (#48), inventory·captures 컬럼 삭제·점수 규칙 마이그레이션 (#49)
-- [x] ingredients 컬럼 삭제 (#104)
-- [x] INV-04 공통 함수 (`get_use_first_group_ids`, `get_owned_group_ids`, `select_use_first`) (#50)
-- [X] INV-04 내 재료 API v2 (`is_use_first`, `category`, `recently_used`) (#50)
-- [x] INV-06 칩 끄기·1건 다 씀·되돌리기, 재료 추가 `group_id`·`event_id` (#52)
-- [x] INV-03 재료 넣기 창 그룹 검색 (#51)
-- [x] INV-01·02 캡처 인식·확인 후 저장 (#11, #12)
-- [x] SCR-01 판정 교체: 먼저 쓸 재료 +3 / 다 씀 +2, 규칙 이름 "선입재고 소진" (#7)
-- [x] REC-05 요리 완료 (#20)
-- [x] REC-01 RAG 추천 (#19)
-- [x] REC-03 레시피 상세 (#18)
-- [x] REC-04 레시피 목록·검색 (#53)
-- [x] ADM-02 레시피 재료 분리·매칭·임베딩 (#10)
-- [x] 이미지 업로드 (#54), COM-01 피드 (#55)
-- [x] COM-02 자랑 글 (#56), COM-04 게시글 상세 (#57)
-- [x] COM-07 댓글 (#58), COM-08 좋아요 (#59)
+**이종윤**
 
-### 3. P0 프론트엔드
-- [x] 프론트 공통 기반 (레이아웃, 라우터, 공통 컴포넌트) — FE-00
-- [x] v2 메뉴 (레시피 · 내 재료 · 커뮤니티 · 랭킹), v1 화면 삭제 (#48)
-- [x] 로그인·회원가입 화면, JWT 인터셉터
-- [x] 레시피 목록 (첫 화면)
-- [x] 레시피 상세 (#18)
-- [x] 내 재료 칩 화면 (분류별 칩·N일째·×N·빈 칩·먼저 쓸 재료 하단 바) (#50)
-- [x] 칩 메뉴·되돌리기 토스트·빈 칩 다시 넣기 (#52)
-- [x] 재료 넣기 창 그룹 검색 (#51)
-- [x] 캡처 업로드·인식 확인 화면
-- [x] 추천 결과(한 문장 요청 입력 포함)·요리 완료 화면
-- [x] 피드·자랑 글·게시글 상세·댓글·좋아요
-- [x] 점수 변화 토스트 (게이지는 SCR-02 P1)
+<!-- TODO: 직접 작성 -->
+작성 예정
 
-### 4. P1 기능
-- [x] 지역 랭킹 (SCR-04)
-- [x] 뱃지, 주간 점수 확정 (SCR-03, BAT-03)
-- [x] 장보기 메모, 쇼핑몰 검색 링크 (REC-08)
-- [x] 나눔 게시판 (COM-05·06)
-- [x] 나눔 1:1 채팅, 채팅방 삭제 (COM-10)
-- [x] 레시피 좋아요·즐겨찾기 (REC-04)
-- [x] 레시피 공유 글 (COM-03)
-- [x] 팔로우·요청 승인 (COM-09)
-- [x] 사용자 프로필(점수·글), 계정 공개 여부 (AUTH-05, AUTH-03 일부)
-- [x] 프로필 수정 (AUTH-03)
-- [x] 비밀번호 변경 (AUTH-03)
-- [x] 회원 탈퇴 (AUTH-04)
-- [ ] 요리 완료 취소·등록 취소 (INV-07), 특정 재료 추천 (REC-06)
-- [x] 점수 게이지·요일별 점수·점수 내역 (SCR-02)
-- [x] 알림 (NOTI-01·02)
-- [x] 캡처 원본 삭제 배치 (BAT-04, `purge_capture_images`)
+**대영**
 
-### 5. 평가·시연
-- [ ] 인식 정확도, 추천 성과(노출 → 클릭 → 완료), 요청 문장 추천의 검색·생성 단계 평가, LLM 검증 오류·대체 비율 측정
-- [ ] 로컬 시연 시나리오 준비 (배치 명령 실행 포함)
-- [ ] 회고 및 서비스 소개용 README 재작성
+<!-- TODO: 직접 작성 -->
+작성 예정
 
-### 6. 확장
-- [ ] 클라우드 배포 (웹·DB(pgvector)·배치 스케줄러·외부 이미지 저장소)
-- [ ] 대화형 챗봇, 소셜 로그인 등 (기획서 8장)
+---
+
+## 15. 한계와 다음 계획
+
+- **정확도 평가**: 캡처 인식과 추천 품질을 정답 데이터로 재지 못했습니다. 기록해 둔 노출·클릭·완료 데이터로 추천 성과도 확인할 계획입니다.
+- **재료의 남은 양**: 있음/없음만 관리해 "조금 남음"은 알 수 없습니다.
+- **먼저 쓸 재료의 기준 일수**: 직접 정한 값이라 실제 사용 기록으로 조정해야 합니다.
+- **실시간성**: 채팅과 알림을 주기적으로 확인하는 방식이라, 사용자가 늘면 웹소켓으로 바꿔야 합니다.
+- **배포와 모바일**: 로컬에서 실행하는 데스크톱 화면입니다.
+
+---
+
+## 16. 문서
+
+| 문서 | 내용 |
+| :--- | --- |
+| 서비스 기획서 ([v2](docs/v2/Service_Plan.md) · [v1](docs/Service_Plan.md)) | 문제 정의, 범위, 사용자 흐름 |
+| 기능 명세서 ([v2](docs/v2/Feature_Specification.md) · [v1](docs/Feature_Specification.md)) | 기능 ID별 동작, 처리 규칙, 예외 |
+| 데이터 명세서 ([v2](docs/v2/Data_Specification.md) · [v1](docs/Data_Specification.md)) | 테이블 정의, 외부 데이터 수집 기준 |
+| API 명세 ([v2](docs/v2/API_Specification.md) · [v1](docs/API_Specification.md)) | 공통 규칙, 요청·응답 형식 |
+| 화면 설계 ([v2](docs/v2/Wireframe.md) · [v1](docs/Wireframe.md)) | 와이어프레임, 화면 흐름, 설계 변경 메모 |
+| [개발 가이드](docs/Development_Guide.md) | 환경 세팅, 공통 함수, 코드 규칙, 진행 현황 |
+
+v2가 지금 구현의 기준이고, v1은 범위를 줄이기 전의 초기 기획입니다.
