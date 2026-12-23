@@ -5,7 +5,8 @@
   - 양념은 요리 한 번에 다 쓰지 않으므로 체크할 수 없음
   - "재료 추가": 레시피에 없지만 같이 쓴 내 재료를 목록에 더함 (화면에서만, 서버는 내 재료 그룹이면 받음)
   - 같은 화면에서 저장을 두 번 눌러도 request_key가 같아 한 번만 저장됨
-  TODO(REC-07, P1): 결과 화면의 요리 완료 취소
+  - 결과의 "장보기에 담기": 뺀 재료를 골라 장보기 메모(REC-08)에 담음 (자동으로 담지 않음)
+  TODO(INV-07, P1): 결과 화면의 요리 완료 취소
   - "피드에 자랑하기": 자랑 글 작성 화면(COM-02)으로 완료 기록 번호를 넘김
 -->
 <template>
@@ -74,18 +75,22 @@
       <!-- 이번에 다 쓴 재료 -->
       <template v-if="result.consumed.length">
         <h2 class="h6 fw-bold mb-2">내 재료에서 뺐어요</h2>
-        <ul class="list-group mb-4">
+        <ul class="list-group mb-2">
           <li
             v-for="row in result.consumed"
             :key="row.event_id"
-            class="list-group-item d-flex align-items-center"
+            class="list-group-item d-flex align-items-center gap-3"
           >
             <span class="fw-bold">{{ row.ingredient_name }}</span>
             <span class="small text-body-secondary ms-auto">
               {{ row.remaining_lot_cnt ? `${row.remaining_lot_cnt}건 남음` : '다 썼어요' }}
             </span>
+            <AddToShoppingButton :group-id="row.group_id" :name="row.ingredient_name" />
           </li>
         </ul>
+        <p class="small text-end mb-4">
+          <RouterLink :to="{ name: 'shopping' }">장보기 보기</RouterLink>
+        </p>
       </template>
 
       <div class="d-grid gap-2">
@@ -178,6 +183,7 @@ import { fetchInventory } from '@/api/inventory'
 import { completeRecipe, fetchCompletionPreview } from '@/api/recipes'
 import BadgeIcon from '@/components/badge/BadgeIcon.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
+import AddToShoppingButton from '@/components/shopping/AddToShoppingButton.vue'
 import { useToastStore } from '@/stores/toast'
 import { buildChips, daysSince } from '@/utils/chips'
 import { todayString } from '@/utils/format'

@@ -19,6 +19,7 @@ urlpatterns = [
     path("api/v1/", include("chat.urls")),
     path("api/v1/", include("notifications.urls")),
     path("api/v1/", include("scores.urls")),
+    path("api/v1/", include("shopping.urls")),
 ]
 
 # 개발 서버에서 업로드 파일 보여 주기 (DEBUG일 때만, 배포는 웹 서버·외부 저장소가 맡음)

@@ -2,6 +2,7 @@
 재료 이름을 입력하면 재료 그룹 후보를 보여 주는 자동완성 입력칸입니다. (INV-03 v2)
 후보를 고르면 select 이벤트로 그룹 객체를 부모에 보내고, 입력칸을 비웁니다.
 이미 표에 넣은 그룹(addedIds)은 "추가됨"으로 보이고 고를 수 없습니다.
+장보기(REC-08)처럼 적은 글자를 그대로 쓰는 화면은 v-model:keyword로 입력값을 받습니다.
 -->
 
 <template>
@@ -10,7 +11,8 @@
       v-model="keyword"
       class="ingredient-search__input"
       type="text"
-      placeholder="재료 이름을 입력하세요 (예: 두부)"
+      maxlength="50"
+      :placeholder="placeholder"
       aria-label="재료 검색"
       @focus="isOpen = true"
       @blur="isOpen = false"
@@ -21,7 +23,7 @@
       <li v-if="isSearching" class="ingredient-search__message">찾는 중...</li>
       <li v-else-if="errorMessage" class="ingredient-search__message">{{ errorMessage }}</li>
       <li v-else-if="!suggestions.length" class="ingredient-search__message">
-        목록에 없는 재료예요.
+        {{ emptyText }}
       </li>
 
       <!-- mousedown.prevent: 클릭하는 순간 입력칸 blur가 먼저 일어나 목록이 사라지는 것을 막음 -->
@@ -55,12 +57,21 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  placeholder: {
+    type: String,
+    default: '재료 이름을 입력하세요 (예: 두부)',
+  },
+  // 검색 결과가 없을 때 문구
+  emptyText: {
+    type: String,
+    default: '목록에 없는 재료예요.',
+  },
 })
 
 const emit = defineEmits(['select'])
 
 // 상태
-const keyword = ref('') // 입력한 글자
+const keyword = defineModel('keyword', { type: String, default: '' }) // 입력한 글자
 const suggestions = ref([]) // 후보 목록
 const isOpen = ref(false) // 후보 목록 표시 여부 (입력칸에 포커스가 있을 때)
 const isSearching = ref(false) // 검색 요청 중
