@@ -145,7 +145,8 @@ class InventoryEvent(models.Model):
     # 데이터베이스 정의
     class Meta:
         db_table = "inventory_event"
-        ordering = ["created_at"]
+        # 시각이 같으면 먼저 저장한 이벤트부터
+        ordering = ["created_at", "event_id"]
         indexes = [
             models.Index(fields=["item", "created_at"], name="idx_inventory_event_item"),
             models.Index(
