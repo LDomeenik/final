@@ -13,6 +13,7 @@ from accounts.follow_services import (
     follow_user,
     unfollow_user,
 )
+from chat.services import open_room, send_message
 from community.models import Post
 from community.services import add_reaction, create_comment, delete_comment, remove_reaction
 from community.share_services import change_trade_status
@@ -212,3 +213,86 @@ class NotificationApiTests(NotificationTestBase):
             create_comment(self.other, post, f"댓글 {number}")
         with self.assertNumQueries(2):  # 알림, 삭제되지 않은 글
             self.client.get(reverse("notification_list"))
+
+
+# 알림 삭제 (행은 남기고 숨김)
+class DeleteNotificationTests(NotificationTestBase):
+    def make(self, user=None, number=1):
+        return Notification.objects.create(
+            recipient=user or self.user, notif_type="comment", message=f"알림 {number}"
+        )
+
+    def delete(self, notification):
+        return self.client.delete(reverse("notification_detail", args=[notification.pk]))
+
+    def messages(self):
+        data = self.client.get(reverse("notification_list")).data
+        return [row["message"] for row in data["results"]]
+
+    def get_count(self):
+        return self.client.get(reverse("notification_unread_count")).data["unread_count"]
+
+    def test_지운_알림은_목록과_개수에서_빠짐(self):
+        first = self.make()
+        self.make(number=2)
+
+        self.assertEqual(self.delete(first).status_code, 204)
+
+        self.assertEqual((self.messages(), self.get_count()), (["알림 2"], 1))
+
+    def test_남의_알림과_이미_지운_알림은_404(self):
+        others = self.make(self.other)
+        self.assertEqual(self.delete(others).status_code, 404)
+        others.refresh_from_db()
+        self.assertFalse(others.is_deleted)
+
+        mine = self.make()
+        self.delete(mine)
+        self.assertEqual(self.delete(mine).status_code, 404)
+
+    def test_전체_삭제는_내_알림만(self):
+        self.make()
+        self.make(number=2)
+        others = self.make(self.other)
+
+        self.assertEqual(self.client.delete(reverse("notification_list")).status_code, 204)
+
+        self.assertEqual((self.messages(), self.get_count()), ([], 0))
+        others.refresh_from_db()
+        self.assertEqual((others.is_deleted, others.is_read), (False, False))
+
+    def test_읽은_알림을_지워도_읽은_시각은_그대로(self):
+        notification = self.make()
+        self.client.post(reverse("notification_read", args=[notification.pk]))
+        notification.refresh_from_db()
+        read_at = notification.read_at
+
+        self.delete(notification)
+
+        notification.refresh_from_db()
+        self.assertEqual(notification.read_at, read_at)
+
+    def test_지운_좋아요_알림은_껐다_켜도_다시_오지_않음(self):
+        post = self.make_post()
+        add_reaction(self.other, post)
+        self.delete(Notification.objects.get())
+
+        remove_reaction(self.other, post)
+        add_reaction(self.other, post)
+
+        self.assertEqual(self.messages(), [])
+
+    def test_안_읽은_채팅_알림을_지워도_다음_메시지는_알림(self):
+        room, _ = open_room(self.other, self.make_share().pk)
+        send_message(self.other, room, "안녕하세요", "")
+        self.delete(Notification.objects.get())
+
+        send_message(self.other, room, "아직 있나요?", "")
+
+        self.assertEqual((len(self.messages()), self.get_count()), (1, 1))
+
+    def test_비회원은_401(self):
+        notification = self.make()
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.delete(notification).status_code, 401)
+        self.assertEqual(self.client.delete(reverse("notification_list")).status_code, 401)

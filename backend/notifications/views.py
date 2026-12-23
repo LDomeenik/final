@@ -11,7 +11,7 @@ from common.pagination import ApiCursorPagination
 
 from .models import Notification
 from .serializers import NotificationSerializer, get_existing_post_ids
-from .services import get_notifications, mark_as_read
+from .services import get_notifications, hide_notifications, mark_as_read
 
 
 # 최신순 20개씩
@@ -27,9 +27,13 @@ def unread_count(request):
     return Response({"unread_count": count})
 
 
-# 알림 목록 (GET /notifications/, 최근 30일)
-@api_view(["GET"])
+# 알림 목록 (GET /notifications/, 최근 30일) / 전체 삭제 (DELETE)
+@api_view(["GET", "DELETE"])
 def notification_list(request):
+    if request.method == "DELETE":
+        hide_notifications(get_notifications(request.user))
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     paginator = NotificationPagination()
     notifications = get_notifications(request.user).select_related("actor")
     page = paginator.paginate_queryset(notifications, request)
@@ -37,6 +41,16 @@ def notification_list(request):
     context = {"request": request, "existing_post_ids": get_existing_post_ids(page)}
     serializer = NotificationSerializer(page, many=True, context=context)
     return paginator.get_paginated_response(serializer.data)
+
+
+# 알림 하나 삭제 (DELETE /notifications/{notification_id}/, 남의 알림과 이미 지운 알림은 404)
+@api_view(["DELETE"])
+def notification_detail(request, notification_id):
+    notification = get_object_or_404(
+        Notification, notification_id=notification_id, recipient=request.user, is_deleted=False
+    )
+    hide_notifications(Notification.objects.filter(pk=notification.pk))
+    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 # 알림 하나 읽음 (POST /notifications/{notification_id}/read/, 남의 알림은 404)

@@ -11,6 +11,11 @@ urlpatterns = [
     path("notifications/unread-count/", views.unread_count, name="notification_unread_count"),
     path("notifications/read-all/", views.notification_read_all, name="notification_read_all"),
     path(
+        "notifications/<int:notification_id>/",
+        views.notification_detail,
+        name="notification_detail",
+    ),
+    path(
         "notifications/<int:notification_id>/read/",
         views.notification_read,
         name="notification_read",
