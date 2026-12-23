@@ -5,7 +5,7 @@
 
 import client from './client'
 
-// GET /ingredients/?q= -> [{ ingredient_id, ingredient_name, group, default_storage, available_storages, quantity_mode, default_unit }]
+// GET /ingredients/?q= -> [{ ingredient_id, ingredient_name, group }]
 // q: 재료명 검색어 (이름에 포함되거나 비슷한 재료를 유사도 높은 순으로)
 export async function searchIngredients(q) {
   const { data } = await client.get('/ingredients/', { params: { q } })

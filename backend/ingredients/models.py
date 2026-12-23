@@ -56,43 +56,17 @@ class IngredientGroup(models.Model):
         return (self.group_name,)
 
 
-# 표준 재료 (소비기한 관리 단위)
+# 표준 재료 (재고에 등록되는 재료 단위)
 class Ingredient(models.Model):
     """
-    재고에 등록되는 실제 재료이자 소비기한 기준값의 단위입니다.
-    소비기한이나 기본 보관 위치가 다르면 다른 재료로 나눕니다 (예: 우유 / 저지방우유 / 멸균우유).
+    재고와 캡처 인식 품목이 참조하는 재료입니다. 재료 그룹마다 같은 이름으로 하나씩 둡니다.
 
     - ingredient_id: 표준 재료 식별자
     - group: 재료 그룹 (레시피 매칭에 사용, DB 컬럼명: group_id)
-    - ingredient_name: 표준 재료명 (예: 저지방우유)
-    - default_storage: 기본 보관 위치 (fridge / freezer / room)
-    - fridge_days: 냉장 보관 시 소비기한 일수 (NULL이면 냉장 보관 불가)
-    - freezer_days: 냉동 보관 시 소비기한 일수 (NULL이면 냉동 보관 불가)
-    - room_days: 실온 보관 시 소비기한 일수 (NULL이면 실온 보관 불가)
-    - opened_days: 개봉 후 소비기한 일수 (개봉 개념이 없으면 NULL)
-    - thawed_days: 냉동에서 꺼낸 뒤(해동) 냉장·실온 소비기한 일수 (NULL이면 1일)
-    - expiry_basis: 기준값 출처 (mfds_ref / general / adjusted)
-    - quantity_mode: 수량 관리 방식 (count / amount / presence)
-    - default_unit: 표준 단위 (개 / g / ml, presence 재료는 NULL)
+    - ingredient_name: 표준 재료명 (예: 우유)
     - created_at: 생성 시각
-    - updated_at: 수정 시각 (기준값 보정 추적용)
+    - updated_at: 수정 시각
     """
-
-    # 선택지 정의
-    class Storage(models.TextChoices):
-        FRIDGE = "fridge", "냉장"
-        FREEZER = "freezer", "냉동"
-        ROOM = "room", "실온"
-
-    class ExpiryBasis(models.TextChoices):
-        MFDS_REF = "mfds_ref", "식약처 참고값"
-        GENERAL = "general", "일반 보관 기준"
-        ADJUSTED = "adjusted", "사용 이력으로 보정"
-
-    class QuantityMode(models.TextChoices):
-        COUNT = "count", "개수"
-        AMOUNT = "amount", "양"
-        PRESENCE = "presence", "있음/없음"
 
     # 필드 정의
     ingredient_id = models.BigAutoField(primary_key=True)
@@ -102,21 +76,6 @@ class Ingredient(models.Model):
         related_name="ingredients",
     )
     ingredient_name = models.CharField(max_length=50, unique=True)
-    default_storage = models.CharField(max_length=10, choices=Storage.choices)
-
-    # 보관방식이 맞지 않으면 NULL (예 : 계란 냉동) -> 그 보관 위치로 옮길 수 없음
-    fridge_days = models.PositiveSmallIntegerField(null=True, blank=True)
-    freezer_days = models.PositiveSmallIntegerField(null=True, blank=True)
-    room_days = models.PositiveSmallIntegerField(null=True, blank=True)
-    opened_days = models.PositiveSmallIntegerField(null=True, blank=True)
-    thawed_days = models.PositiveSmallIntegerField(null=True, blank=True)
-
-    expiry_basis = models.CharField(max_length=10, choices=ExpiryBasis.choices)
-    quantity_mode = models.CharField(max_length=10, choices=QuantityMode.choices)
-
-    # presence 재료(양념류)는 단위가 없어 NULL (데이터 명세서 기준)
-    default_unit = models.CharField(max_length=5, null=True, blank=True)  # noqa: DJ001
-
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -13,7 +13,6 @@ from rest_framework.test import APITestCase
 from accounts.models import Region, User
 
 from .management.commands.seed_reference import (
-    FORMAL_DAYS,
     GROUP_CSV,
     read_csv,
     to_bool,
@@ -30,19 +29,9 @@ def get_names(response, key):
     return names
 
 
-# 테스트용 표준 재료 생성 (보관 일수만 바꿔 가며 사용)
-def create_ingredient(group, name, fridge_days=None, freezer_days=None, room_days=None):
-    return Ingredient.objects.create(
-        group=group,
-        ingredient_name=name,
-        default_storage="fridge",
-        fridge_days=fridge_days,
-        freezer_days=freezer_days,
-        room_days=room_days,
-        expiry_basis="general",
-        quantity_mode="amount",
-        default_unit="g",
-    )
+# 테스트용 표준 재료 생성
+def create_ingredient(group, name):
+    return Ingredient.objects.create(group=group, ingredient_name=name)
 
 
 # 표준 재료 자동완성
@@ -57,10 +46,10 @@ class IngredientListTests(APITestCase):
         green_onion = IngredientGroup.objects.create(group_name="대파", category="채소·과일")
         onion = IngredientGroup.objects.create(group_name="양파", category="채소·과일")
 
-        create_ingredient(self.milk, "우유", fridge_days=7)
-        create_ingredient(self.milk, "저지방우유", fridge_days=7)
-        create_ingredient(green_onion, "대파", fridge_days=7, freezer_days=30, room_days=3)
-        create_ingredient(onion, "양파", fridge_days=30, room_days=14)
+        create_ingredient(self.milk, "우유")
+        create_ingredient(self.milk, "저지방우유")
+        create_ingredient(green_onion, "대파")
+        create_ingredient(onion, "양파")
 
     def test_로그인_없으면_401(self):
         self.client.force_authenticate(user=None)
@@ -95,7 +84,7 @@ class IngredientListTests(APITestCase):
 
         self.assertEqual(get_names(response, "ingredient_name"), ["우유", "저지방우유"])
 
-    def test_응답_필드와_보관_가능_위치(self):
+    def test_응답_필드(self):
         response = self.client.get(reverse("ingredient_list"), {"q": "대파"})
 
         row = response.data["results"][0]
@@ -105,19 +94,9 @@ class IngredientListTests(APITestCase):
                 "ingredient_id",
                 "ingredient_name",
                 "group",
-                "default_storage",
-                "available_storages",
-                "quantity_mode",
-                "default_unit",
             ],
         )
         self.assertEqual(row["group"]["group_name"], "대파")
-        self.assertEqual(row["available_storages"], ["fridge", "freezer", "room"])
-
-    def test_일수가_없는_보관_위치는_빠짐(self):
-        response = self.client.get(reverse("ingredient_list"), {"q": "양파"})
-
-        self.assertEqual(response.data["results"][0]["available_storages"], ["fridge", "room"])
 
 
 # 재료 그룹 목록·검색
@@ -168,20 +147,14 @@ class SeedReferenceTests(TestCase):
         self.run_seed()
         self.run_seed()
 
-        # 그룹마다 같은 이름의 대표 표준 재료가 하나씩, 모두 presence
+        # 그룹마다 같은 이름의 대표 표준 재료가 하나씩
         group_count = len(read_csv(GROUP_CSV))
         self.assertEqual(IngredientGroup.objects.count(), group_count)
         self.assertEqual(Ingredient.objects.count(), group_count)
-        self.assertEqual(Ingredient.objects.filter(quantity_mode="presence").count(), group_count)
 
-        # 보관 일수는 기본 위치에만 형식값, TRUE는 True로 들어갔는지
+        # TRUE는 True로 들어갔는지
         egg = Ingredient.objects.get(ingredient_name="계란")
         self.assertEqual(egg.group.group_name, "계란")
-        self.assertEqual(egg.default_storage, "fridge")
-        self.assertEqual(egg.fridge_days, FORMAL_DAYS)
-        self.assertIsNone(egg.freezer_days)
-        self.assertIsNone(egg.room_days)
-        self.assertIsNone(egg.default_unit)
         self.assertTrue(egg.group.is_featured)
 
         # 보관 기준 일수: CSV 값 그대로, 양념은 비워 두면 기본값
@@ -191,31 +164,28 @@ class SeedReferenceTests(TestCase):
         self.assertEqual(soy.keep_days, DEFAULT_KEEP_DAYS)
 
     def test_existing_ingredients_are_kept(self):
-        # 시드 전에 있던 재료: 그룹과 이름이 같으면 presence로 바뀌고, 다르면 그대로 남음
+        # 시드 전에 있던 재료: 이름이 같으면 그 재료를 그대로 쓰고, 다르면 그대로 남음
         milk = IngredientGroup.objects.create(group_name="우유", category="유제품·계란")
-        create_ingredient(milk, "우유", fridge_days=10)
-        create_ingredient(milk, "저지방우유", fridge_days=10)
+        create_ingredient(milk, "우유")
+        create_ingredient(milk, "저지방우유")
 
         self.run_seed()
 
-        whole = Ingredient.objects.get(ingredient_name="우유")
-        self.assertEqual(whole.quantity_mode, "presence")
-
-        low_fat = Ingredient.objects.get(ingredient_name="저지방우유")
-        self.assertEqual(low_fat.quantity_mode, "amount")
-        self.assertEqual(low_fat.fridge_days, 10)
+        # 같은 이름의 재료가 새로 생기지 않고, 이름이 다른 재료도 지워지지 않음
+        self.assertEqual(Ingredient.objects.filter(ingredient_name="우유").count(), 1)
+        self.assertTrue(Ingredient.objects.filter(ingredient_name="저지방우유").exists())
 
         # 같은 이름의 그룹이 새로 생기지 않음
         self.assertEqual(IngredientGroup.objects.filter(group_name="우유").count(), 1)
 
-    def test_wrong_choice_rolls_back(self):
-        # 둘째 줄에 보관 위치 오타(fride)가 있는 그룹 CSV로 바꿔서 실행
+    def test_wrong_value_rolls_back(self):
+        # 둘째 줄에 is_featured 오타(TRU)가 있는 그룹 CSV로 바꿔서 실행
         with tempfile.TemporaryDirectory() as folder:
             bad_csv = Path(folder) / "ingredient_groups.csv"
             bad_csv.write_text(
-                "group_name,category,icon,is_featured,default_storage,keep_days\n"
-                "우유,유제품·계란,,TRUE,fridge,7\n"
-                "계란,유제품·계란,,TRUE,fride,21\n",
+                "group_name,category,icon,is_featured,keep_days\n"
+                "우유,유제품·계란,,TRUE,7\n"
+                "계란,유제품·계란,,TRU,21\n",
                 encoding="utf-8",
             )
             with patch("ingredients.management.commands.seed_reference.GROUP_CSV", bad_csv):

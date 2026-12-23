@@ -19,41 +19,6 @@ from scores.models import ScoreRule
 from .models import InventoryEvent, InventoryItem
 
 
-# 보관 위치별 기준 일수
-def get_storage_days(ingredient, storage):
-    """
-    보관 위치에 맞는 기준 일수를 돌려줍니다.
-
-    - ingredient: 표준 재료 (Ingredient)
-    - storage: 보관 위치 (fridge / freezer / room)
-    - 반환: 일수 (int), 그 위치에 보관할 수 없으면 None
-    """
-
-    days_by_storage = {
-        Ingredient.Storage.FRIDGE: ingredient.fridge_days,
-        Ingredient.Storage.FREEZER: ingredient.freezer_days,
-        Ingredient.Storage.ROOM: ingredient.room_days,
-    }
-
-    return days_by_storage[storage]
-
-
-# 보관 가능한 위치 목록
-def get_available_storages(ingredient):
-    """
-    기준 일수가 있는(보관할 수 있는) 위치만 돌려줍니다.
-
-    - ingredient: 표준 재료 (Ingredient)
-    - 반환: 보관 위치 목록 (예: ["fridge", "room"])
-    """
-
-    return [
-        storage
-        for storage in Ingredient.Storage.values
-        if get_storage_days(ingredient, storage) is not None
-    ]
-
-
 # 그룹의 대표 표준 재료 (그룹과 같은 이름, 없으면 ID가 가장 작은 재료)
 def get_representative_ingredient(group):
     """
