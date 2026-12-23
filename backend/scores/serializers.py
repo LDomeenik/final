@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from accounts.models import Region
 
+from .badge_services import MAX_EQUIPPED
 from .models import ScoreEvent
 
 
@@ -25,6 +26,19 @@ class RegionRankingQuerySerializer(serializers.Serializer):
         if region is None:
             raise serializers.ValidationError("지역을 다시 선택해 주세요.")
         return region
+
+
+# 프로필에 붙일 뱃지 입력 검증 (SCR-03)
+class EquipBadgesSerializer(serializers.Serializer):
+    codes = serializers.ListField(
+        child=serializers.CharField(max_length=30),
+        max_length=MAX_EQUIPPED,
+        error_messages={"max_length": "뱃지는 {max_length}개까지 붙일 수 있어요."},
+    )
+
+    # 같은 뱃지는 한 번만
+    def validate_codes(self, value):
+        return list(dict.fromkeys(value))
 
 
 # 점수 기록 한 줄 (SCR-02, 점수 요약의 최근 기록과 점수 내역에서 사용)

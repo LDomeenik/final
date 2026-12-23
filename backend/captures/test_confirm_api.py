@@ -94,7 +94,8 @@ class CaptureConfirmApiTests(ConfirmApiTestBase):
                         "code": "first_capture",
                         "name": "첫 캡처 등록",
                         "icon": "capture",
-                        "bonus_points": 3,
+                        "category": "feature",
+                        "bonus_points": 0,
                     }
                 ],
             },

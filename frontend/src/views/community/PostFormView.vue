@@ -92,6 +92,7 @@ import BaseButton from '@/components/common/BaseButton.vue'
 import ImagePicker from '@/components/community/ImagePicker.vue'
 import PostTypeTabs from '@/components/community/PostTypeTabs.vue'
 import { useToastStore } from '@/stores/toast'
+import { earnedBadgeText } from '@/utils/badge'
 import { formatDateTime } from '@/utils/format'
 
 const route = useRoute()
@@ -229,7 +230,8 @@ async function submit() {
     } else {
       if (completionId.value) body.completion_id = completionId.value
       post = await createBrag(body)
-      toast.show('글을 올렸어요', { type: 'success' })
+      const message = '글을 올렸어요.'
+      toast.show(message + earnedBadgeText(post.badges_earned), { type: 'success' })
     }
     // 뒤로 가기로 작성 화면에 돌아와 두 번 올리지 않게 주소를 바꿔치기
     router.replace({ name: 'post-detail', params: { id: post.post_id } })

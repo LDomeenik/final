@@ -48,6 +48,13 @@ class ShoppingTestBase(APITestCase):
     def set_done(self, memo_id, is_done):
         return self.client.patch(f"{URL}{memo_id}/", {"is_done": is_done}, format="json")
 
+    def test_처음_체크하면_장보기_뱃지(self):
+        memo = self.client.post(URL, {"name": "휴지"}, format="json").json()
+        self.assertEqual(self.set_done(memo["memo_id"], False).json()["badges_earned"], [])
+        badges = self.set_done(memo["memo_id"], True).json()["badges_earned"]
+        self.assertEqual([badge["code"] for badge in badges], ["first_shopping"])
+        self.assertEqual(self.set_done(memo["memo_id"], True).json()["badges_earned"], [])
+
     def names(self, key):
         response = self.client.get(URL)
         self.assertEqual(response.status_code, 200, response.data)

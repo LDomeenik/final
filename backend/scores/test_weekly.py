@@ -107,7 +107,7 @@ class WeeklyScoreAPITests(WeeklyScoreTestBase):
     def test_최근_기록은_이번_주_것만_최신순_5개(self):
         self.score("2026-12-20 19:00", 2, "지난주 기록")
         for hour in range(10, 16):
-            self.score(f"2026-12-22 {hour}:00", 2, f"{hour}시 기록")
+            self.score(f"2026-12-22 {hour}:00", 1, f"{hour}시 기록")
 
         events = self.get_weekly()["recent_events"]
 
@@ -115,7 +115,7 @@ class WeeklyScoreAPITests(WeeklyScoreTestBase):
             [event["reason"] for event in events],
             ["15시 기록", "14시 기록", "13시 기록", "12시 기록", "11시 기록"],
         )
-        self.assertEqual((events[0]["delta"], events[0]["rule_code"]), (2, "used_up"))
+        self.assertEqual((events[0]["delta"], events[0]["rule_code"]), (1, "used_up"))
 
     def test_지난주와_다른_사용자의_점수는_섞이지_않음(self):
         self.score("2026-12-20 19:00", 10)

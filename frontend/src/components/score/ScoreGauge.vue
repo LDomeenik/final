@@ -8,7 +8,7 @@
     <div class="d-flex align-items-baseline justify-content-between gap-2 mb-2">
       <span class="small text-body-secondary">{{ label }}</span>
       <span>
-        <span v-if="isFull" class="small fw-bold text-primary me-2">만점 달성!</span>
+        <span v-if="isFull" class="small fw-bold text-primary me-2">목표 달성!</span>
         <strong class="fs-5">{{ score }}점</strong>
       </span>
     </div>
@@ -29,7 +29,7 @@
 <script setup>
 defineProps({
   score: { type: Number, required: true }, // 실제 점수 (100을 넘을 수 있음)
-  gauge: { type: Number, required: true }, // 막대 길이 (0~100)
+  gauge: { type: Number, required: true }, // 막대 길이 (0~100, 100점을 넘으면 꽉 찬 채로 점수만 오름)
   label: { type: String, default: '이번 주 점수' }, // 막대 위에 보이는 이름
   isFull: { type: Boolean, default: false },
 })

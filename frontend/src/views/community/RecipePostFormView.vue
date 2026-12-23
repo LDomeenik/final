@@ -227,6 +227,7 @@ import ImagePicker from '@/components/community/ImagePicker.vue'
 import PostTypeTabs from '@/components/community/PostTypeTabs.vue'
 import IngredientSearch from '@/components/fridge/IngredientSearch.vue'
 import { useToastStore } from '@/stores/toast'
+import { earnedBadgeText } from '@/utils/badge'
 
 const route = useRoute()
 const router = useRouter()
@@ -413,7 +414,8 @@ async function submit() {
       toast.show('레시피를 수정했어요', { type: 'success' })
     } else {
       post = await createRecipePost(buildBody())
-      toast.show('레시피를 올렸어요. 레시피 탭에서도 볼 수 있어요', { type: 'success' })
+      const message = '레시피를 올렸어요. 레시피 탭에서도 볼 수 있어요.'
+      toast.show(message + earnedBadgeText(post.badges_earned), { type: 'success' })
     }
     // 뒤로 가기로 작성 화면에 돌아와 두 번 올리지 않게 주소를 바꿔치기
     router.replace({ name: 'post-detail', params: { id: post.post_id } })

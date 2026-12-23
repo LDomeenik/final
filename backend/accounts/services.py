@@ -60,6 +60,7 @@ def withdraw_user(user):
     user.region = None
     user.household_size = None
     user.preferred_cuisines = []
+    user.equipped_badges = None
     user.save()
 
     # 6. 프로필 사진 파일 삭제 (파일은 되돌릴 수 없어서 DB 저장이 확정된 뒤에)

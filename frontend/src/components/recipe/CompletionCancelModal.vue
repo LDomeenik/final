@@ -26,7 +26,7 @@
             <span class="fw-bold">이번 주 점수가 내려가요</span>
             <span class="fw-bold text-danger text-nowrap">{{ preview.score.delta }}점</span>
           </div>
-          <p v-if="preview.badges_revoked.length" class="small text-body-secondary mb-0">
+          <p v-if="hasBonusRevoked" class="small text-body-secondary mb-0">
             뱃지 보너스 점수도 포함돼요.
           </p>
         </li>
@@ -108,6 +108,11 @@ const isSaving = ref(false)
 
 const itemNames = computed(() =>
   preview.value.restored_items.map((item) => item.ingredient_name).join(', '),
+)
+
+// 점수가 있는 뱃지가 회수되는지 (점수가 없는 뱃지도 있음)
+const hasBonusRevoked = computed(() =>
+  preview.value.badges_revoked.some((badge) => badge.bonus_points > 0),
 )
 
 const isNothingElse = computed(

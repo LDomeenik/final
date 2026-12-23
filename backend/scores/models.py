@@ -13,7 +13,8 @@ class ScoreRule(models.Model):
     규칙별 점수와 조건 값을 저장합니다. 값을 바꿔도 이미 기록된 점수는 바뀌지 않습니다.
 
     - rule_id: 규칙 식별자
-    - code: 규칙 코드 (expiring_used / used_up / shared_done / badge_bonus / discarded / neglected)
+    - code: 규칙 코드 (cooked / expiring_used / used_up / shared_done / badge_bonus,
+      안 쓰는 코드: discarded / neglected)
     - name: 규칙 이름 (화면 표시용)
     - points: 기본 점수 (감점은 음수)
     - params: 조건 값 (예: {"min_days_after_created": 1, "use_first_ratio": 0.3})
@@ -23,6 +24,7 @@ class ScoreRule(models.Model):
 
     # 선택지 정의
     class Code(models.TextChoices):
+        COOKED = "cooked", "요리 완료"
         EXPIRING_USED = "expiring_used", "선입재고 소진"
         USED_UP = "used_up", "재료 다 씀"
         SHARED_DONE = "shared_done", "나눔 완료"
@@ -61,6 +63,7 @@ class ScoreEvent(models.Model):
     - reason_text: 화면 표시 사유 (예: 두부 1,800원어치 폐기)
     - item: 관련 재고 (DB 컬럼명: item_id, 방치 감점 추적용)
     - inventory_event: 출처 재고 이벤트 (DB 컬럼명: inventory_event_id)
+    - completion: 요리 완료 점수의 출처 (DB 컬럼명: completion_id, 재료 점수는 비움)
     - reverted_score_event: 취소 대상 점수 이벤트 (DB 컬럼명: reverted_score_event_id, INV-07)
     - created_at: 발생 시각
 
@@ -88,6 +91,13 @@ class ScoreEvent(models.Model):
     )
     inventory_event = models.ForeignKey(
         "inventory.InventoryEvent",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="score_events",
+    )
+    completion = models.ForeignKey(
+        "recipes.RecipeCompletion",
         on_delete=models.PROTECT,
         null=True,
         blank=True,
@@ -186,7 +196,8 @@ class Badge(models.Model):
     - name: 뱃지 이름
     - description: 받는 조건 설명
     - icon: 그림 키 (화면에서 그림으로 바꿈)
-    - badge_type: 종류 (first: 한 번만 / weekly·streak: 주마다 한 번)
+    - category: 종류 (recipe: 요리를 연결한 글에 표시 / feature: 도감 / achievement: 프로필에 붙임)
+    - badge_type: 받는 방식 (first: 한 번만 / weekly·streak: 주마다 한 번)
     - params: 조건 값 (예: {"days": 4})
     - bonus_points: 받을 때 주는 점수
     - sort_order: 화면에 보여 줄 순서
@@ -195,14 +206,34 @@ class Badge(models.Model):
 
     # 선택지 정의
     class Code(models.TextChoices):
-        FIRST_CAPTURE = "first_capture", "첫 캡처 등록"
-        FIRST_SHARE = "first_share", "첫 나눔 완료"
-        WEEKLY_USE_FIRST = "weekly_use_first", "이번 주 먼저 쓸 재료 소진"
+        # 레시피
         WEEKLY_COOKED_DAYS = "weekly_cooked_days", "이번 주 요리한 날"
+        WEEKLY_USE_FIRST = "weekly_use_first", "이번 주 먼저 쓸 재료 소진"
+        USE_MANY = "use_many_at_once", "한 번에 여러 재료 소진"
+        USE_FIRST_MANY = "use_first_at_once", "한 번에 먼저 쓸 재료 소진"
+        # 기능
+        FIRST_CAPTURE = "first_capture", "첫 캡처 등록"
+        FIRST_COOK = "first_cook", "첫 요리 완료"
+        FIRST_SHOPPING = "first_shopping", "첫 장보기 완료"
+        FIRST_BRAG = "first_brag", "첫 자랑 글"
+        FIRST_RECIPE_POST = "first_recipe_post", "첫 레시피 공유 글"
+        FIRST_SHARE = "first_share", "첫 나눔 완료"
+        # 업적
+        COOK_10 = "cook_10", "요리 10회"
+        COOK_30 = "cook_30", "요리 30회"
+        COOK_50 = "cook_50", "요리 50회"
+        USE_FIRST_10 = "use_first_10", "먼저 쓸 재료 10개"
+        USE_FIRST_50 = "use_first_50", "먼저 쓸 재료 50개"
+        SHARE_5 = "share_5", "나눔 5회"
         STREAK_SCORE = "streak_80_3weeks", "연속 점수"
 
+    class Category(models.TextChoices):
+        RECIPE = "recipe", "레시피"
+        FEATURE = "feature", "기능"
+        ACHIEVEMENT = "achievement", "업적"
+
     class BadgeType(models.TextChoices):
-        FIRST = "first", "첫 달성"
+        FIRST = "first", "한 번만"
         WEEKLY = "weekly", "주간"
         STREAK = "streak", "연속"
 
@@ -212,6 +243,7 @@ class Badge(models.Model):
     name = models.CharField(max_length=50)
     description = models.CharField(max_length=200)
     icon = models.CharField(max_length=100, blank=True, default="")
+    category = models.CharField(max_length=15, choices=Category.choices, default=Category.FEATURE)
     badge_type = models.CharField(max_length=10, choices=BadgeType.choices)
     params = models.JSONField(default=dict, blank=True)
     bonus_points = models.PositiveSmallIntegerField(default=3)
@@ -234,6 +266,7 @@ class UserBadge(models.Model):
     - user: 사용자 (DB 컬럼명: user_id)
     - badge: 뱃지 (DB 컬럼명: badge_id)
     - week_start: 받은 주의 월요일 (한 번만 받는 뱃지는 NULL)
+    - completion: 레시피 뱃지를 받게 한 요리 (DB 컬럼명: completion_id, 그 요리를 연결한 글에 표시)
     - earned_at: 받은 시각
     """
 
@@ -244,6 +277,13 @@ class UserBadge(models.Model):
     )
     badge = models.ForeignKey(Badge, on_delete=models.PROTECT, related_name="user_badges")
     week_start = models.DateField(null=True, blank=True)
+    completion = models.ForeignKey(
+        "recipes.RecipeCompletion",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="earned_badges",
+    )
     earned_at = models.DateTimeField(auto_now_add=True)
 
     # 데이터베이스 정의

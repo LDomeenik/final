@@ -16,7 +16,23 @@
       <div class="head">
         <UserAvatar :user="profile" size="72px" />
         <div class="info">
-          <h1 class="h4 fw-bolder text-break mb-1">{{ profile.nickname }}</h1>
+          <div class="name-row">
+            <h1 class="h4 fw-bolder text-break mb-0">{{ profile.nickname }}</h1>
+            <!-- 프로필에 붙인 업적 뱃지 (랭킹 화면의 내 뱃지에서 고름) -->
+            <ul
+              v-if="profile.badges.length > 0"
+              class="badges list-unstyled mb-0"
+              aria-label="업적 뱃지"
+            >
+              <li v-for="badge in profile.badges" :key="badge.code" class="equipped">
+                <BadgeIcon :icon="badge.icon" size="26px" />
+                <span>
+                  {{ badge.name }}
+                  <strong v-if="badge.count > 1">{{ badge.count }}회</strong>
+                </span>
+              </li>
+            </ul>
+          </div>
           <p v-if="profile.region" class="small text-body-secondary mb-1">
             {{ profile.region.sido_name }} {{ profile.region.sigungu_name }}
           </p>
@@ -43,6 +59,9 @@
             <span v-if="profile.can_view">
               이번 주 점수 <strong>{{ profile.this_week_score }}</strong>
             </span>
+            <RouterLink v-if="profile.is_me" :to="{ name: 'ranking', hash: '#my-badges' }">
+              뱃지 고르기
+            </RouterLink>
           </div>
         </div>
         <FollowButton
@@ -56,25 +75,6 @@
           프로필 수정
         </BaseButton>
       </div>
-
-      <!-- 받은 뱃지 (여러 번 받은 뱃지는 횟수도) -->
-      <ul
-        v-if="profile.badges.length > 0"
-        class="list-unstyled d-flex flex-wrap gap-3 mt-4 mb-0"
-        aria-label="받은 뱃지"
-      >
-        <li
-          v-for="badge in profile.badges"
-          :key="badge.code"
-          class="d-flex align-items-center gap-2"
-        >
-          <BadgeIcon :icon="badge.icon" size="28px" />
-          <span class="small">
-            {{ badge.name }}
-            <strong v-if="badge.count > 1">{{ badge.count }}회</strong>
-          </span>
-        </li>
-      </ul>
     </div>
 
     <!-- 마이페이지에서만 끼워 넣는 내용 (받은 요청, 공개 설정) -->
@@ -200,6 +200,33 @@ defineExpose({ reload })
   display: flex;
   align-items: flex-start;
   gap: 20px;
+}
+
+/* 닉네임 옆의 업적 뱃지 (좁으면 아래 줄로) */
+.name-row,
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.name-row {
+  margin-bottom: 4px;
+}
+
+.badges {
+  gap: 6px;
+}
+
+.equipped {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 3px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  font-size: 13px;
 }
 
 .info {

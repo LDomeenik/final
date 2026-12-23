@@ -11,7 +11,7 @@ from rest_framework.response import Response
 
 from common.pagination import ApiCursorPagination
 from common.uploads import get_image_url
-from scores.badge_services import get_earned_badges
+from scores.badge_services import get_equipped_badges
 from scores.services import no_score
 
 from .follow_services import (
@@ -65,7 +65,7 @@ def user_profile(request, user_id):
     data["is_withdrawn"] = not owner.is_active
     data["can_view"] = can_view
     data["this_week_score"] = no_score(owner, "")["current_score"] if can_view else None
-    data["badges"] = get_earned_badges(owner) if can_view else []
+    data["badges"] = get_equipped_badges(owner) if can_view else []
     data["follower_cnt"] = get_followers(owner).count()
     data["following_cnt"] = get_followings(owner).count()
     data["follow_status"] = get_follow_status(request.user, owner)

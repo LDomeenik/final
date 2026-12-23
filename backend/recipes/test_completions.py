@@ -174,10 +174,10 @@ class RecipeCompletionAPITests(CompletionTestBase):
         self.assertEqual(data["message"], "먼저 쓸 재료 1개 소진")
         self.assertEqual([row["item_id"] for row in data["consumed"]], [tofu_old.pk, onion.pk])
         self.assertEqual(data["consumed"][0]["remaining_lot_cnt"], 1)  # 두부 1건 더 있음
-        self.assertEqual(data["score"]["delta"], 5)  # 선입재고 +3, 다 씀 +2
-        self.assertEqual(data["score"]["current_score"], 55)
+        self.assertEqual(data["score"]["delta"], 7)  # 요리 완료 +2, 선입재고 +3, 다 씀 +2
+        self.assertEqual(data["score"]["current_score"], 57)
         self.assertEqual(data["challenge"], {"cooked_days": 1, "target_days": 4})
-        self.assertEqual(data["badges_earned"], [])
+        self.assertEqual([badge["code"] for badge in data["badges_earned"]], ["first_cook"])
 
         tofu_old.refresh_from_db()
         tofu_new.refresh_from_db()
@@ -230,7 +230,7 @@ class RecipeCompletionAPITests(CompletionTestBase):
         self.assertEqual(response.status_code, 201)
         data = response.json()
         self.assertEqual(data["consumed"], [])
-        self.assertEqual(data["score"]["delta"], 0)
+        self.assertEqual(data["score"]["delta"], 2)  # 재료를 체크하지 않아도 요리 완료 점수
         self.assertEqual(data["message"], "요리 완료")
 
     def test_양념은_체크할_수_없고_아무것도_저장하지_않음(self):
@@ -262,14 +262,14 @@ class RecipeCompletionAPITests(CompletionTestBase):
             response.json()["error"]["message"], "재고가 바뀌었어요. 다시 확인해 주세요."
         )
 
-    def test_오늘_넣은_재료는_점수_없음(self):
+    def test_오늘_넣은_재료는_요리_점수만(self):
         self.make_item(self.tofu, date(2026, 12, 21), registered="2026-12-21 09:00")
 
         response = self.complete([self.tofu.group_id])
 
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()["score"]["delta"], 0)
-        self.assertFalse(ScoreEvent.objects.exists())
+        self.assertEqual(response.json()["score"]["delta"], 2)
+        self.assertEqual(ScoreEvent.objects.get().rule.code, "cooked")
 
     def test_다른_사람의_재고는_차감하지_않음(self):
         others = self.make_item(self.tofu, date(2026, 12, 5), user=self.other)

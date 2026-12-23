@@ -71,7 +71,7 @@ def get_posts(user):
             "share_detail__item__ingredient",
         )
         .defer(*RECIPE_LARGE_COLUMNS)
-        .prefetch_related("images")
+        .prefetch_related("images", "feed_detail__completion__earned_badges__badge")
     )
 
 

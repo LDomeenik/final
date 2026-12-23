@@ -46,11 +46,17 @@ class AuthorSerializer(serializers.Serializer):
         }
 
 
-# 소진 배지 (연결된 완료 기록이 없으면 null)
+# 연결한 요리의 소진 표시와 그 요리로 받은 레시피 뱃지 (연결된 완료 기록이 없으면 null)
 def get_completion_badge(feed_detail):
     if feed_detail.completion is None:
         return None
-    return {"use_first_used_cnt": feed_detail.completion.use_first_used_cnt}
+    return {
+        "use_first_used_cnt": feed_detail.completion.use_first_used_cnt,
+        "badges": [
+            {"code": row.badge.code, "name": row.badge.name, "icon": row.badge.icon}
+            for row in feed_detail.completion.earned_badges.all()
+        ],
+    }
 
 
 # 연결된 레시피 (없거나 볼 수 없는 비공개 계정의 레시피면 null)

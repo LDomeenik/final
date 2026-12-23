@@ -53,7 +53,7 @@ class PostDetailTests(CommunityTestBase):
                 "created_at": "2026-12-20T12:00:00+09:00",
                 "feed": {
                     "feed_type": "brag",
-                    "completion_badge": {"use_first_used_cnt": 2},
+                    "completion_badge": {"use_first_used_cnt": 2, "badges": []},
                     "recipe": {"recipe_id": self.recipe.recipe_id, "recipe_name": "두부조림"},
                     "recipe_form": None,
                 },
@@ -186,7 +186,17 @@ class BragCreateTests(BragTestBase):
         response = self.create(completion_id=completion.completion_id)
 
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["feed"]["completion_badge"], {"use_first_used_cnt": 2})
+        # 그 요리로 받은 레시피 뱃지도 함께, 이 글로 받은 뱃지는 badges_earned로
+        badge = {
+            "code": "use_first_at_once",
+            "name": "한 번에 먼저 쓸 재료 2개 소진",
+            "icon": "double_leaf",
+        }
+        self.assertEqual(
+            response.data["feed"]["completion_badge"], {"use_first_used_cnt": 2, "badges": [badge]}
+        )
+        codes = [row["code"] for row in response.data["badges_earned"]]
+        self.assertIn("first_brag", codes)
         self.assertEqual(response.data["feed"]["recipe"]["recipe_id"], self.recipe.recipe_id)
 
     def test_완료_기록은_최근_7일까지만(self):

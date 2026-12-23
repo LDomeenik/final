@@ -49,7 +49,9 @@
             <p class="small text-body-secondary mb-0">뱃지를 받았어요</p>
             <p class="fw-bold mb-0">{{ badge.name }}</p>
           </div>
-          <span class="fw-bold text-primary text-nowrap">+{{ badge.bonus_points }}점</span>
+          <span v-if="badge.bonus_points > 0" class="fw-bold text-primary text-nowrap">
+            +{{ badge.bonus_points }}점
+          </span>
         </div>
       </div>
 

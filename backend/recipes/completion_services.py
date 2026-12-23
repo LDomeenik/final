@@ -28,6 +28,7 @@ from scores.services import (
     is_settling,
     judge_completion_use,
     no_score,
+    score_cooked,
 )
 
 from .models import RecipeCompletion
@@ -136,6 +137,7 @@ def complete_recipe(user, recipe, group_ids, request_key, today=None, impression
         return check_reusable(existing, user), False
 
     if not group_ids:
+        score_cooked(user, completion, today)
         return completion, True
 
     # 그룹 검사: 양념은 체크 불가(400), 내 재고가 한 번도 없던 그룹은 404
@@ -172,6 +174,8 @@ def complete_recipe(user, recipe, group_ids, request_key, today=None, impression
     # 먼저 쓸 재료는 잠금 직후, 처리 전에 한 번만 (체크 순서와 무관)
     use_first_group_ids = get_use_first_group_ids(user, today)
 
+    score_cooked(user, completion, today)
+
     # 그룹마다 가장 오래된 건 다 씀(consumed) + 점수 (잠금 순서: 재고 행 → 점수 행)
     use_first_used_cnt = 0
     for item in sorted(locked, key=lambda row: row.item_id):
@@ -201,6 +205,13 @@ def check_reusable(completion, user):
     if completion.cancelled_at is not None:
         raise ConflictError("취소한 요리예요. 화면을 새로 열어 주세요.")
     return completion
+
+
+# 이 완료로 생긴 점수 기록 (요리 완료 점수와 다 쓴 재료 점수)
+def get_completion_score_events(completion):
+    return ScoreEvent.objects.filter(
+        Q(completion=completion) | Q(inventory_event__completion=completion)
+    )
 
 
 # 완료 결과 응답 (처음 요청·같은 키 재요청 모두 DB 기록으로 만듦)
@@ -237,8 +248,8 @@ def build_completion_result(completion, badges_earned=(), today=None):
             }
         )
 
-    # 이 완료로 생긴 점수 합계 (재료마다 기록한 점수 이벤트를 더함)
-    score_events = ScoreEvent.objects.filter(inventory_event__completion=completion)
+    # 이 완료로 생긴 점수 합계 (요리 완료 점수 + 재료마다 기록한 점수)
+    score_events = get_completion_score_events(completion)
     delta = score_events.aggregate(total=Sum("delta"))["total"] or 0
     message = build_completion_message(completion.use_first_used_cnt, len(consumed))
     score = no_score(user, message, today)  # 현재 점수

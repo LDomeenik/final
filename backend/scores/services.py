@@ -13,7 +13,7 @@ from django.utils import timezone
 from .models import ScoreEvent, ScoreRule, WeeklyScore
 
 # 하루 가점 합계 상한 (가점 규칙 전체 합산, 감점과 뱃지 보너스는 제외)
-DAILY_BONUS_CAP = 20
+DAILY_BONUS_CAP = 10
 
 # 주간 점수 행이 없을 때의 기본 점수 (WeeklyScore.base_score 기본값과 같게)
 BASE_SCORE = 50
@@ -107,6 +107,7 @@ def record_score(
     *,
     item=None,
     inventory_event=None,
+    completion=None,
     today=None,
     use_daily_cap=True,
 ):
@@ -116,6 +117,7 @@ def record_score(
 
     - points: 판정 함수가 계산한 점수 (상한 적용 전)
     - item, inventory_event: 출처 (재고 이벤트에서 온 점수면 둘 다)
+    - completion: 출처 (요리 완료 점수면 그 완료 기록)
     - use_daily_cap: 하루 상한을 적용할지 (뱃지 보너스는 적용하지 않음)
     - 반환: {"delta": 실제 반영 점수, "reason", "current_score", "capped"}
     """
@@ -163,6 +165,7 @@ def record_score(
             reason_text=reason[:100],
             item=item,
             inventory_event=inventory_event,
+            completion=completion,
         )
         weekly.current_score += delta
         weekly.save(update_fields=["current_score", "updated_at"])
@@ -193,6 +196,7 @@ def reverse_score_events(weekly, events):
             reason_text=f"취소: {event.reason_text}"[:100],
             item_id=event.item_id,
             inventory_event_id=event.inventory_event_id,
+            completion_id=event.completion_id,
             reverted_score_event=event,
         )
         total -= event.delta
@@ -217,6 +221,29 @@ def apply_judgement(user, judgement, *, item=None, inventory_event=None, today=N
         inventory_event=inventory_event,
         today=today,
     )
+
+
+# 요리 완료 점수 (하루 한 번, 재료를 체크하지 않아도 받음)
+def score_cooked(user, completion, today):
+    """
+    같은 날 두 번째 요리부터는 점수가 없습니다. 취소한 요리의 점수는 받은 것으로 치지 않습니다.
+    재고 행을 잠근 뒤에 부릅니다. (잠금 순서: 재고 행 → 점수 행)
+    """
+    rule = get_rule(ScoreRule.Code.COOKED)
+    if is_settling() or not rule.is_active:
+        return
+
+    # 점수 행을 잠근 뒤에 확인해야 요리 두 건이 동시에 와도 한 번만 받음
+    lock_weekly_score(user, today)
+    is_scored = ScoreEvent.objects.filter(
+        user=user,
+        rule=rule,
+        effective_date=today,
+        reverted_score_event__isnull=True,
+        reverts__isnull=True,
+    ).exists()
+    if not is_scored:
+        record_score(user, rule.code, rule.points, "요리 완료", completion=completion, today=today)
 
 
 # 요리 완료 다 씀 판정 (SCR-01 v2: 먼저 쓸 재료 +3 / 그 외 +2, 겹치면 큰 쪽만)

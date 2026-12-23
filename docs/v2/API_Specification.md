@@ -189,10 +189,10 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 - 점수 집계 시간(월요일 00:00~05:00)에는 `delta`가 0이고 `reason`에 집계 중이라는 안내를 담습니다.
 - 여러 규칙이 함께 적용되면 `delta`는 합계, `reason`은 대표 사유 1개
 
-**badges_earned**: 뱃지를 판정하는 API 응답에 포함 (`POST /captures/{id}/confirm/`·`add-items/`, `POST /recipe-completions/`, `POST /posts/{id}/trade-status/`, 없으면 빈 배열). 이번 요청으로 받은 뱃지만 담고, `score.delta`에는 뱃지 보너스를 더하지 않습니다.
+**badges_earned**: 뱃지를 판정하는 API 응답에 포함 (`POST /captures/{id}/confirm/`·`add-items/`, `POST /recipe-completions/`, `POST /posts/{id}/trade-status/`, `PATCH /shopping-memos/{id}/`, `POST /posts/feed/brag/`·`recipe/`, 없으면 빈 배열). 이번 요청으로 받은 뱃지만 담고, `score.delta`에는 뱃지 보너스를 더하지 않습니다.
 
 ```json
-{ "badges_earned": [{ "code": "first_capture", "name": "첫 캡처 등록", "icon": "capture", "bonus_points": 3 }] }
+{ "badges_earned": [{ "code": "first_capture", "name": "첫 캡처 등록", "icon": "capture", "category": "feature", "bonus_points": 0 }] }
 ```
 
 **quantity**: v2 제외 (수량·단위·사용량 입력 제외, 모든 재료 presence)
@@ -300,6 +300,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | SCR-02 | GET | `/scores/weekly/` | 점수 게이지·요일별 추이 | 필요 | P1 |
 | SCR-02 | GET | `/users/me/score-events/` | 점수 내역 | 필요 | P1 |
 | SCR-03 | GET | `/badges/` | 뱃지 목록 (획득 여부 포함) | 필요 | P1 |
+| SCR-03 | PUT | `/badges/equipped/` | 프로필에 붙일 업적 뱃지 고르기 | 필요 | P1 |
 | SCR-04 | GET | `/rankings/region/` | 지역 랭킹 (신규) | 필요 | P1 |
 | REC-08 | GET | `/shopping-memos/` | 장보기 메모 목록 (신규) | 필요 | P1 |
 | REC-08 | POST | `/shopping-memos/` | 장보기 메모 추가 (재료 그룹 또는 직접 입력) | 필요 | P1 |
@@ -710,7 +711,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
     { "item_id": 1201, "event_id": 9001, "ingredient_name": "계란", "purchase_date": "2026-11-26" }
   ],
   "warnings": [],
-  "badges_earned": [{ "code": "first_capture", "name": "첫 캡처 등록", "icon": "capture", "bonus_points": 3 }]
+  "badges_earned": [{ "code": "first_capture", "name": "첫 캡처 등록", "icon": "capture", "category": "feature", "bonus_points": 0 }]
 }
 ```
 
@@ -1210,10 +1211,11 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | discarded | v2 제외 (`is_active = FALSE`) | 감점 제거 |
 | shared_done | +3 | 연결된 재고가 active일 때 (P1) |
 | neglected | v2 제외 (`is_active = FALSE`) | 감점 제거, BAT-02 제외 |
-| badge_bonus (뱃지 획득 보너스, v2 신규) | +3~5 고정 (뱃지별 `badge.bonus_points`, Admin 조정) | 뱃지(SCR-03)를 받을 때. 하루 가점 상한에 넣지 않음 |
+| cooked (요리 완료, 2026-12-23 추가) | +2 | 요리 완료 때 하루 한 번 (다 쓴 재료를 체크하지 않아도 받음) |
+| badge_bonus (뱃지 획득 보너스, v2 신규) | +3~5 고정, 주마다 받는 뱃지 3개만 (`badge.bonus_points`, Admin 조정) | 뱃지(SCR-03)를 받을 때. 하루 가점 상한에 넣지 않음 |
 | 이번 주 챌린지 (v2 신규) | 없음 | 별도 규칙 없음. "이번 주 요리한 날 N/4일" 뱃지 진행 표시로 합침 (`POST /recipe-completions/` 응답의 `challenge`) |
 
-- **하루 가점 상한**: 뱃지 보너스를 뺀 가점 규칙 전체 합계 +20 (서비스 상수 `DAILY_BONUS_CAP`, v2는 감점 규칙 없음), 넘으면 남은 만큼만 반영하고 `capped = true`, `reason` 뒤에 " (오늘 가점 상한 도달)"
+- **하루 가점 상한**: 뱃지 보너스를 뺀 가점 규칙 전체 합계 +10 (서비스 상수 `DAILY_BONUS_CAP`, v2는 감점 규칙 없음), 넘으면 남은 만큼만 반영하고 `capped = true`, `reason` 뒤에 " (오늘 가점 상한 도달)"
 - 실제 반영 점수가 0이면(조건 미충족, 상한 도달, 꺼진 규칙, 점수 집계 시간) 점수 이벤트를 만들지 않습니다.
 - 이번 주 점수 행을 잠근 뒤 계산하므로, 같은 사용자의 처리가 동시에 들어와도 하루 상한이 깨지지 않습니다.
 
@@ -1276,7 +1278,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
       "feed_type": "brag",
       "thumbnail_url": "http://localhost:8000/media/uploads/post/seed/06.jpg",
       "content_preview": "두부를 먼저 바싹 볶아서 물기를 날리는 게 포인트예요.",
-      "completion_badge": { "use_first_used_cnt": 3 },
+      "completion_badge": { "use_first_used_cnt": 3, "badges": [{ "code": "use_many_at_once", "name": "한 번에 재료 3개 소진", "icon": "empty_plate" }] },
       "recipe": { "recipe_id": 956, "recipe_name": "두부 채소 볶음밥" },
       "like_cnt": 3,
       "comment_cnt": 2,
@@ -1290,7 +1292,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 ```
 
 - `content_preview`: 본문 앞 100자, 더 길면 끝에 `…`
-- `completion_badge`, `recipe`: 연결된 완료 기록이 없으면 `null`. `recipe`는 볼 수 없는 비공개 계정의 레시피여도 `null`. `use_first_used_cnt`가 0이면 화면에 배지를 그리지 않음
+- `completion_badge`, `recipe`: 연결된 완료 기록이 없으면 `null`. `recipe`는 볼 수 없는 비공개 계정의 레시피여도 `null`. `use_first_used_cnt`가 0이면 화면에 소진 표시를 그리지 않음. `badges`는 그 요리로 받은 레시피 뱃지 (없으면 빈 배열)
 - 삭제된 글과 볼 권한이 없는 비공개 글은 제외
 - 잘못된 `cursor`는 `404`
 
@@ -1317,7 +1319,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
   "created_at": "2026-12-17T20:15:00+09:00",
   "feed": {
     "feed_type": "brag",
-    "completion_badge": { "use_first_used_cnt": 3 },
+    "completion_badge": { "use_first_used_cnt": 3, "badges": [{ "code": "use_many_at_once", "name": "한 번에 재료 3개 소진", "icon": "empty_plate" }] },
     "recipe": { "recipe_id": 956, "recipe_name": "두부 채소 볶음밥" }
   }
 }
@@ -1457,7 +1459,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `POST /auth/social/{provider}/` | code, state | 가입한 사람: is_new=false + 로그인 응답 / 처음: is_new=true, signup_token(10분) / `404` 모르는 서비스, `403` 막힌 계정, `502` 외부 서비스 실패 |
 | `POST /auth/social/signup/` | signup_token, nickname, region_code·household_size·preferred_cuisines(선택, 회원가입과 같은 규칙) | `201` 로그인 응답 / `400` 닉네임 중복, `409` 토큰 만료·이미 가입 |
 | `POST /users/me/withdraw/` | password (소셜로 가입한 계정은 보내지 않음) | `204`, 이 계정의 모든 refresh 블랙리스트 / `400` (비밀번호 불일치) |
-| `GET /users/{user_id}/` | — | id, nickname, profile_image_url, bio, region, is_public, is_withdrawn, can_view(비공개·비승인이면 false), this_week_score(can_view = false면 null), badges[{code, name, icon, count}](can_view = false면 빈 배열), follower_cnt, following_cnt, follow_status, is_me |
+| `GET /users/{user_id}/` | — | id, nickname, profile_image_url, bio, region, is_public, is_withdrawn, can_view(비공개·비승인이면 false), this_week_score(can_view = false면 null), badges[{code, name, icon, count}](프로필에 붙인 업적 뱃지, 최대 3개, can_view = false면 빈 배열), follower_cnt, following_cnt, follow_status, is_me |
 | `GET /users/{user_id}/posts/` | board=`feed`(기본)/`share`, cursor | 피드 카드 또는 나눔 목록 항목 (can_view = false면 feed는 빈 목록, 나눔 글은 그대로 보임) |
 
 ### 3.2 이미지 업로드
@@ -1541,7 +1543,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `GET /reports/monthly/` | v2 제외 | — |
 | `GET /scores/weekly/` | — | week_start, week_end, is_settling, current_score, gauge(0~100), is_full, daily[{date, score}], recent_events(5개), challenge{cooked_days, target_days} (아래 참고) |
 | `GET /users/me/score-events/` | cursor | results[{score_event_id, delta, reason, rule_code, effective_date, created_at}] (지난주까지 전체, 최신순 20개씩) |
-| `GET /badges/` | — | results[{code, name, description, icon, badge_type, bonus_points, is_earned, earned_count, last_earned_at, progress{current, target}}] (아래 참고) |
+| `PUT /badges/equipped/` | codes (받은 업적 뱃지 코드, 0~3개, 보일 순서대로) | equipped(코드 목록) / `400` 받지 않은 뱃지·업적이 아닌 뱃지·3개 초과 |
+| `GET /badges/` | — | equipped(지금 프로필에 보이는 뱃지 코드, 고른 적이 없으면 최근에 받은 업적), results[{code, name, description, icon, category(`recipe`/`feature`/`achievement`), badge_type, bonus_points, is_earned, earned_count, last_earned_at, progress{current, target}}] (아래 참고) |
 | `GET /rankings/region/` (v2 신규) | week=`this`/`last` (기본 이번 주), region_code (기본 내 활동 지역) | 순위 항목 [rank, user{id, nickname, profile_image_url}, score, is_me], my_rank, my_status (아래 참고) |
 
 - 리포트 금액 규칙: v2 제외
@@ -1587,7 +1590,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 ```
 
 - `current_score`: 그 주 점수 기록이 없으면 기본 점수 50 (조회할 때 주간 점수 행을 만들지 않음)
-- `gauge`: 0~100으로 자른 값, `is_full`: 100점 이상인지 ("만점 달성")
+- `gauge`: 0~100으로 자른 값, `is_full`: 100점 이상인지 ("목표 달성")
 - `daily`: 월~일 7개 (예시는 4개만 표시). 그날까지의 누적 점수이고, 점수가 없던 날은 전날과 같음. 아직 오지 않은 날은 `null`
 - `recent_events`: 그 주 기록만 최신순 5개
 - `challenge`: 요리 완료 응답의 `challenge`와 같은 값
@@ -1638,7 +1641,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 
 | API | 요청 | 응답 |
 | :--- | --- | --- |
-| `GET /posts/feed/` | scope=`all`/`following`, type=`all`/`brag`/`recipe`, cursor | post_id, author{id, nickname, profile_image_url}, feed_type, thumbnail_url, content_preview, completion_badge{use_first_used_cnt} (v1 `expiring_used_cnt`·`used_value` 대체), recipe{recipe_id, recipe_name}, like_cnt, comment_cnt, is_liked, created_at (볼 권한이 없는 비공개 글은 제외) |
+| `GET /posts/feed/` | scope=`all`/`following`, type=`all`/`brag`/`recipe`, cursor | post_id, author{id, nickname, profile_image_url}, feed_type, thumbnail_url, content_preview, completion_badge{use_first_used_cnt, badges[]} (v1 `expiring_used_cnt`·`used_value` 대체), recipe{recipe_id, recipe_name}, like_cnt, comment_cnt, is_liked, created_at (볼 권한이 없는 비공개 글은 제외) |
 | `POST /posts/feed/brag/` | content, image_paths(1~5), completion_id(선택, 최근 7일 내 내 완료) | 게시글 상세 |
 | `POST /posts/feed/recipe/` | recipe_name(100자), image_path(완성 사진 1장, 레시피 탭의 대표 사진), image_paths(자유 사진 0~4장, 글에서만 표시), servings(1~20), dish_type(선택), content(선택, 2000자), ingredients 1~50개[{ingredient_name, amount_text, group_id(목록에 없는 재료면 `null`)}], steps 1~20개[{text(500자), image_path(선택, 업로드 용도 `recipe_step`)}] | 게시글 상세. `images`의 첫 장이 완성 사진, `feed.recipe`에 recipe_id. 레시피 탭에도 바로 표시 |
 | `GET /posts/{post_id}/` | — | 공통(post_id, board, author, content, images, reaction_cnt, is_reacted, comment_cnt, is_mine, created_at) + feed{feed_type, completion_badge, recipe} 또는 share{title, share_type, region, trade_status, item{item_id, ingredient_name, is_active}} (게시판이 다른 쪽은 `null`, 연결한 재고가 없으면 item이 `null`) / 삭제 글 `404`, 볼 권한이 없는 비공개 글 `403` |
@@ -1736,7 +1739,7 @@ MVP 시연은 명령을 직접 실행하며, 스케줄러(cron 등)는 배포(�
 | ADM-01 | 관리 명령 + Django Admin (django-import-export) | `python manage.py seed_reference` (시·군·구, 재료 그룹·표준 재료·그림 키, 상품명 매핑, 시작 화면 칩은 v2 제외), 재료 그룹·표준 재료 시드는 `ingredients/seed_data/` CSV로 관리, 이후 CSV 가져오기 | 최초 1회, 기준값 수정은 Admin |
 | ADM-02 | 관리 명령 | `import_recipes` → `split_recipe_ingredients` → `embed_recipes`, 재료 그룹을 추가한 뒤에는 `link_recipe_groups` | 최초 1회, 이후 필요 시 |
 | ADM-03 | Django Admin | 매칭 실패 재료 모아 보기, 일괄 그룹 연결 액션 | 수시 |
-| ADM-04 | 데이터 마이그레이션 + Django Admin | 점수 규칙: `scores/0002_seed_score_rules` (`migrate` 때 적용), 뱃지: `scores/0007_seed_badges` (`migrate` 때 적용) | 최초 1회, 값 조정은 Admin |
+| ADM-04 | 데이터 마이그레이션 + Django Admin | 점수 규칙: `scores/0002_seed_score_rules` (`migrate` 때 적용), 뱃지: `scores/0007_seed_badges`, `0009_badges_v2` (`migrate` 때 적용) | 최초 1회, 값 조정은 Admin |
 | NOTI-01 | 서비스 내부 함수 | 댓글·반응·팔로우·팔로우 요청·승인·거래 상태·뱃지·채팅 처리 안에서 호출 | 이벤트 발생 시 |
 | BAT-01 | 관리 명령 | `notify_expiring` — v2 제외 (소비기한 제외) | — |
 | BAT-02 | 관리 명령 | `check_expired` (확인 요청·재요청·방치 감점) — v2 제외 (소비기한·감점 제외) | — |

@@ -76,6 +76,7 @@ class User(AbstractUser):
     - bio: 한 줄 소개 (없으면 빈 문자열)
     - household_size: 가구 인원 (추천 인분에 참고할 값)
     - preferred_cuisines: 선호 요리 종류 (예: ["국&찌개", "반찬"], 기본값: [])
+    - equipped_badges: 프로필에 붙인 업적 뱃지 코드 (순서대로 3개까지, 고른 적이 없으면 NULL)
     - region: 활동 지역 (시·군·구, DB 컬럼명: region_code)
     - is_public: 프로필 공개 여부 (기본값: True)
     - is_active: 활성화 여부 (탈퇴 시 False)
@@ -99,6 +100,7 @@ class User(AbstractUser):
     bio = models.CharField(max_length=100, blank=True, default="")
     household_size = models.PositiveSmallIntegerField(null=True, blank=True)
     preferred_cuisines = models.JSONField(default=list, blank=True)
+    equipped_badges = models.JSONField(null=True, blank=True)
     region = models.ForeignKey(
         Region,
         on_delete=models.SET_NULL,
