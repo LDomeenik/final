@@ -23,6 +23,16 @@ export async function readNotification(id) {
   await client.post(`/notifications/${id}/read/`)
 }
 
+// DELETE /notifications/{id}/ -> 204
+export async function deleteNotification(id) {
+  await client.delete(`/notifications/${id}/`)
+}
+
+// DELETE /notifications/ -> 204 (전체 삭제)
+export async function deleteAllNotifications() {
+  await client.delete('/notifications/')
+}
+
 // POST /notifications/read-all/ -> 204
 export async function readAllNotifications() {
   await client.post('/notifications/read-all/')

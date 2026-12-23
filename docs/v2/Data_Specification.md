@@ -1669,7 +1669,9 @@ Indexes:
 	  (거래 상태 알림은 여러 사람이 받으므로 recipient_id 포함, 구분 값은 댓글·답글이면 comment_id, 거래 상태면 trade_status, 그 외는 빈 값)
 	- 배치 알림은 dedup_key = {notif_type}:{recipient_id}:{대상 id}:{날짜}로 배치 재실행 시 중복 방지
 	- 자기 자신의 행동에는 알림을 만들지 않음
-	- 데이터는 삭제하지 않고, 알림 목록에는 최근 30일만 표시 (탈퇴한 사용자가 보낸 알림만 탈퇴할 때 삭제)
+	- 사용자가 지운 알림은 행을 남기고 is_deleted = TRUE로 숨김 (행을 지우면 dedup_key가 사라져 같은 알림이 다시 생김)
+	  안 읽은 알림을 지우면 is_read도 TRUE (채팅은 안 읽은 알림이 있으면 새 알림을 만들지 않으므로)
+	- 알림 목록에는 지우지 않은 최근 30일만 표시 (탈퇴한 사용자가 보낸 알림만 탈퇴할 때 삭제)
 	- 알림 종류별 끄기 설정, "○○님 외 N명" 묶음 표시는 확장 범위
 ```
 
@@ -1685,6 +1687,7 @@ Indexes:
 | **dedup_key** | VARCHAR(100) | Y | UQ | 중복 방지 키 | 커뮤니티·배치 알림 |
 | **is_read** | BOOLEAN | N | | 읽음 여부 | 기본값 FALSE |
 | **read_at** | TIMESTAMPTZ | Y | | 읽은 시각 | |
+| **is_deleted** | BOOLEAN | N | | 받은 사용자가 지웠는지 여부 | 기본값 FALSE |
 | **created_at** | TIMESTAMPTZ | N | | 생성 시각 | |
 
 ---

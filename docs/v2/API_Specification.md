@@ -334,6 +334,8 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | NOTI-02 | GET | `/notifications/` | 알림 목록 | 필요 | P1 |
 | NOTI-02 | POST | `/notifications/{notification_id}/read/` | 알림 읽음 | 필요 | P1 |
 | NOTI-02 | POST | `/notifications/read-all/` | 모두 읽음 | 필요 | P1 |
+| NOTI-02 | DELETE | `/notifications/{notification_id}/` | 알림 삭제 | 필요 | P1 |
+| NOTI-02 | DELETE | `/notifications/` | 알림 전체 삭제 | 필요 | P1 |
 
 > 인증 칸 `필요` = 비로그인 호출 불가 (v2: 비로그인은 회원 API·`/health/`·레시피 목록·상세만)
 > v2 우선순위: P0 = AUTH-01·02, INV-01~04·06, REC-01·03·04·05, SCR-01, ADM-01·02, COM-01·02·04·07·08. P1 = 나머지 (그중 먼저 REC-08, SCR-04, SCR-03, COM-05·06, 그 다음 COM-03·09, NOTI, 프로필 등)
@@ -1635,6 +1637,10 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `GET /notifications/` | cursor (최근 30일) | notification_id, notif_type, message, actor{id, nickname, profile_image_url}(시스템 알림은 `null`), target{type=`post`/`user`/`follow_request`/`chat_room`, id, exists(삭제된 글이면 false)}, is_read, created_at |
 | `POST /notifications/{notification_id}/read/` | — | `204` |
 | `POST /notifications/read-all/` | — | `204` |
+| `DELETE /notifications/{notification_id}/` | — | `204` / `404` (남의 알림, 이미 지운 알림) |
+| `DELETE /notifications/` | — | `204` (내 알림 전체 삭제) |
+
+- 삭제한 알림은 행을 남기고 `is_deleted`로 숨깁니다. (행을 지우면 `dedup_key`가 사라져 같은 알림이 다시 생김) 안 읽은 알림이면 읽음 처리도 함께 합니다.
 
 - `notif_type`: comment, reply, reaction, follow, follow_request, follow_accepted, trade_status, badge_earned, chat_message (`expiring_summary`·`expiry_check`·`weekly_report`는 v2 제외)
 - 프론트는 `target.type`·`target.id`로 이동 경로를 정하고, `exists = false`면 "삭제된 콘텐츠예요"를 안내합니다. (`follow_request`는 받은 요청 목록으로 이동)

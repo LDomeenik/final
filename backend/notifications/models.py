@@ -6,7 +6,8 @@ from django.db import models
 class Notification(models.Model):
     """
     사용자에게 보여 줄 알림과, 눌렀을 때 이동할 대상을 저장합니다.
-    행은 지우지 않습니다. (탈퇴한 사용자가 보낸 알림만 탈퇴할 때 삭제)
+    사용자가 지운 알림은 is_deleted로 숨깁니다. (행을 지우면 dedup_key도 사라져 같은 알림이 다시 옴)
+    탈퇴한 사용자가 보낸 알림만 탈퇴할 때 행을 지웁니다.
 
     - notification_id: 알림 식별자
     - recipient: 받는 사용자 (DB 컬럼명: recipient_id)
@@ -19,6 +20,7 @@ class Notification(models.Model):
     - dedup_key: 중복 방지 키 (같은 알림은 한 번만, services.create_notification에서 만듦)
     - is_read: 읽음 여부 (기본값: False)
     - read_at: 읽은 시각
+    - is_deleted: 받은 사용자가 지웠는지 여부 (기본값: False)
     - created_at: 생성 시각
     """
 
@@ -53,6 +55,7 @@ class Notification(models.Model):
     dedup_key = models.CharField(max_length=100, null=True, blank=True, unique=True)
     is_read = models.BooleanField(default=False)
     read_at = models.DateTimeField(null=True, blank=True)
+    is_deleted = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     # 데이터베이스 정의
