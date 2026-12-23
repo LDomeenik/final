@@ -39,7 +39,7 @@
           <div>
             <p class="fw-bold mb-0">받은 뱃지가 없어져요</p>
             <p class="small text-body-secondary mb-0">
-              {{ badge.name }} · 조건을 다시 채우면 또 받을 수 있어요
+              {{ badge.name }}, 조건을 다시 채우면 또 받을 수 있어요
             </p>
           </div>
         </li>
@@ -53,8 +53,7 @@
         <p class="fw-bold mb-2">이 요리로 쓴 자랑 글도 삭제돼요. 삭제한 글은 되돌릴 수 없어요.</p>
         <ul class="small ps-3 mb-3">
           <li v-for="post in preview.deleted_posts" :key="post.post_id" class="text-break">
-            "{{ post.content_preview }}" · 좋아요 {{ post.like_cnt }}개, 댓글
-            {{ post.comment_cnt }}개
+            "{{ post.content_preview }}" 좋아요 {{ post.like_cnt }}개, 댓글 {{ post.comment_cnt }}개
           </li>
         </ul>
         <div class="form-check mb-0">
@@ -77,7 +76,7 @@
     <template #footer>
       <BaseButton variant="outline" :disabled="isSaving" @click="close">그대로 두기</BaseButton>
       <BaseButton v-if="preview" variant="danger" :disabled="!canCancel" @click="submit">
-        {{ isSaving ? '취소하는 중...' : '요리 완료 취소' }}
+        {{ isSaving ? '취소하는 중…' : '요리 완료 취소' }}
       </BaseButton>
     </template>
   </BaseModal>
