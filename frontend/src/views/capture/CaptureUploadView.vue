@@ -7,20 +7,17 @@
 -->
 <template>
   <section class="capture-page mx-auto">
-    <h1 class="h4 fw-bolder mb-1">캡처로 재료 체크</h1>
+    <h1 class="mb-1">캡처로 재료 체크</h1>
     <p class="text-body-secondary mb-4">
       장보기 앱의 결제내역 화면을 캡처해서 올리면 산 재료와 구매일을 읽어 와요.
     </p>
 
     <!-- 파일 고르기 + 미리 보기 -->
-    <label
-      for="capture-file"
-      :class="['capture-drop card rounded-4 mb-3', { 'is-disabled': isBusy }]"
-    >
+    <label for="capture-file" :class="['capture-drop mb-3', { 'is-disabled': isBusy }]">
       <img v-if="previewUrl" :src="previewUrl" alt="고른 캡처" class="capture-preview" />
-      <span v-else class="text-body-secondary text-center p-5">
-        여기를 눌러 캡처를 골라 주세요<br />
-        <small>jpg · png · webp, 10MB 이하</small>
+      <span v-else class="text-center p-4">
+        <span class="d-block fw-bold mb-1">여기를 눌러 캡처를 골라 주세요</span>
+        <span class="small text-body-secondary">jpg, png, webp 이미지, 10MB 이하</span>
       </span>
     </label>
     <input
@@ -28,7 +25,7 @@
       ref="fileInput"
       type="file"
       accept="image/jpeg,image/png,image/webp"
-      class="d-none"
+      class="visually-hidden"
       :disabled="isBusy"
       @change="onPick"
     />
@@ -38,16 +35,18 @@
     </p>
 
     <!-- 실패 안내 -->
-    <div v-if="errorMessage" class="alert alert-warning" role="alert">{{ errorMessage }}</div>
+    <div v-if="errorMessage" class="alert alert-danger" role="alert">{{ errorMessage }}</div>
 
     <div class="d-grid gap-2">
-      <BaseButton v-if="failedCaptureId" :disabled="isBusy" @click="retry">
-        {{ isBusy ? '다시 읽는 중...' : '다시 시도' }}
+      <BaseButton v-if="failedCaptureId" size="lg" :disabled="isBusy" @click="retry">
+        {{ isBusy ? '다시 읽는 중…' : '다시 시도' }}
       </BaseButton>
-      <BaseButton v-else :disabled="!file || isBusy" @click="upload()">
-        {{ isBusy ? '캡처를 읽는 중이에요... (최대 20초)' : '재료 읽기' }}
+      <BaseButton v-else size="lg" :disabled="!file || isBusy" @click="upload()">
+        {{ isBusy ? '캡처를 읽는 중이에요… (최대 20초)' : '재료 읽기' }}
       </BaseButton>
-      <BaseButton variant="outline" :to="{ name: 'fridge' }" :disabled="isBusy">취소</BaseButton>
+      <BaseButton variant="outline" size="lg" :to="{ name: 'fridge' }" :disabled="isBusy">
+        취소
+      </BaseButton>
     </div>
 
     <!-- 같은 이미지 확인 창 -->
@@ -174,10 +173,23 @@ onBeforeUnmount(() => setPreview(''))
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 220px;
+  min-height: 260px;
   overflow: hidden;
-  border: 2px dashed var(--bs-border-color);
+  border: 2px dashed var(--color-border-strong);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
   cursor: pointer;
+  transition: background-color 0.16s;
+}
+
+.capture-drop:not(.is-disabled):hover {
+  background: var(--color-primary-soft);
+}
+
+/* 파일 입력칸은 숨겨져 있으므로, 키보드로 고르면 이 칸에 테두리를 보여 줌 */
+.capture-drop:has(+ input:focus-visible) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
 }
 
 .capture-drop.is-disabled {

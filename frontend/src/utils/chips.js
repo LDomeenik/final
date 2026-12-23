@@ -72,18 +72,37 @@ export function buildChips(items, todayString) {
   return [...chipsByGroup.values()]
 }
 
-// 칩 글자: "대파 · 6일째 ×2" / 양념 "간장" / 빈 칩 "당근"
-// 얼린 재료는 "돼지고기 · 6일째 · 냉동", 일부만 얼렸으면 "돼지고기 · 6일째 ×2 · 냉동 1건"
-export function chipLabel(chip) {
-  const { name, days, count, frozenCount, isSeasoning, isEmpty } = chip
-  if (isEmpty) return name
+// 재료 이름 아래의 짧은 설명: "6일째", "6일째, 2건", "6일째, 2건, 냉동 1건"
+// 양념은 날짜가 의미 없어 여러 건일 때만 "2건"
+export function chipNote(chip) {
+  const { days, count, frozenCount } = chip
+  const notes = []
+  if (!chip.isSeasoning) notes.push(`${days}일째`)
+  if (count > 1) notes.push(`${count}건`)
+  if (!chip.isSeasoning && frozenCount > 0) {
+    notes.push(frozenCount === count ? '냉동' : `냉동 ${frozenCount}건`)
+  }
+  return notes.join(', ')
+}
 
-  const countText = count > 1 ? ` ×${count}` : ''
-  if (isSeasoning) return `${name}${countText}`
+// 모든 건을 얼린 재료인지 (냉장고 그림에서 냉동실에 넣음)
+export function isAllFrozen(chip) {
+  return !chip.isSeasoning && chip.frozenCount === chip.count
+}
 
-  let frozenText = ''
-  if (frozenCount > 0) frozenText = frozenCount === count ? ' · 냉동' : ` · 냉동 ${frozenCount}건`
-  return `${name} · ${days}일째${countText}${frozenText}`
+// 반찬통 뚜껑 색 (값은 variables.css의 --lid-*)
+const LID_COLORS = {
+  '채소·과일': 'var(--lid-vegetable)',
+  육류: 'var(--lid-meat)',
+  수산물: 'var(--lid-seafood)',
+  '유제품·계란': 'var(--lid-dairy)',
+  가공식품: 'var(--lid-processed)',
+  '곡류·가루': 'var(--lid-grain)',
+}
+
+export function lidColor(category, isFrozen) {
+  if (isFrozen) return 'var(--lid-frozen)'
+  return LID_COLORS[category] ?? 'var(--lid-etc)'
 }
 
 // 빈 칩 (최근 14일 안에 다 쓴 그룹, 서버가 최신순으로 줌)

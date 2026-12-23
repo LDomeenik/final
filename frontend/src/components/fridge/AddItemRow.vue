@@ -17,7 +17,7 @@
 
     <!-- 넣은 날짜: 양념은 날짜 대신 안내 -->
     <div class="add-item-row__field">
-      <span v-if="isSeasoningRow" class="add-item-row__note">양념 · 계속 있음</span>
+      <span v-if="isSeasoningRow" class="add-item-row__note">양념은 계속 있어요</span>
       <input
         v-else
         v-model="row.purchase_date"
@@ -72,7 +72,9 @@ const isSeasoningRow = computed(() => isSeasoning(row.value.group.category))
 /* 한 줄: 재료 | 넣은 날짜 | X */
 .add-item-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 36px; /* AddItemsModal 칸 제목과 같은 비율 */
+  grid-template-columns:
+    minmax(0, 1.4fr) minmax(0, 1fr)
+    44px; /* AddItemsModal 칸 제목과 같은 비율 */
   align-items: start;
   gap: 12px;
   padding: 12px 0;
@@ -111,7 +113,7 @@ const isSeasoningRow = computed(() => isSeasoning(row.value.group.category))
   padding: 10px 12px;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
-  font-size: 15px;
+  font-size: 16px; /* 이보다 작으면 아이폰이 입력할 때 화면을 확대함 */
 }
 
 /* 양념 안내를 입력칸 높이에 맞춤 */
@@ -130,11 +132,24 @@ const isSeasoningRow = computed(() => isSeasoning(row.value.group.category))
 }
 
 .add-item-row__remove {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border: none;
   border-radius: 50%;
   background: var(--color-surface-muted);
   cursor: pointer;
+}
+
+/* 휴대폰 너비: 날짜를 재료 이름 아래 줄로 */
+@media (max-width: 767.98px) {
+  .add-item-row {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: 8px 12px;
+  }
+
+  .add-item-row__field {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
 }
 </style>
