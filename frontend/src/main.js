@@ -11,4 +11,5 @@ const app = createApp(App)
 app.use(createPinia())
 app.use(router)
 
-app.mount('#app')
+// 첫 화면 파일을 받은 뒤에 그려서, 그 사이 빈 화면이 보이지 않게 함
+router.isReady().finally(() => app.mount('#app'))

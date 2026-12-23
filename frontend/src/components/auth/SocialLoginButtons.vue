@@ -35,6 +35,8 @@ const props = defineProps({
   redirect: { type: String, default: undefined },
 })
 
+const emit = defineEmits(['ready']) // 버튼을 보여 줄지 정해짐 (자리가 더 바뀌지 않음)
+
 const ICONS = { google: googleIcon, kakao: kakaoIcon }
 
 const providers = ref([]) // [{ provider, authorize_url }]
@@ -48,6 +50,7 @@ async function load() {
   } catch {
     // 이메일 로그인은 그대로 쓸 수 있으므로 버튼만 보여 주지 않음
   }
+  emit('ready')
 }
 
 function start(row) {

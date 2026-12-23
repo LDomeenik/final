@@ -16,12 +16,17 @@
         width="1200"
         height="1600"
         fetchpriority="high"
+        decoding="sync"
       />
     </div>
 
     <div class="login-form">
       <!-- inert: 소셜 로그인을 확인하는 동안 누르거나 입력할 수 없게 -->
-      <form :inert="checking" @submit.prevent="submit">
+      <form
+        :class="{ 'is-waiting': checking && !isFormReady }"
+        :inert="checking"
+        @submit.prevent="submit"
+      >
         <p class="login-brand" translate="no">Dumb Fridge</p>
         <h1 class="mb-4">냉장고에 남은 재료로<br />오늘 뭐 먹을지 정해요</h1>
 
@@ -65,7 +70,7 @@
           {{ loading ? '로그인하는 중…' : '로그인' }}
         </BaseButton>
 
-        <SocialLoginButtons :redirect="route.query.redirect" />
+        <SocialLoginButtons :redirect="route.query.redirect" @ready="isFormReady = true" />
 
         <p class="text-body-secondary text-center mt-3 mb-0">
           처음이라면
@@ -77,7 +82,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { login } from '@/api/auth'
@@ -104,6 +109,10 @@ const email = ref('')
 const password = ref('')
 const errorMessage = ref('')
 const loading = ref(props.checking) // 요청 중에는 버튼을 막아 두 번 눌리지 않게 함
+
+// 소셜 로그인에서 돌아왔을 때: 소셜 버튼까지 자리를 잡은 뒤에 입력칸을 보여 줌 (버튼이 나중에 끼어들어 밀리지 않게)
+const isFormReady = ref(false)
+const FORM_FADE = 250 // 입력칸이 나타나는 시간(ms). 아래 CSS와 같게
 
 // 가려던 주소가 있으면 그곳으로, 없으면 내 재료 화면으로
 const target = route.query.redirect || { name: 'fridge' }
@@ -136,8 +145,20 @@ function enter(move) {
 
 // 소셜 로그인: 돌아온 뒤에야 영상을 받기 시작하므로 잠깐 기다렸다가 들어감
 async function enterAfterSocial(move) {
-  await waitForEntrance(video)
+  await Promise.all([waitForEntrance(video), waitForForm()])
   enter(move)
+}
+
+// 입력칸이 다 나타날 때까지 기다림 (서버가 늦어도 1초까지만)
+async function waitForForm() {
+  if (video === null) return
+  if (!isFormReady.value) {
+    await new Promise((resolve) => {
+      watch(isFormReady, resolve, { once: true })
+      setTimeout(resolve, 1000)
+    })
+  }
+  await new Promise((resolve) => setTimeout(resolve, FORM_FADE))
 }
 </script>
 
@@ -172,6 +193,11 @@ async function enterAfterSocial(move) {
 .login-form form {
   width: 100%;
   max-width: 360px;
+  transition: opacity 0.25s;
+}
+
+.login-form form.is-waiting {
+  opacity: 0;
 }
 
 .login-brand {
