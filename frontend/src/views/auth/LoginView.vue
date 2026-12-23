@@ -2,32 +2,48 @@
   로그인 화면입니다. (AUTH-02)
   로그인에 성공하면 가려던 화면(redirect) 또는 내 재료 화면으로 이동하고,
   실패하면 화면 이동 없이 서버가 보낸 메시지를 보여줍니다.
+  내 재료 화면으로 갈 때는 열린 냉장고 안으로 들어가는 효과를 보여줍니다. (utils/fridgeEntrance.js)
 -->
 <template>
-  <!-- 화면 가운데에 카드 하나 -->
-  <section class="min-vh-100 d-flex align-items-center justify-content-center p-4">
-    <form class="card w-100 login-card" @submit.prevent="submit">
-      <div class="card-body d-flex flex-column gap-3 px-4 py-5">
-        <h1 class="fs-4 fw-bolder text-center mb-2">로그인</h1>
+  <section class="login">
+    <!-- 냉장고 그림 (꾸밈이라 화면 낭독기는 건너뜀) -->
+    <div ref="picture" class="login-picture">
+      <img
+        ref="image"
+        :src="fridgeImageUrl"
+        alt=""
+        width="1200"
+        height="1600"
+        fetchpriority="high"
+      />
+    </div>
 
-        <div>
+    <div class="login-form">
+      <form @submit.prevent="submit">
+        <p class="login-brand" translate="no">Dumb Fridge</p>
+        <h1 class="mb-4">냉장고에 남은 재료로<br />오늘 뭐 먹을지 정해요</h1>
+
+        <div class="mb-3">
           <label for="login-email" class="form-label">이메일</label>
           <input
             id="login-email"
             v-model="email"
             type="email"
+            name="email"
             autocomplete="email"
+            spellcheck="false"
             required
             class="form-control"
           />
         </div>
 
-        <div>
+        <div class="mb-4">
           <label for="login-password" class="form-label">비밀번호</label>
           <input
             id="login-password"
             v-model="password"
             type="password"
+            name="password"
             autocomplete="current-password"
             required
             class="form-control"
@@ -35,20 +51,20 @@
         </div>
 
         <!-- 로그인 실패 메시지 (role="alert": 화면 낭독기가 바로 읽어줌) -->
-        <p v-if="errorMessage" class="alert alert-danger small py-2 mb-0" role="alert">
+        <p v-if="errorMessage" class="alert alert-danger small py-2 mb-3" role="alert">
           {{ errorMessage }}
         </p>
 
-        <BaseButton type="submit" block :disabled="loading">
-          {{ loading ? '로그인 중...' : '로그인' }}
+        <BaseButton type="submit" size="lg" block :disabled="loading">
+          {{ loading ? '로그인하는 중…' : '로그인' }}
         </BaseButton>
 
-        <p class="small text-body-secondary text-center mb-0">
-          아직 회원이 아니신가요?
-          <RouterLink :to="{ name: 'signup' }">회원가입</RouterLink>
+        <p class="text-body-secondary text-center mt-3 mb-0">
+          처음이라면
+          <RouterLink :to="{ name: 'signup' }" class="fw-bold">회원가입</RouterLink>
         </p>
-      </div>
-    </form>
+      </form>
+    </div>
   </section>
 </template>
 
@@ -57,7 +73,9 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { login } from '@/api/auth'
+import fridgeImageUrl from '@/assets/images/fridge-open.webp'
 import BaseButton from '@/components/common/BaseButton.vue'
+import { createEntranceVideo, isEntranceReady, playEntrance } from '@/utils/fridgeEntrance'
 
 const route = useRoute()
 const router = useRouter()
@@ -67,24 +85,93 @@ const password = ref('')
 const errorMessage = ref('')
 const loading = ref(false) // 요청 중에는 버튼을 막아 두 번 눌리지 않게 함
 
+// 가려던 주소가 있으면 그곳으로, 없으면 내 재료 화면으로
+const target = route.query.redirect || { name: 'fridge' }
+
+// 냉장고로 들어가는 효과 (내 재료 화면으로 갈 때만)
+const picture = ref(null)
+const image = ref(null)
+const video = router.resolve(target).name === 'fridge' ? createEntranceVideo() : null
+
 async function submit() {
   errorMessage.value = ''
   loading.value = true
   try {
     await login(email.value, password.value)
-    // 가려던 주소가 있으면 그곳으로, 없으면 내 재료 화면으로
-    router.push(route.query.redirect || { name: 'fridge' })
   } catch (error) {
     errorMessage.value = error.message
-  } finally {
     loading.value = false
+    return
+  }
+
+  // 성공하면 화면을 떠날 때까지 버튼을 막아 둠
+  if (isEntranceReady(video)) {
+    playEntrance(video, picture.value, image.value, () => router.push(target))
+  } else {
+    router.push(target)
   }
 }
 </script>
 
 <style scoped>
-/* 카드 너비 (Bootstrap에 400px 유틸리티가 없어서 여기서 정함) */
-.login-card {
-  max-width: 400px;
+/* 왼쪽 냉장고 그림, 오른쪽 입력칸 */
+.login {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 100vh;
+}
+
+.login-picture {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--color-primary-soft);
+}
+
+/* 그림 비율(가로 3 : 세로 4)을 지키면서 칸 안에 맞춤 */
+.login-picture img {
+  display: block;
+  width: min(92%, 640px, 70.5vh);
+  height: auto;
+}
+
+.login-form {
+  display: grid;
+  place-items: center;
+  padding: 32px;
+}
+
+.login-form form {
+  width: 100%;
+  max-width: 360px;
+}
+
+.login-brand {
+  margin-bottom: 14px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+/* 휴대폰 너비: 그림을 위에 작게 */
+@media (max-width: 767.98px) {
+  .login {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .login-picture img {
+    width: 189px;
+    margin: 6px 0;
+  }
+
+  .login-form {
+    display: block;
+    padding: 26px 20px 32px;
+  }
+
+  .login-form form {
+    max-width: none;
+  }
 }
 </style>
