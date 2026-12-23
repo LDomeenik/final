@@ -34,11 +34,11 @@
       </div>
     </div>
 
-    <template v-else>
+    <div v-else class="lists">
       <!-- 살 것 -->
       <div class="card mb-4">
-        <div class="card-body p-4">
-          <h2 class="h6 fw-bold mb-1">
+        <div class="card-body">
+          <h2 class="h5 mb-1">
             살 것
             <span class="small fw-normal text-body-secondary"
               >{{ shopping.data.todo.length }}개</span
@@ -66,47 +66,49 @@
         </div>
       </div>
 
-      <!-- 최근에 다 쓴 재료 (없으면 숨김) -->
-      <div v-if="shopping.data.rebuy_groups.length > 0" class="card mb-4">
-        <div class="card-body p-4">
-          <h2 class="h6 fw-bold mb-1">최근에 다 쓴 재료</h2>
-          <p class="small text-body-secondary mb-3">다시 살 재료를 누르면 살 것에 담아요.</p>
-          <div class="d-flex flex-wrap gap-2">
-            <button
-              v-for="group in shopping.data.rebuy_groups"
-              :key="group.group_id"
-              type="button"
-              class="btn btn-white btn-sm rounded-pill"
-              :disabled="isSaving"
-              :aria-label="`${group.group_name} 장보기에 담기`"
-              @click="addGroup(group.group_id)"
-            >
-              {{ group.group_name }} <span aria-hidden="true">+</span>
-            </button>
+      <div>
+        <!-- 최근에 다 쓴 재료 (없으면 숨김) -->
+        <div v-if="shopping.data.rebuy_groups.length > 0" class="card mb-4">
+          <div class="card-body">
+            <h2 class="h5 mb-1">최근에 다 쓴 재료</h2>
+            <p class="small text-body-secondary mb-3">다시 살 재료를 누르면 살 것에 담아요.</p>
+            <div class="d-flex flex-wrap gap-2">
+              <button
+                v-for="group in shopping.data.rebuy_groups"
+                :key="group.group_id"
+                type="button"
+                class="btn btn-white btn-sm rounded-pill"
+                :disabled="isSaving"
+                :aria-label="`${group.group_name} 장보기에 담기`"
+                @click="addGroup(group.group_id)"
+              >
+                {{ group.group_name }} <span aria-hidden="true">+</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 샀어요 (없으면 숨김) -->
+        <div v-if="shopping.data.done.length > 0" class="card">
+          <div class="card-body">
+            <h2 class="h5 mb-1">샀어요</h2>
+            <p class="small text-body-secondary mb-3">
+              최근에 산 20개까지 보여 줘요. 산 재료는 내 재료 탭에서 따로 넣어 주세요.
+            </p>
+            <ul class="list-group">
+              <ShoppingMemoRow
+                v-for="memo in shopping.data.done"
+                :key="memo.memo_id"
+                :memo="memo"
+                :disabled="isSaving"
+                @toggle="setDone(memo, false)"
+                @remove="remove(memo)"
+              />
+            </ul>
           </div>
         </div>
       </div>
-
-      <!-- 샀어요 (없으면 숨김) -->
-      <div v-if="shopping.data.done.length > 0" class="card">
-        <div class="card-body p-4">
-          <h2 class="h6 fw-bold mb-1">샀어요</h2>
-          <p class="small text-body-secondary mb-3">
-            최근에 산 20개까지 보여 줘요. 산 재료는 내 재료 탭에서 따로 넣어 주세요.
-          </p>
-          <ul class="list-group">
-            <ShoppingMemoRow
-              v-for="memo in shopping.data.done"
-              :key="memo.memo_id"
-              :memo="memo"
-              :disabled="isSaving"
-              @toggle="setDone(memo, false)"
-              @remove="remove(memo)"
-            />
-          </ul>
-        </div>
-      </div>
-    </template>
+    </div>
   </section>
 </template>
 
@@ -182,5 +184,18 @@ function remove(memo) {
 <style scoped>
 .add-form {
   max-width: 640px;
+}
+
+.lists {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 16px 64px;
+  margin-top: 32px;
+}
+
+@media (max-width: 991.98px) {
+  .lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

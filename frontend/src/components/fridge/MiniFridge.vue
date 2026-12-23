@@ -10,13 +10,11 @@
         <li
           v-for="item in room.items"
           :key="item.key"
-          :class="['tub', { 'is-out': item.state === 'out', 'is-less': item.state === 'less' }]"
-          :style="{ '--lid': item.lid }"
+          :class="['item', { 'is-out': item.state === 'out', 'is-less': item.state === 'less' }]"
         >
-          <span class="body">
-            <span class="name">{{ item.name }}</span>
-            <span v-if="item.note" class="note">{{ item.note }}</span>
-          </span>
+          <IngredientIcon :name="item.name" class="picture" />
+          <span class="name">{{ item.name }}</span>
+          <span v-if="item.note" class="note">{{ item.note }}</span>
         </li>
       </ul>
       <p v-else class="empty">{{ emptyText }}</p>
@@ -27,9 +25,11 @@
 <script setup>
 import { computed } from 'vue'
 
+import IngredientIcon from '@/components/common/IngredientIcon.vue'
+
 const props = defineProps({
-  // 통 목록: [{ key, name, note, lid, state }]
-  // lid: 뚜껑 색 (utils/chips.js의 lidColor), state: 'out'(다 씀, 점선) | 'less'(일부만 씀, 강조) | 없음
+  // 재료 목록: [{ key, name, note, state }]
+  // state: 'out'(다 씀, 흐리게) | 'less'(일부만 씀, 강조) | 없음
   freezer: { type: Array, required: true },
   cold: { type: Array, required: true },
   // 칸이 비었을 때 문구
@@ -59,7 +59,7 @@ const rooms = computed(() => [
   overflow: hidden;
   padding: 14px 16px 16px;
   border-radius: 8px 8px 22px 22px;
-  background: var(--color-bg);
+  background: #faf7f2;
   box-shadow: inset 0 5px 9px -4px rgb(37 34 30 / 20%);
 }
 
@@ -69,7 +69,7 @@ const rooms = computed(() => [
 }
 
 .title {
-  margin-bottom: 10px;
+  margin-bottom: 4px;
   color: var(--color-text-muted);
   font-size: 14px;
   font-weight: 600;
@@ -78,14 +78,24 @@ const rooms = computed(() => [
 .items {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  row-gap: 14px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* 통: 새로 들어오면 위에서 내려놓는 움직임 */
-.tub {
+/* 재료 하나: 그림 아래에 유리 선반, 새로 들어오면 위에서 내려놓는 움직임 */
+.item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.picture {
+  position: relative;
+  top: 5px;
+  z-index: 1;
   animation: put-in 0.32s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
 
@@ -96,31 +106,10 @@ const rooms = computed(() => [
   }
 }
 
-.tub::before {
-  display: block;
-  height: 9px;
-  margin: 0 -2px;
-  border-radius: 5px 5px 2px 2px;
-  background: var(--lid);
-  content: '';
-}
-
-.body {
-  display: block;
-  height: calc(100% - 9px);
-  padding: 9px 11px 10px;
-  border: 1px solid var(--color-border);
-  border-top: 0;
-  border-radius: 0 0 11px 11px;
-  background: var(--color-surface);
-}
-
-.name,
-.note {
-  display: block;
-}
-
 .name {
+  width: 100%;
+  padding: 10px 2px 0;
+  border-top: 6px solid var(--color-glass);
   font-weight: 700;
   line-height: 1.3;
 }
@@ -131,25 +120,14 @@ const rooms = computed(() => [
   font-variant-numeric: tabular-nums;
 }
 
-.is-out::before {
-  border: 1.5px dashed var(--color-border-strong);
-  border-bottom: 0;
-  background: none;
-}
-
-.is-out .body {
-  border: 1.5px dashed var(--color-border-strong);
-  border-top: 0;
-  background: none;
+.is-out .picture {
+  opacity: 0.32;
+  filter: grayscale(1);
 }
 
 .is-out .name {
   color: var(--color-text-muted);
   font-weight: 500;
-}
-
-.is-less .body {
-  background: var(--color-primary-soft);
 }
 
 .is-less .note {

@@ -3,7 +3,7 @@
   삭제된 글과 비공개 글은 서버가 보낸 안내 문구를 그대로 보여 줍니다.
 -->
 <template>
-  <section class="post mx-auto">
+  <section :class="['post mx-auto', { 'has-photo': post?.images.length > 0 }]">
     <BaseButton variant="outline" size="sm" :to="listLink" class="mb-3">
       {{ post?.share ? '나눔 목록으로' : '피드로' }}
     </BaseButton>
@@ -14,8 +14,8 @@
     </p>
     <p v-else-if="errorMessage" class="alert alert-warning" role="alert">{{ errorMessage }}</p>
 
-    <article v-else class="card overflow-hidden">
-      <div class="d-flex align-items-center justify-content-between p-3">
+    <div v-else class="layout">
+      <div class="author">
         <AuthorLine :author="post.author" :created-at="post.created_at" />
         <!-- 수정·삭제는 작성자에게만 -->
         <div v-if="post.is_mine" class="d-flex gap-2">
@@ -27,11 +27,12 @@
       <PostImages
         v-if="post.images.length > 0"
         :key="post.post_id"
+        class="photo"
         :images="post.images"
         :alt="`${post.author.nickname}님이 올린 사진`"
       />
 
-      <div class="card-body">
+      <div>
         <ShareInfo
           v-if="post.share"
           :post-id="post.post_id"
@@ -47,7 +48,7 @@
           :to="{ name: 'recipe-detail', params: { id: post.feed.recipe.recipe_id } }"
           class="small fw-bold"
         >
-          레시피 보기 · {{ post.feed.recipe.recipe_name }}
+          {{ post.feed.recipe.recipe_name }} 레시피 보기
         </RouterLink>
         <div class="like-row d-flex align-items-center gap-2 mt-2">
           <LikeButton
@@ -60,15 +61,14 @@
           <span class="small text-body-secondary">댓글 {{ post.comment_cnt }}</span>
         </div>
       </div>
-    </article>
 
-    <!-- 댓글 (글이 바뀌면 새로 불러오도록 key 지정) -->
-    <CommentSection
-      v-if="!loading && !errorMessage"
-      :key="post.post_id"
-      :post-id="post.post_id"
-      @count="post.comment_cnt = $event"
-    />
+      <!-- 댓글 (글이 바뀌면 새로 불러오도록 key 지정) -->
+      <CommentSection
+        :key="post.post_id"
+        :post-id="post.post_id"
+        @count="post.comment_cnt = $event"
+      />
+    </div>
 
     <!-- 삭제 확인 창 -->
     <BaseModal
@@ -173,8 +173,39 @@ async function remove() {
   max-width: 640px;
 }
 
-/* 본문의 줄바꿈을 그대로 보여 주고, 긴 영문·주소는 카드 안에서 끊음 */
+.post.has-photo {
+  max-width: 1080px;
+}
+
+.author {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+/* 사진은 왼쪽 칸을 다 쓰고, 작성자·본문·댓글은 오른쪽에 차례로 */
+.has-photo .layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  grid-template-rows: auto auto 1fr;
+  column-gap: 40px;
+}
+
+.has-photo .layout > * {
+  grid-column: 2;
+}
+
+.has-photo .photo {
+  grid-row: 1 / -1;
+  grid-column: 1;
+  align-self: start;
+}
+
+/* 본문의 줄바꿈을 그대로 보여 주고, 긴 영문·주소는 칸 안에서 끊음 */
 .post-content {
+  line-height: 1.7;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
@@ -182,5 +213,24 @@ async function remove() {
 /* 버튼 안쪽 여백만큼 왼쪽으로 당겨 본문과 줄을 맞춤 */
 .like-row {
   margin-left: -8px;
+}
+
+/* 좁은 화면: 한 줄로 */
+@media (max-width: 991.98px) {
+  .has-photo .layout {
+    display: block;
+  }
+
+  .has-photo .photo {
+    margin-bottom: 16px;
+  }
+}
+
+/* 휴대폰 너비: 사진을 화면 끝까지 */
+@media (max-width: 767.98px) {
+  .has-photo .photo {
+    margin-right: calc(var(--content-padding-x) * -1);
+    margin-left: calc(var(--content-padding-x) * -1);
+  }
 }
 </style>

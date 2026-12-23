@@ -4,8 +4,8 @@
 -->
 <template>
   <div class="card">
-    <div class="card-body p-4">
-      <h2 class="small fw-normal text-body-secondary mb-2">내 뱃지</h2>
+    <div class="card-body">
+      <h2 class="h5 mb-2">내 뱃지</h2>
 
       <div v-if="errorMessage" role="alert">
         <p class="small mb-2">{{ errorMessage }}</p>
@@ -60,7 +60,7 @@ async function load() {
 
 // 오른쪽 글자: 받았으면 점수, 아직이면 진행 (한 번에 되는 뱃지는 "아직")
 function statusText({ is_earned: isEarned, bonus_points: points, progress }) {
-  if (isEarned) return `획득 · +${points}점`
+  if (isEarned) return `+${points}점 받음`
   if (progress.target === 1) return '아직'
   return `${progress.current}/${progress.target}`
 }
@@ -72,9 +72,5 @@ function statusText({ is_earned: isEarned, bonus_points: points, progress }) {
   align-items: center;
   gap: 12px;
   padding: 10px 0;
-}
-
-.badge-row + .badge-row {
-  border-top: 1px solid var(--color-border);
 }
 </style>

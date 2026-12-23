@@ -38,7 +38,11 @@
       </div>
 
       <!-- 이 요리로 받은 뱃지 -->
-      <div v-for="badge in result.badges_earned" :key="badge.code" class="card mb-3">
+      <div
+        v-for="badge in result.badges_earned"
+        :key="badge.code"
+        class="card bg-body-tertiary rounded-4 mb-3"
+      >
         <div class="card-body d-flex align-items-center gap-3 p-3">
           <BadgeIcon :icon="badge.icon" />
           <div class="flex-grow-1">
@@ -157,6 +161,7 @@
             />
             <span class="pot-lid"></span>
             <span class="pot-body">
+              <IngredientIcon :name="row.group_name" class="pot-picture" />
               <span class="pot-name">{{ row.group_name }}</span>
               <span v-if="row.amount_text" class="pot-note">{{ row.amount_text }}</span>
               <span v-if="checkedIds.includes(row.group_id)" class="pot-done">다 썼어요</span>
@@ -233,6 +238,7 @@ import { fetchInventory } from '@/api/inventory'
 import { completeRecipe, fetchCompletionPreview } from '@/api/recipes'
 import BadgeIcon from '@/components/badge/BadgeIcon.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
+import IngredientIcon from '@/components/common/IngredientIcon.vue'
 import MiniFridge from '@/components/fridge/MiniFridge.vue'
 import CompletionCancelModal from '@/components/recipe/CompletionCancelModal.vue'
 import AddToShoppingButton from '@/components/shopping/AddToShoppingButton.vue'
@@ -304,7 +310,6 @@ const fridgeItems = computed(() => {
       key: chip.groupId,
       name: chip.name,
       note: `${chip.days}일째`,
-      lid: lidColor(chip.category, isFrozen),
     }
     if (checkedIds.value.includes(chip.groupId)) {
       const left = chip.count - 1
@@ -504,6 +509,17 @@ function makeRequestKey() {
 .pot-note,
 .pot-done {
   display: block;
+}
+
+.pot-picture {
+  display: block;
+  margin: -8px 0 4px -8px;
+  transition: opacity 0.2s;
+}
+
+.pot input:checked ~ .pot-body .pot-picture {
+  opacity: 0.32;
+  filter: grayscale(1);
 }
 
 .pot-name {

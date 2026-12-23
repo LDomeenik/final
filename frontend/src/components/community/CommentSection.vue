@@ -5,8 +5,8 @@
   사용 예: <CommentSection :post-id="3" @count="post.comment_cnt = $event" />
 -->
 <template>
-  <section class="card mt-3" aria-label="댓글">
-    <div class="card-body">
+  <section class="mt-4" aria-label="댓글">
+    <div>
       <CommentForm
         label="댓글"
         submit-label="등록"
@@ -26,7 +26,7 @@
         아직 댓글이 없어요. 첫 댓글을 남겨 보세요.
       </p>
       <ul v-else class="list-unstyled mb-0">
-        <li v-for="comment in comments" :key="comment.comment_id" class="border-top py-3">
+        <li v-for="comment in comments" :key="comment.comment_id" class="py-3">
           <CommentItem
             :comment="comment"
             :update="editComment"

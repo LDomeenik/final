@@ -1,5 +1,6 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 
 from ingredients.models import SEASONING_CATEGORY
 from recipes.models import Recipe, RecipeIngredient
@@ -132,13 +133,18 @@ MATCH_NAMES = {
     "견과류": ["땅콩버터", "피넷버터"],
 }
 
+# 이미 다른 그룹에 연결된 재료 중, 따로 만든 그룹으로 옮길 것 (재료명 → 예전 그룹 이름)
+MOVED_NAMES = {
+    "물엿": "올리고당",
+}
+
 
 class Command(BaseCommand):
     """
-    그룹이 비어 있는 레시피 재료를 나중에 추가한 재료 그룹에 연결합니다. (LLM 호출 없음)
+    그룹이 비어 있거나 따로 만든 그룹으로 옮길 레시피 재료를 재료 그룹에 연결합니다. (LLM 호출 없음)
 
     - seed_reference로 그룹을 넣은 다음에 실행, 여러 번 실행해도 결과가 같음
-    - 이미 연결된 재료, 관리자가 고친 재료, 사용자가 쓴 레시피는 바꾸지 않음
+    - 이미 연결된 재료(MOVED_NAMES 제외), 관리자가 고친 재료, 사용자가 쓴 레시피는 바꾸지 않음
     """
 
     help = "그룹이 비어 있는 공공 레시피 재료를 재료 그룹에 연결합니다."
@@ -158,8 +164,12 @@ class Command(BaseCommand):
             for name in names:
                 name_map[name] = group_map[group_name]
 
+        targets = Q(group__isnull=True)
+        for name, old_group_name in MOVED_NAMES.items():
+            targets |= Q(ingredient_name=name, group__group_name=old_group_name)
+
         items = RecipeIngredient.objects.filter(
-            group__isnull=True,
+            targets,
             match_source=RecipeIngredient.MatchSource.LLM,
             recipe__source=Recipe.Source.PUBLIC,
             ingredient_name__in=name_map,

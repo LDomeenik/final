@@ -7,7 +7,7 @@
   사용: <RecipeShareButton :recipe="recipe" />
 -->
 <template>
-  <BaseButton variant="outline" @click="open">공유하기</BaseButton>
+  <BaseButton variant="outline" size="lg" @click="open">공유하기</BaseButton>
 
   <BaseModal :open="isOpen" title="공유" :closable="!isSending" @close="isOpen = false">
     <!-- 앱 안의 사람에게 보내기 -->

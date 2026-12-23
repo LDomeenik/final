@@ -265,7 +265,7 @@ Primary Key: region_code
 기준 데이터는 서비스 전체에서 공통으로 참조하는 마스터 데이터입니다.
 재료 정규화, 칩 표시, 레시피 매칭이 모두 이 테이블을 기준으로 동작합니다.
 
-재료 그룹 364개를 시드 CSV(ingredients/seed_data/ingredient_groups.csv)로 관리하고,
+재료 그룹 365개를 시드 CSV(ingredients/seed_data/ingredient_groups.csv)로 관리하고,
 표준 재료는 그룹마다 같은 이름으로 하나씩 시드 명령(seed_reference)에서 함께 만듭니다.
 Admin은 django-import-export로 가져오기·내보내기를 지원합니다.
 (v1의 소비기한 기준값 LLM 초안·검수는 v2에서 제외)
@@ -299,7 +299,7 @@ Indexes:
 	- 화면의 재료 칩 하나 = 재료 그룹 하나, category는 칩 묶음 제목
 
 적재 규칙:
-	- 시드는 seed_data CSV(ingredient_groups.csv)로 관리 (현재 364개), 시드 명령(seed_reference)이 그룹마다 같은 이름의 표준 재료를 함께 생성
+	- 시드는 seed_data CSV(ingredient_groups.csv)로 관리 (현재 365개), 시드 명령(seed_reference)이 그룹마다 같은 이름의 표준 재료를 함께 생성
 	- Admin에서 그룹을 추가할 때도 같은 함수로 대표 표준 재료를 생성 (signal은 쓰지 않음)
 	- 레시피에서 부르는 일반적인 이름을 그룹명으로 사용 (예: 우유, 계란, 양파), 그룹명 '계란' 유지 (와이어프레임의 '달걀'도 '계란'으로 표시)
 	- 그룹은 장보기에서 흔히 사는 식재료를 넓게 두되, 부위·품종은 나누지 않고 상위 재료로 묶음 (살치살 → 소고기, 모닝빵·베이글 → 빵). 과자·디저트처럼 요리에 쓰지 않는 완제품은 그룹을 만들지 않음 (#105)

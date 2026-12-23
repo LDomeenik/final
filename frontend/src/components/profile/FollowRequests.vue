@@ -9,7 +9,7 @@
     class="card mb-4"
     aria-labelledby="follow-requests-title"
   >
-    <div class="card-body p-4">
+    <div class="card-body">
       <h2 id="follow-requests-title" class="h5 fw-bolder mb-3">받은 팔로우 요청</h2>
       <ul class="list-unstyled d-grid gap-3 mb-0">
         <li v-for="user in requests" :key="user.id" class="d-flex align-items-center gap-2">

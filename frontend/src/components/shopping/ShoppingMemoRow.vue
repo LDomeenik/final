@@ -31,10 +31,10 @@
         :href="link.url"
         target="_blank"
         rel="noopener noreferrer"
-        class="btn btn-white btn-sm"
+        class="shop-link btn btn-white btn-sm"
         :aria-label="`${link.name}에서 ${memo.name} 검색 (새 창)`"
       >
-        {{ link.name }}에서 검색 <span aria-hidden="true">↗</span>
+        {{ link.name }}<span class="link-text">에서 검색</span> <span aria-hidden="true">↗</span>
       </a>
     </template>
 
@@ -62,3 +62,20 @@ defineProps({
 // 체크 표시는 서버가 저장한 뒤 목록이 바뀌면서 같이 바뀜 (@click.prevent)
 const emit = defineEmits(['toggle', 'remove'])
 </script>
+
+<style scoped>
+/* 휴대폰 너비: 이름과 삭제가 한 줄, 쇼핑몰 버튼은 그 아래 한 줄 */
+@media (max-width: 767.98px) {
+  .form-check {
+    flex-basis: 70%;
+  }
+
+  .shop-link {
+    order: 1;
+  }
+
+  .link-text {
+    display: none;
+  }
+}
+</style>

@@ -7,7 +7,7 @@
   <!-- 화면 가운데에 카드 하나 -->
   <section class="min-vh-100 d-flex align-items-center justify-content-center p-4">
     <form class="card w-100 signup-card" @submit.prevent="submit">
-      <div class="card-body d-flex flex-column gap-2 px-4 py-5">
+      <div class="card-body d-flex flex-column gap-2 py-4">
         <h1 class="fs-4 fw-bolder text-center mb-3">회원가입</h1>
 
         <!-- 필수 입력 -->
