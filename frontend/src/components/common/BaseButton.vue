@@ -1,6 +1,6 @@
 <!--
   서비스 전체에서 쓰는 공통 버튼입니다. (Bootstrap .btn 기반)
-  variant로 모양(빨강·진한 색·회색·살구색·삭제), size로 크기를 고르고,
+  variant로 모양(빨강·진한 색·바탕 없음·살구색·삭제), size로 크기를 고르고,
   to를 넣으면 페이지 이동 링크(RouterLink), 없으면 일반 버튼으로 동작합니다.
 -->
 
@@ -26,7 +26,7 @@
 import { computed } from 'vue'
 
 const props = defineProps({
-  // 모양: primary(빨강) | dark(진한 색) | outline(회색 보조 버튼) | soft(살구색) | danger(삭제)
+  // 모양: primary(빨강) | dark(진한 색) | outline(바탕 없는 보조 버튼) | soft(살구색) | danger(삭제)
   variant: {
     type: String,
     default: 'primary',

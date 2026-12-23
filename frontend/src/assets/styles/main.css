@@ -4,6 +4,7 @@
 */
 
 @import './variables.css';
+@import './effects.css';
 
 /* 크기 계산에 테두리·안쪽 여백 포함 */
 *,
@@ -65,10 +66,6 @@ button:disabled {
 button,
 a {
   touch-action: manipulation; /* 두 번 눌러 확대를 막아 바로 반응하게 */
-}
-
-.btn:active {
-  transform: scale(0.98); /* 눌린 느낌 */
 }
 
 /* 키보드로 옮겨 다닐 때 지금 위치를 분명하게 */
