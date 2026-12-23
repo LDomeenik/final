@@ -18,7 +18,7 @@
         <div class="info">
           <div class="name-row">
             <h1 class="h4 fw-bolder text-break mb-0">{{ profile.nickname }}</h1>
-            <!-- 프로필에 붙인 업적 뱃지 (랭킹 화면의 내 뱃지에서 고름) -->
+            <!-- 프로필에 붙인 업적 뱃지 ("뱃지 고르기" 창이나 랭킹 화면의 내 뱃지에서 고름) -->
             <ul
               v-if="profile.badges.length > 0"
               class="badges list-unstyled mb-0"
@@ -59,9 +59,14 @@
             <span v-if="profile.can_view">
               이번 주 점수 <strong>{{ profile.this_week_score }}</strong>
             </span>
-            <RouterLink v-if="profile.is_me" :to="{ name: 'ranking', hash: '#my-badges' }">
+            <button
+              v-if="profile.is_me"
+              type="button"
+              class="count-button text-primary"
+              @click="isBadgeOpen = true"
+            >
               뱃지 고르기
-            </RouterLink>
+            </button>
           </div>
         </div>
         <FollowButton
@@ -86,7 +91,7 @@
         v-for="tab in BOARDS"
         :key="tab.value"
         type="button"
-        :class="['btn btn-sm rounded-pill', board === tab.value ? 'btn-deep' : 'btn-white']"
+        class="btn btn-sm btn-choice"
         :aria-pressed="board === tab.value"
         @click="board = tab.value"
       >
@@ -108,6 +113,12 @@
     </div>
     <UserPosts v-else :user-id="profile.id" />
 
+    <BadgeEquipModal
+      v-if="profile.is_me"
+      :open="isBadgeOpen"
+      @close="isBadgeOpen = false"
+      @changed="load(false)"
+    />
     <FollowListModal
       :kind="listKind"
       :user-id="profile.id"
@@ -125,6 +136,7 @@ import { fetchProfile, fetchUserPosts } from '@/api/users'
 
 import BaseButton from '@/components/common/BaseButton.vue'
 
+import BadgeEquipModal from '@/components/badge/BadgeEquipModal.vue'
 import BadgeIcon from '@/components/badge/BadgeIcon.vue'
 
 import ShareList from '@/components/community/ShareList.vue'
@@ -150,6 +162,7 @@ const board = ref('feed')
 const profile = ref(null)
 const loading = ref(true)
 const errorMessage = ref('')
+const isBadgeOpen = ref(false)
 const listKind = ref('') // 열려 있는 목록: '' | 'followers' | 'followings'
 
 watch(

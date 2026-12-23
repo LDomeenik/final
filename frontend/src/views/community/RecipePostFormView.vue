@@ -202,6 +202,9 @@
           </p>
         </div>
 
+        <!-- 7. 뱃지 태그 -->
+        <BadgeTagPicker v-model="badgeCodes" :error="getError('badge_codes')" />
+
         <p v-if="errorMessage" class="alert alert-danger mb-0" role="alert">{{ errorMessage }}</p>
 
         <div class="d-flex align-items-center justify-content-end gap-2">
@@ -223,6 +226,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { createRecipePost, fetchPost, updatePost } from '@/api/community'
 import BaseButton from '@/components/common/BaseButton.vue'
+import BadgeTagPicker from '@/components/community/BadgeTagPicker.vue'
 import ImagePicker from '@/components/community/ImagePicker.vue'
 import PostTypeTabs from '@/components/community/PostTypeTabs.vue'
 import IngredientSearch from '@/components/fridge/IngredientSearch.vue'
@@ -249,6 +253,7 @@ const ingredients = ref([]) // [{ key, ingredient_name, amount_text, group_id }]
 const steps = ref([makeStep()]) // [{ key, text, images }]
 const freeImages = ref([])
 const content = ref('')
+const badgeCodes = ref([]) // 태그로 붙일 뱃지
 
 const loading = ref(false)
 const loadError = ref('')
@@ -312,6 +317,7 @@ async function loadPost() {
     mainImage.value = post.images.slice(0, 1)
     freeImages.value = post.images.slice(1)
     content.value = post.content
+    badgeCodes.value = post.feed.badge_tags.map((tag) => tag.code)
     for (const row of form.ingredients) {
       ingredients.value.push({ key: nextKey++, ...row })
     }
@@ -396,6 +402,7 @@ function buildBody() {
     image_path: mainImage.value[0].image_path,
     image_paths: imagePaths,
     content: content.value,
+    badge_codes: badgeCodes.value,
     ingredients: ingredientRows,
     steps: stepRows,
   }

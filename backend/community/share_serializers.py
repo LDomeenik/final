@@ -77,6 +77,7 @@ class ShareUpdateSerializer(PostUpdateSerializer):
     본문과 사진 확인은 PostUpdateSerializer와 같습니다.
     """
 
+    badge_codes = None  # 뱃지 태그는 피드 글에만
     title = serializers.CharField(max_length=50)
     share_type = serializers.ChoiceField(choices=ShareDetail.ShareType.choices)
     region_code = RegionCodeField()

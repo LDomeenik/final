@@ -9,6 +9,7 @@ from common.uploads import get_image_url, is_own_image
 from inventory.models import InventoryItem
 from recipes.models import RecipeCompletion
 
+from .badge_tags import BadgeCodesField, get_badge_tags
 from .models import Comment, FeedDetail, Post
 from .services import get_linkable_completions
 
@@ -46,17 +47,11 @@ class AuthorSerializer(serializers.Serializer):
         }
 
 
-# 연결한 요리의 소진 표시와 그 요리로 받은 레시피 뱃지 (연결된 완료 기록이 없으면 null)
+# 소진 배지 (연결된 완료 기록이 없으면 null)
 def get_completion_badge(feed_detail):
     if feed_detail.completion is None:
         return None
-    return {
-        "use_first_used_cnt": feed_detail.completion.use_first_used_cnt,
-        "badges": [
-            {"code": row.badge.code, "name": row.badge.name, "icon": row.badge.icon}
-            for row in feed_detail.completion.earned_badges.all()
-        ],
-    }
+    return {"use_first_used_cnt": feed_detail.completion.use_first_used_cnt}
 
 
 # 연결된 레시피 (없거나 볼 수 없는 비공개 계정의 레시피면 null)
@@ -93,6 +88,7 @@ class FeedCardSerializer(serializers.ModelSerializer):
     thumbnail_url = serializers.SerializerMethodField()
     content_preview = serializers.SerializerMethodField()
     completion_badge = serializers.SerializerMethodField()
+    badge_tags = serializers.SerializerMethodField()
     recipe = serializers.SerializerMethodField()
 
     # get_posts가 붙인 값
@@ -109,6 +105,7 @@ class FeedCardSerializer(serializers.ModelSerializer):
             "thumbnail_url",
             "content_preview",
             "completion_badge",
+            "badge_tags",
             "recipe",
             "like_cnt",
             "comment_cnt",
@@ -126,6 +123,9 @@ class FeedCardSerializer(serializers.ModelSerializer):
 
     def get_completion_badge(self, post):
         return get_completion_badge(post.feed_detail)
+
+    def get_badge_tags(self, post):
+        return get_badge_tags(post.feed_detail)
 
     def get_recipe(self, post):
         return get_recipe_summary(post)
@@ -183,6 +183,7 @@ class PostDetailSerializer(serializers.ModelSerializer):
         return {
             "feed_type": post.feed_detail.feed_type,
             "completion_badge": get_completion_badge(post.feed_detail),
+            "badge_tags": get_badge_tags(post.feed_detail),
             "recipe": get_recipe_summary(post),
         }
 
@@ -204,6 +205,7 @@ class PostUpdateSerializer(serializers.Serializer):
     """
     - content: 본문 (1~2000자)
     - image_paths: 사진 경로 1~5개 (남길 사진 포함 전체, 순서대로)
+    - badge_codes: 태그로 붙일, 내가 받은 뱃지 (0~5개 전체)
     completion_id는 바꿀 수 없어서 보내도 무시합니다. (API 명세 0.4)
 
     수정할 때는 context의 post에 이미 붙어 있는 사진도 다시 보낼 수 있습니다.
@@ -219,6 +221,7 @@ class PostUpdateSerializer(serializers.Serializer):
             "max_length": "사진은 5장까지 올릴 수 있어요.",
         },
     )
+    badge_codes = BadgeCodesField()
 
     def validate_image_paths(self, paths):
         if len(set(paths)) != len(paths):
@@ -240,11 +243,26 @@ class PostUpdateSerializer(serializers.Serializer):
 
 # 자랑 글에 연결할 완료 기록 한 줄 (GET /posts/feed/completions/)
 class LinkableCompletionSerializer(serializers.ModelSerializer):
+    """
+    - badge_codes: 그 요리로 받은 레시피 뱃지 (화면이 태그로 미리 골라 둠)
+    """
+
     recipe_name = serializers.CharField(source="recipe.recipe_name", read_only=True)
+    badge_codes = serializers.SerializerMethodField()
 
     class Meta:
         model = RecipeCompletion
-        fields = ["completion_id", "recipe_id", "recipe_name", "use_first_used_cnt", "created_at"]
+        fields = [
+            "completion_id",
+            "recipe_id",
+            "recipe_name",
+            "use_first_used_cnt",
+            "badge_codes",
+            "created_at",
+        ]
+
+    def get_badge_codes(self, completion):
+        return [row.badge.code for row in completion.earned_badges.all()]
 
 
 # 자랑 글 작성 요청 (POST /posts/feed/brag/)

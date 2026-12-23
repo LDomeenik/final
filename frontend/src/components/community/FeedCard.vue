@@ -26,8 +26,8 @@
         @change="emit('like', $event)"
       />
       <RouterLink :to="detailLink" class="comments">댓글 {{ post.comment_cnt }}</RouterLink>
+      <CompletionBadge :badge="post.completion_badge" class="ms-auto" />
     </div>
-    <CompletionBadge :badge="post.completion_badge" class="mb-2" />
     <RouterLink
       v-if="post.content_preview && post.thumbnail_url"
       :to="detailLink"
@@ -35,6 +35,7 @@
     >
       {{ post.content_preview }}
     </RouterLink>
+    <BadgeTags :tags="post.badge_tags" class="mb-1" />
     <RouterLink
       v-if="post.recipe"
       :to="{ name: 'recipe-detail', params: { id: post.recipe.recipe_id } }"
@@ -49,6 +50,7 @@
 import { computed } from 'vue'
 
 import AuthorLine from './AuthorLine.vue'
+import BadgeTags from './BadgeTags.vue'
 import CompletionBadge from './CompletionBadge.vue'
 import LikeButton from './LikeButton.vue'
 

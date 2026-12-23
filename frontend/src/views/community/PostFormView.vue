@@ -1,7 +1,7 @@
 <!--
   자랑 글 작성·수정 화면입니다. (COM-02, 로그인 필요)
   - 작성: /community/new (최근 7일의 요리 완료 기록을 골라 연결, 요리 완료 화면에서 오면 ?completion_id=3 으로 미리 고름)
-  - 수정: /community/posts/3/edit (본문·사진만 바꿀 수 있고, 완료 기록 연결은 그대로)
+  - 수정: /community/posts/3/edit (본문·사진·뱃지 태그만 바꿀 수 있고, 완료 기록 연결은 그대로)
 -->
 <template>
   <section class="post-form mx-auto">
@@ -70,6 +70,12 @@
           </p>
         </div>
 
+        <BadgeTagPicker
+          v-model="badgeCodes"
+          :suggested="completionBadgeCodes"
+          :error="fieldErrors.badge_codes?.[0]"
+        />
+
         <p v-if="errorMessage" class="alert alert-danger mb-0" role="alert">{{ errorMessage }}</p>
 
         <div class="d-flex justify-content-end gap-2">
@@ -89,6 +95,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { createBrag, fetchLinkableCompletions, fetchPost, updatePost } from '@/api/community'
 import BaseButton from '@/components/common/BaseButton.vue'
+import BadgeTagPicker from '@/components/community/BadgeTagPicker.vue'
 import ImagePicker from '@/components/community/ImagePicker.vue'
 import PostTypeTabs from '@/components/community/PostTypeTabs.vue'
 import { useToastStore } from '@/stores/toast'
@@ -106,6 +113,7 @@ const images = ref([]) // [{ image_path, url }]
 const content = ref('')
 const completionId = ref(null)
 const completions = ref([]) // 고를 수 있는 완료 기록
+const badgeCodes = ref([]) // 태그로 붙일 뱃지
 const completionState = ref('loading') // loading / ready / failed
 
 const loading = ref(false)
@@ -116,6 +124,12 @@ const errorMessage = ref('')
 const fieldErrors = ref({}) // 서버가 보낸 입력값 오류 { content: ['...'] }
 
 const isEdit = computed(() => route.name === 'post-edit')
+
+// 고른 요리로 받은 뱃지 (태그로 미리 골라 둠)
+const completionBadgeCodes = computed(() => {
+  const completion = completions.value.find((row) => row.completion_id === completionId.value)
+  return completion?.badge_codes ?? []
+})
 
 const canSubmit = computed(
   () =>
@@ -157,6 +171,7 @@ async function prepare() {
 
   images.value = []
   content.value = ''
+  badgeCodes.value = []
   loadError.value = ''
   errorMessage.value = ''
   fieldErrors.value = {}
@@ -177,6 +192,7 @@ async function prepare() {
     }
     images.value = post.images
     content.value = post.content
+    badgeCodes.value = post.feed.badge_tags.map((tag) => tag.code)
   } catch (error) {
     if (path === route.fullPath) loadError.value = error.message
   } finally {
@@ -217,7 +233,11 @@ async function submit() {
   for (const image of images.value) {
     imagePaths.push(image.image_path)
   }
-  const body = { content: content.value, image_paths: imagePaths }
+  const body = {
+    content: content.value,
+    image_paths: imagePaths,
+    badge_codes: badgeCodes.value,
+  }
 
   saving.value = true
   errorMessage.value = ''

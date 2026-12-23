@@ -43,6 +43,7 @@
         />
         <CompletionBadge v-else :badge="post.feed.completion_badge" class="mb-2" />
         <p v-if="post.content" class="post-content mb-3">{{ post.content }}</p>
+        <BadgeTags v-if="post.feed" :tags="post.feed.badge_tags" class="mb-3" />
         <RouterLink
           v-if="post.feed?.recipe"
           :to="{ name: 'recipe-detail', params: { id: post.feed.recipe.recipe_id } }"
@@ -98,6 +99,7 @@ import { deletePost, fetchPost } from '@/api/community'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import AuthorLine from '@/components/community/AuthorLine.vue'
+import BadgeTags from '@/components/community/BadgeTags.vue'
 import CommentSection from '@/components/community/CommentSection.vue'
 import CompletionBadge from '@/components/community/CompletionBadge.vue'
 import LikeButton from '@/components/community/LikeButton.vue'

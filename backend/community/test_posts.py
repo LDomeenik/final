@@ -2,7 +2,7 @@
 게시글 상세(COM-04)와 자랑 글 작성·수정·삭제(COM-02) 테스트입니다.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from common.test_uploads import PNG, MediaTestCase
 from recipes.models import RecipeCompletion
+from scores.models import Badge, UserBadge
 
 from .models import FeedDetail, Post, PostImage
 from .tests import CommunityTestBase
@@ -53,7 +54,8 @@ class PostDetailTests(CommunityTestBase):
                 "created_at": "2026-12-20T12:00:00+09:00",
                 "feed": {
                     "feed_type": "brag",
-                    "completion_badge": {"use_first_used_cnt": 2, "badges": []},
+                    "completion_badge": {"use_first_used_cnt": 2},
+                    "badge_tags": [],
                     "recipe": {"recipe_id": self.recipe.recipe_id, "recipe_name": "두부조림"},
                     "recipe_form": None,
                 },
@@ -146,10 +148,10 @@ class LinkableCompletionTests(CommunityTestBase):
     def test_기록이_없으면_빈_목록(self):
         self.assertEqual(self.get_list().data, {"results": []})
 
-    def test_기록이_늘어도_쿼리는_한_번(self):
+    def test_기록이_늘어도_쿼리_수는_같음(self):
         for _ in range(3):
             self.make_completion()
-        with self.assertNumQueries(1):
+        with self.assertNumQueries(2):
             self.get_list()
 
     def test_비회원은_401(self):
@@ -186,17 +188,7 @@ class BragCreateTests(BragTestBase):
         response = self.create(completion_id=completion.completion_id)
 
         self.assertEqual(response.status_code, 201)
-        # 그 요리로 받은 레시피 뱃지도 함께, 이 글로 받은 뱃지는 badges_earned로
-        badge = {
-            "code": "use_first_at_once",
-            "name": "한 번에 먼저 쓸 재료 2개 소진",
-            "icon": "double_leaf",
-        }
-        self.assertEqual(
-            response.data["feed"]["completion_badge"], {"use_first_used_cnt": 2, "badges": [badge]}
-        )
-        codes = [row["code"] for row in response.data["badges_earned"]]
-        self.assertIn("first_brag", codes)
+        self.assertEqual(response.data["feed"]["completion_badge"], {"use_first_used_cnt": 2})
         self.assertEqual(response.data["feed"]["recipe"]["recipe_id"], self.recipe.recipe_id)
 
     def test_완료_기록은_최근_7일까지만(self):
@@ -329,3 +321,69 @@ class PostDeleteTests(CommunityTestBase):
         self.assertEqual(self.delete(post).status_code, 403)
         post.refresh_from_db()
         self.assertFalse(post.is_deleted)
+
+
+# 글에 붙이는 뱃지 태그 (SCR-03)
+class BadgeTagTests(BragTestBase):
+    def earn(self, code, user=None, **fields):
+        return UserBadge.objects.create(
+            user=user or self.user, badge=Badge.objects.get(code=code), **fields
+        )
+
+    def create(self, **changes):
+        data = {"content": "두부조림 완성", "image_paths": [self.make_image()], **changes}
+        return self.client.post(reverse("brag_create"), data, format="json")
+
+    def tags(self, response):
+        return [tag["code"] for tag in response.data["feed"]["badge_tags"]]
+
+    def test_고른_뱃지와_글을_쓰며_받은_뱃지가_도감_순서로_붙음(self):
+        self.earn("cook_10")
+        self.earn("first_capture")
+        response = self.create(badge_codes=["cook_10", "first_capture"])
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(self.tags(response), ["first_capture", "first_brag", "cook_10"])
+
+        # 두 번째 글에는 자동으로 붙는 뱃지가 없음, 피드에도 같은 모양
+        response = self.create(badge_codes=["cook_10"])
+        self.assertEqual(self.tags(response), ["cook_10"])
+        card = self.client.get("/api/v1/posts/feed/").data["results"][0]
+        self.assertEqual(card["badge_tags"], [{"code": "cook_10", "name": "요리 10회"}])
+
+    def test_받지_않은_뱃지나_남의_뱃지나_5개_초과는_400(self):
+        self.earn("cook_10", self.other)
+        codes = ["cook_30", "cook_50", "share_5", "first_capture", "first_cook", "use_first_10"]
+        for code in codes:
+            self.earn(code)
+        for bad in (["cook_10"], ["없는뱃지"], codes):
+            with self.subTest(bad=bad):
+                response = self.create(badge_codes=bad)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("badge_codes", response.json()["error"]["fields"])
+
+    def test_수정은_보냈을_때만_바뀜(self):
+        self.earn("cook_10")
+        self.earn("first_brag")
+        post_id = self.create(badge_codes=["cook_10"]).data["post_id"]
+        url = f"/api/v1/posts/{post_id}/"
+        response = self.client.patch(url, {"content": "바꿈"}, format="json")
+        self.assertEqual(self.tags(response), ["cook_10"])
+        response = self.client.patch(url, {"badge_codes": ["first_brag"]}, format="json")
+        self.assertEqual(self.tags(response), ["first_brag"])
+        response = self.client.patch(url, {"badge_codes": []}, format="json")
+        self.assertEqual(self.tags(response), [])
+
+    # 여러 번 받은 뱃지는 최근 기록에 연결, 받은 기록이 지워지면(회수) 태그도 사라짐
+    def test_회수하면_글에서도_사라짐(self):
+        self.earn("first_brag")
+        self.earn("weekly_use_first", week_start=date(2026, 12, 14))
+        latest = self.earn("weekly_use_first", week_start=date(2026, 12, 21))
+        post_id = self.create(badge_codes=["weekly_use_first"]).data["post_id"]
+        latest.delete()
+        self.assertEqual(self.tags(self.client.get(f"/api/v1/posts/{post_id}/")), [])
+
+    def test_완료_기록_목록에_그_요리로_받은_뱃지(self):
+        completion = self.make_completion()
+        self.earn("use_many_at_once", completion=completion)
+        [row] = self.client.get(reverse("linkable_completion_list")).data["results"]
+        self.assertEqual(row["badge_codes"], ["use_many_at_once"])

@@ -71,8 +71,8 @@ class CommentListTests(CommentTestBase):
         for _ in range(5):
             self.make_comment(self.other)
             self.make_comment(self.other, parent=parent)
-        # 글, 사진, 댓글
-        with self.assertNumQueries(3):
+        # 글, 사진, 뱃지 태그, 댓글
+        with self.assertNumQueries(4):
             self.client.get(self.get_list_url())
 
     def test_삭제된_글은_404_비공개_글은_403(self):

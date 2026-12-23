@@ -4,7 +4,7 @@
   받은 업적 뱃지는 설명 창에서 프로필에 붙이거나 뺄 수 있습니다. (3개까지)
 -->
 <template>
-  <section id="my-badges">
+  <section>
     <div class="d-flex align-items-baseline justify-content-between mb-2">
       <h2 class="h5 mb-0">내 뱃지</h2>
       <span v-if="badges" class="small text-body-secondary">
@@ -26,15 +26,12 @@
         <p class="small text-body-secondary mb-2">{{ group.note }}</p>
         <ul class="tiles list-unstyled mb-0">
           <li v-for="badge in group.badges" :key="badge.code">
-            <button
-              type="button"
-              :class="['tile', { 'is-equipped': isEquipped(badge) }]"
+            <BadgeTile
+              :badge="badge"
+              :status="statusText(badge)"
+              :selected="isEquipped(badge)"
               @click="openBadge(badge)"
-            >
-              <BadgeIcon :icon="badge.icon" size="48px" :locked="!hasEarned(badge)" />
-              <span class="tile-name">{{ badge.name }}</span>
-              <span class="tile-status">{{ statusText(badge) }}</span>
-            </button>
+            />
           </li>
         </ul>
       </div>
@@ -73,26 +70,24 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, ref } from 'vue'
 
 import { equipBadges, fetchBadges } from '@/api/scores'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import { useToastStore } from '@/stores/toast'
+import { MAX_EQUIPPED } from '@/utils/badge'
 
 import BadgeIcon from './BadgeIcon.vue'
-
-const MAX_EQUIPPED = 3 // 서버와 같은 개수
+import BadgeTile from './BadgeTile.vue'
 
 // 종류 (value: API의 category)
 const CATEGORIES = [
-  { value: 'recipe', label: '레시피 뱃지', note: '매주 새로 받고, 요리를 자랑한 글에 붙어요' },
+  { value: 'recipe', label: '레시피 뱃지', note: '매주 새로 받고, 요리를 자랑할 때 태그로 붙어요' },
   { value: 'feature', label: '기능 뱃지', note: '처음 써 본 기능을 모아요' },
   { value: 'achievement', label: '업적 뱃지', note: '눌러서 프로필에 3개까지 붙일 수 있어요' },
 ]
 
-const route = useRoute()
 const toast = useToastStore()
 
 const badges = ref(null) // 서버 응답 (불러오는 중이면 null)
@@ -123,12 +118,6 @@ async function load() {
     badges.value = data.results
   } catch (error) {
     errorMessage.value = error.message
-    return
-  }
-  // 프로필의 "뱃지 고르기"로 들어온 경우: 화면이 다 그려진 뒤 이 자리로 이동
-  if (route.hash === '#my-badges') {
-    await nextTick()
-    document.getElementById('my-badges')?.scrollIntoView()
   }
 }
 
@@ -197,40 +186,5 @@ async function toggleEquip(badge) {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-}
-
-.tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  height: 100%;
-  padding: 12px 4px;
-  border: 2px solid transparent;
-  border-radius: var(--radius-lg);
-  background: none;
-  color: inherit;
-  text-align: center;
-}
-
-.tile:hover {
-  background: var(--color-surface-muted);
-}
-
-.tile.is-equipped {
-  border-color: var(--color-primary);
-}
-
-.tile-name {
-  margin-top: 4px;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.tile-status {
-  color: var(--color-text-muted);
-  font-size: 12px;
 }
 </style>

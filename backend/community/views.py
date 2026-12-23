@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from accounts.serializers import region_summary
 from scores.badge_services import award_badges, summarize_awarded
 
+from .badge_tags import add_writing_badges
 from .models import Post
 from .pagination import FeedPagination, SharePagination
 from .recipe_post_serializers import RecipePostSerializer, get_recipe_form
@@ -160,6 +161,7 @@ def post_response(request, post_id, status_code=status.HTTP_200_OK):
 # 피드 글 작성 응답: 게시글 상세 + 이 글로 받은 뱃지
 def created_feed_response(request, post):
     badges = award_badges(request.user)
+    add_writing_badges(post, badges)
     response = post_response(request, post.post_id, status.HTTP_201_CREATED)
     response.data["badges_earned"] = summarize_awarded(badges)
     return response
@@ -173,7 +175,11 @@ def brag_create(request):
     data = serializer.validated_data
 
     post = create_brag_post(
-        request.user, data["content"], data["image_paths"], completion=data["completion_id"]
+        request.user,
+        data["content"],
+        data["image_paths"],
+        completion=data["completion_id"],
+        badges=data.get("badge_codes", []),
     )
     return created_feed_response(request, post)
 

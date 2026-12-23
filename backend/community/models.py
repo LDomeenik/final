@@ -66,6 +66,7 @@ class FeedDetail(models.Model):
     - feed_type: 글 종류 (brag: 자랑 / recipe: 레시피 공유, 레시피 공유는 COM-03에서 사용)
     - completion: 연결된 요리 완료 기록 (자랑 글의 선택 값, DB 컬럼명: completion_id)
     - recipe: 연결된 레시피 (완료 기록을 연결하면 그 레시피, DB 컬럼명: recipe_id)
+    - badges: 글에 태그로 붙인, 작성자가 받은 뱃지 (중간 테이블 feed_badge)
     """
 
     # 글 종류
@@ -94,6 +95,9 @@ class FeedDetail(models.Model):
         null=True,
         blank=True,
         related_name="feed_details",
+    )
+    badges = models.ManyToManyField(
+        "scores.UserBadge", blank=True, related_name="feed_details", db_table="feed_badge"
     )
 
     # 데이터베이스 정의

@@ -1278,7 +1278,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
       "feed_type": "brag",
       "thumbnail_url": "http://localhost:8000/media/uploads/post/seed/06.jpg",
       "content_preview": "두부를 먼저 바싹 볶아서 물기를 날리는 게 포인트예요.",
-      "completion_badge": { "use_first_used_cnt": 3, "badges": [{ "code": "use_many_at_once", "name": "한 번에 재료 3개 소진", "icon": "empty_plate" }] },
+      "completion_badge": { "use_first_used_cnt": 3 },
+      "badge_tags": [{ "code": "use_many_at_once", "name": "한 번에 재료 3개 소진" }],
       "recipe": { "recipe_id": 956, "recipe_name": "두부 채소 볶음밥" },
       "like_cnt": 3,
       "comment_cnt": 2,
@@ -1292,7 +1293,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
 ```
 
 - `content_preview`: 본문 앞 100자, 더 길면 끝에 `…`
-- `completion_badge`, `recipe`: 연결된 완료 기록이 없으면 `null`. `recipe`는 볼 수 없는 비공개 계정의 레시피여도 `null`. `use_first_used_cnt`가 0이면 화면에 소진 표시를 그리지 않음. `badges`는 그 요리로 받은 레시피 뱃지 (없으면 빈 배열)
+- `completion_badge`, `recipe`: 연결된 완료 기록이 없으면 `null`. `recipe`는 볼 수 없는 비공개 계정의 레시피여도 `null`. `use_first_used_cnt`가 0이면 화면에 소진 표시를 그리지 않음
+- `badge_tags`: 글에 태그로 붙인 작성자의 뱃지 (없으면 빈 배열). 작성·수정 요청의 `badge_codes`(받은 뱃지 코드 0~5개)로 정하고, 받지 않은 뱃지면 `400`. 수정에서 보내지 않으면 그대로. 글을 쓰면서 받은 첫 자랑 글·첫 레시피 공유 글 뱃지는 자동으로 추가
 - 삭제된 글과 볼 권한이 없는 비공개 글은 제외
 - 잘못된 `cursor`는 `404`
 
@@ -1319,7 +1321,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
   "created_at": "2026-12-17T20:15:00+09:00",
   "feed": {
     "feed_type": "brag",
-    "completion_badge": { "use_first_used_cnt": 3, "badges": [{ "code": "use_many_at_once", "name": "한 번에 재료 3개 소진", "icon": "empty_plate" }] },
+    "completion_badge": { "use_first_used_cnt": 3 },
+    "badge_tags": [{ "code": "use_many_at_once", "name": "한 번에 재료 3개 소진" }],
     "recipe": { "recipe_id": 956, "recipe_name": "두부 채소 볶음밥" }
   }
 }
@@ -1641,8 +1644,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
 
 | API | 요청 | 응답 |
 | :--- | --- | --- |
-| `GET /posts/feed/` | scope=`all`/`following`, type=`all`/`brag`/`recipe`, cursor | post_id, author{id, nickname, profile_image_url}, feed_type, thumbnail_url, content_preview, completion_badge{use_first_used_cnt, badges[]} (v1 `expiring_used_cnt`·`used_value` 대체), recipe{recipe_id, recipe_name}, like_cnt, comment_cnt, is_liked, created_at (볼 권한이 없는 비공개 글은 제외) |
-| `POST /posts/feed/brag/` | content, image_paths(1~5), completion_id(선택, 최근 7일 내 내 완료) | 게시글 상세 |
+| `GET /posts/feed/` | scope=`all`/`following`, type=`all`/`brag`/`recipe`, cursor | post_id, author{id, nickname, profile_image_url}, feed_type, thumbnail_url, content_preview, completion_badge{use_first_used_cnt}, badge_tags[{code, name}] (v1 `expiring_used_cnt`·`used_value` 대체), recipe{recipe_id, recipe_name}, like_cnt, comment_cnt, is_liked, created_at (볼 권한이 없는 비공개 글은 제외) |
+| `POST /posts/feed/brag/` | content, image_paths(1~5), badge_codes(선택, 받은 뱃지 0~5개), completion_id(선택, 최근 7일 내 내 완료) | 게시글 상세 |
 | `POST /posts/feed/recipe/` | recipe_name(100자), image_path(완성 사진 1장, 레시피 탭의 대표 사진), image_paths(자유 사진 0~4장, 글에서만 표시), servings(1~20), dish_type(선택), content(선택, 2000자), ingredients 1~50개[{ingredient_name, amount_text, group_id(목록에 없는 재료면 `null`)}], steps 1~20개[{text(500자), image_path(선택, 업로드 용도 `recipe_step`)}] | 게시글 상세. `images`의 첫 장이 완성 사진, `feed.recipe`에 recipe_id. 레시피 탭에도 바로 표시 |
 | `GET /posts/{post_id}/` | — | 공통(post_id, board, author, content, images, reaction_cnt, is_reacted, comment_cnt, is_mine, created_at) + feed{feed_type, completion_badge, recipe} 또는 share{title, share_type, region, trade_status, item{item_id, ingredient_name, is_active}} (게시판이 다른 쪽은 `null`, 연결한 재고가 없으면 item이 `null`) / 삭제 글 `404`, 볼 권한이 없는 비공개 글 `403` |
 | `PATCH /posts/{post_id}/` | 작성 필드 중 바꿀 값 (자랑 글의 completion_id, 나눔 글의 item_id는 변경 불가). 레시피 공유 글은 작성과 같은 양식 전체 (내 글 상세의 `feed.recipe_form`에 채울 값이 있음, 남의 글·자랑 글이면 `null`) | 게시글 상세 / `403` |

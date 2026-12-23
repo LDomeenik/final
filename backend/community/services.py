@@ -71,7 +71,7 @@ def get_posts(user):
             "share_detail__item__ingredient",
         )
         .defer(*RECIPE_LARGE_COLUMNS)
-        .prefetch_related("images", "feed_detail__completion__earned_badges__badge")
+        .prefetch_related("images", "feed_detail__badges__badge")
     )
 
 
@@ -117,6 +117,7 @@ def get_linkable_completions(user):
     return (
         RecipeCompletion.objects.filter(user=user, cancelled_at__isnull=True, created_at__gte=since)
         .select_related("recipe")
+        .prefetch_related("earned_badges__badge")
         .only("user", "use_first_used_cnt", "created_at", "recipe__recipe_name")
         .order_by("-created_at", "-completion_id")
     )
@@ -132,8 +133,9 @@ def save_post_images(post, image_paths):
 
 # 자랑 글 작성 (POST /posts/feed/brag/)
 @transaction.atomic
-def create_brag_post(user, content, image_paths, completion=None):
+def create_brag_post(user, content, image_paths, completion=None, badges=()):
     """
+    - badges: 태그로 붙일 뱃지 (받은 기록 UserBadge 목록)
     - completion: 연결할 완료 기록 (없으면 None), 있으면 그 레시피도 함께 연결
     - 반환: 만든 글
     글·피드 정보·사진 중 하나라도 실패하면 모두 저장하지 않습니다.
@@ -148,12 +150,13 @@ def create_brag_post(user, content, image_paths, completion=None):
         recipe = completion.recipe
 
     post = Post.objects.create(author=user, board=Post.Board.FEED, content=content)
-    FeedDetail.objects.create(
+    detail = FeedDetail.objects.create(
         post=post,
         feed_type=FeedDetail.FeedType.BRAG,
         completion=completion,
         recipe=recipe,
     )
+    detail.badges.set(badges)
     save_post_images(post, image_paths)
     return post
 
@@ -172,9 +175,10 @@ def get_my_post(user, post_id):
 
 # 글 수정 (PATCH /posts/{post_id}/)
 @transaction.atomic
-def update_post(post, content=None, image_paths=None):
+def update_post(post, content=None, image_paths=None, badge_codes=None):
     """
-    - content, image_paths: 바꿀 값 (None이면 그대로)
+    - content, image_paths, badge_codes: 바꿀 값 (None이면 그대로)
+    - badge_codes: 태그로 붙일 뱃지 전체 (BadgeCodesField가 받은 기록 UserBadge로 바꾼 것)
     - image_paths는 남길 사진까지 포함한 전체 목록 (순서도 이 목록대로 바뀜)
 
     빠진 사진의 파일은 지우지 않습니다. (쓰지 않는 이미지는 정리 배치로 삭제, API 명세 0.6)
@@ -189,6 +193,9 @@ def update_post(post, content=None, image_paths=None):
     if image_paths is not None:
         locked.images.all().delete()
         save_post_images(locked, image_paths)
+
+    if badge_codes is not None:
+        locked.feed_detail.badges.set(badge_codes)
 
 
 # 글 삭제 (DELETE /posts/{post_id}/, 행은 남기고 표시만)

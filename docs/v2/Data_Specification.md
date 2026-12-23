@@ -1665,7 +1665,8 @@ Unique:
 
 적재 규칙:
 	- 모든 뱃지는 조건을 채운 순간 생성 (캡처 저장·요리 완료·장보기 체크·피드 글 작성·나눔 거래 완료 직후 판정, 월요일 00:00~05:00 제외)
-	- 레시피 뱃지는 받게 한 요리를 completion_id에 연결 (그 요리를 연결한 피드 글에 표시)
+	- 레시피 뱃지는 받게 한 요리를 completion_id에 연결 (그 요리로 자랑 글을 쓸 때 태그로 미리 골라 둠)
+	- 글에 붙인 태그는 feed_badge(feed_detail ↔ user_badge)에 저장, 받은 기록을 지우면(회수) 함께 삭제
 	- 프로필에는 users.equipped_badges로 고른 업적 뱃지만 표시, 비공개 계정은 승인된 팔로워와 본인에게만 표시
 	- 획득 시 notification(badge_earned) 생성
 	- 같은 트랜잭션에서 뱃지 보너스 점수(score_event, rule = badge_bonus)를 함께 반영
