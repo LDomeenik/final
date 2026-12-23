@@ -51,7 +51,7 @@
         </RouterLink>
         <div class="like-row d-flex align-items-center gap-2 mt-2">
           <LikeButton
-            :post-id="post.post_id"
+            :target-id="post.post_id"
             :liked="post.is_reacted"
             :count="post.reaction_cnt"
             :label="post.share ? '관심' : '좋아요'"

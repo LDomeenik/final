@@ -6,10 +6,22 @@
 import client from './client'
 
 // GET /recipes/ -> { results, count, page, next, has_next }
-// params: { q, dish_type, source, page } (source: public | user, 값이 없는 항목은 보내지 않음)
-// 비회원이면 results의 owned_cnt·total_cnt가 null
+// params: { q, dish_type, source, sort, page } (값이 없는 항목은 보내지 않음)
+// source: public | user | favorite(내가 좋아요를 누른 레시피, 로그인 필요), sort: owned_cnt(보유 재료가 많은 순)
+// 비회원이면 results의 owned_cnt·total_cnt가 null, is_liked는 false
 export async function fetchRecipes(params) {
   const { data } = await client.get('/recipes/', { params })
+  return data
+}
+
+// 좋아요 누르기 / 취소 -> { is_liked, like_cnt } (여러 번 보내도 결과가 같음)
+// POST /recipes/{id}/like/ · DELETE /recipes/{id}/like/
+export async function likeRecipe(id) {
+  const { data } = await client.post(`/recipes/${id}/like/`)
+  return data
+}
+export async function unlikeRecipe(id) {
+  const { data } = await client.delete(`/recipes/${id}/like/`)
   return data
 }
 

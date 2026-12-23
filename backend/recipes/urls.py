@@ -9,6 +9,7 @@ from . import completion_views, recommendation_views, views
 urlpatterns = [
     path("recipes/", views.recipe_list, name="recipe_list"),
     path("recipes/<int:recipe_id>/", views.recipe_detail, name="recipe_detail"),
+    path("recipes/<int:recipe_id>/like/", views.recipe_like, name="recipe_like"),
     # 요리 완료 (REC-05)
     path(
         "recipes/<int:recipe_id>/completion-preview/",

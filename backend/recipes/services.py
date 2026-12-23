@@ -13,15 +13,27 @@ from urllib.request import Request, urlopen
 from django.conf import settings
 from django.contrib.postgres.search import TrigramSimilarity
 from django.db import transaction
-from django.db.models import Case, Count, F, FloatField, Q, Value, When
-from django.db.models.functions import Cast, NullIf
+from django.db.models import (
+    Case,
+    Count,
+    Exists,
+    F,
+    FloatField,
+    IntegerField,
+    OuterRef,
+    Q,
+    Subquery,
+    Value,
+    When,
+)
+from django.db.models.functions import Cast, Coalesce, NullIf
 from pydantic import BaseModel
 from rest_framework.exceptions import PermissionDenied
 
 from accounts.follow_services import can_view_user, visible_author_condition
 from ingredients.models import SEASONING_CATEGORY, IngredientGroup
 
-from .models import EMBEDDING_DIMENSIONS, Recipe, RecipeIngredient
+from .models import EMBEDDING_DIMENSIONS, Recipe, RecipeIngredient, RecipeLike
 
 API_URL = "https://openapi.foodsafetykorea.go.kr/api/{key}/COOKRCP01/json/{start}/{end}"
 TIMEOUT_SECONDS = 30
@@ -463,6 +475,23 @@ def annotate_owned(recipes, owned_group_ids):
     )
     return recipes.annotate(
         owned_ratio=Cast(F("owned_cnt"), FloatField()) / NullIf(F("total_cnt"), 0),
+    )
+
+
+# 레시피마다 좋아요 수와 내가 눌렀는지
+def annotate_likes(recipes, user):
+    """
+    재료를 세는 조인과 곱해지지 않도록 서브쿼리로 따로 셉니다.
+
+    - recipes: 계산할 레시피 (QuerySet)
+    - user: 보는 사람 (비회원이면 is_liked는 모두 False)
+    - 반환: like_cnt, is_liked를 붙인 QuerySet
+    """
+    likes = RecipeLike.objects.filter(recipe=OuterRef("pk"))
+    counts = likes.order_by().values("recipe").annotate(cnt=Count("pk")).values("cnt")
+    return recipes.annotate(
+        like_cnt=Coalesce(Subquery(counts), 0, output_field=IntegerField()),
+        is_liked=Exists(likes.filter(user_id=user.pk)),
     )
 
 

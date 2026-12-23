@@ -175,6 +175,39 @@ class RecipeIngredient(models.Model):
         return f"{self.recipe_id} · {self.ingredient_name}"
 
 
+# 레시피 좋아요 (즐겨찾기 탭에 모아 보여 줌, REC-04)
+class RecipeLike(models.Model):
+    """
+    사용자가 레시피에 누른 좋아요를 저장합니다. 취소하면 행을 지웁니다.
+
+    - like_id: 좋아요 식별자
+    - recipe: 레시피 (DB 컬럼명: recipe_id)
+    - user: 누른 사용자 (DB 컬럼명: user_id)
+    - created_at: 누른 시각
+    """
+
+    # 필드 정의
+    like_id = models.BigAutoField(primary_key=True)
+    recipe = models.ForeignKey(Recipe, on_delete=models.CASCADE, related_name="likes")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="recipe_likes",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "recipe_like"
+        constraints = [
+            # 한 사람이 레시피 하나에 한 번만
+            models.UniqueConstraint(fields=["recipe", "user"], name="uq_recipe_like_user"),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} → {self.recipe_id}"
+
+
 # 요리 완료 (레시피 1개를 요리한 기록 1회, REC-05)
 class RecipeCompletion(models.Model):
     """
