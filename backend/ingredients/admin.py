@@ -20,7 +20,7 @@ class IngredientGroupAdmin(admin.ModelAdmin):
 @admin.register(Ingredient)
 class IngredientAdmin(admin.ModelAdmin):
     """
-    표준 재료와 보관 방식별 소비기한 일수를 조회·수정합니다.
+    표준 재료를 조회·수정합니다.
     (분류는 재료 그룹을 따라가서 필터)
     """
 
@@ -29,15 +29,8 @@ class IngredientAdmin(admin.ModelAdmin):
         "ingredient_id",
         "ingredient_name",
         "group",
-        "default_storage",
-        "fridge_days",
-        "freezer_days",
-        "room_days",
-        "opened_days",
-        "expiry_basis",
-        "quantity_mode",
     )
-    list_filter = ("group__category", "expiry_basis", "default_storage", "quantity_mode")
+    list_filter = ("group__category",)
     search_fields = ("ingredient_name", "group__group_name")
     list_select_related = ("group",)
 

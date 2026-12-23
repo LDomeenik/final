@@ -23,10 +23,6 @@ REGION_CSV = SEED_DIR / "regions.csv"
 # keep_days는 이 CSV가 기준 (Admin에서만 고치면 다시 실행할 때 CSV 값으로 돌아감)
 GROUP_CSV = SEED_DIR / "ingredient_groups.csv"
 
-# v2는 소비기한을 쓰지 않아서 기본 보관 위치 일수에 넣는 형식값
-# 기존 계산(구매일 + 일수)이 남아 있어 임박·경과로 잡히지 않게 길게 둠
-FORMAL_DAYS = 365
-
 
 def read_csv(path):
     """CSV를 한 줄씩 딕셔너리 목록으로 읽습니다."""
@@ -49,14 +45,6 @@ def to_bool(value):
     if value == "FALSE":
         return False
     raise CommandError(f"TRUE 또는 FALSE만 쓸 수 있습니다: {value!r}")
-
-
-def check_choice(value, choices, column):
-    """선택지 칸에 정해진 값만 들어왔는지 확인합니다."""
-    # update_or_create는 choices를 검사하지 않아서 오타가 그대로 저장됨
-    if value not in choices:
-        raise CommandError(f"{column}에 쓸 수 없는 값입니다: {value!r}")
-    return value
 
 
 def to_keep_days(row):
@@ -93,14 +81,10 @@ class Command(BaseCommand):
         inactive_count = Region.objects.exclude(region_code__in=codes).update(is_active=False)
 
         # 재료 그룹: 그룹명으로 찾아서 있으면 수정, 없으면 생성
-        # 대표 표준 재료: 그룹과 같은 이름으로 하나씩 (v2에서는 모든 재료가 presence)
+        # 대표 표준 재료: 그룹과 같은 이름으로 하나씩
         group_rows = read_csv(GROUP_CSV)
         created_count = 0
         for row in group_rows:
-            storage = check_choice(
-                row["default_storage"], Ingredient.Storage.values, "default_storage"
-            )
-
             group, _ = IngredientGroup.objects.update_or_create(
                 group_name=row["group_name"],
                 defaults={
@@ -111,24 +95,9 @@ class Command(BaseCommand):
                 },
             )
 
-            defaults = {
-                "group": group,
-                "default_storage": storage,
-                "fridge_days": None,
-                "freezer_days": None,
-                "room_days": None,
-                "opened_days": None,
-                "thawed_days": None,
-                "expiry_basis": Ingredient.ExpiryBasis.GENERAL,
-                "quantity_mode": Ingredient.QuantityMode.PRESENCE,
-                "default_unit": None,
-            }
-            # 일수가 None인 위치는 보관할 수 없는 곳으로 보기 때문에 기본 위치에만 형식값을 넣음
-            defaults[f"{storage}_days"] = FORMAL_DAYS
-
             _, created = Ingredient.objects.update_or_create(
                 ingredient_name=row["group_name"],
-                defaults=defaults,
+                defaults={"group": group},
             )
             created_count += created
 

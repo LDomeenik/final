@@ -4,8 +4,6 @@
 
 from rest_framework import serializers
 
-from inventory.services import get_available_storages
-
 from .models import Ingredient, IngredientGroup
 
 
@@ -29,7 +27,6 @@ class IngredientQuerySerializer(serializers.Serializer):
 # 표준 재료 담당
 class IngredientSerializer(serializers.ModelSerializer):
     group = serializers.SerializerMethodField()
-    available_storages = serializers.SerializerMethodField()
 
     class Meta:
         model = Ingredient
@@ -37,10 +34,6 @@ class IngredientSerializer(serializers.ModelSerializer):
             "ingredient_id",
             "ingredient_name",
             "group",
-            "default_storage",
-            "available_storages",
-            "quantity_mode",
-            "default_unit",
         ]
 
     def get_group(self, obj):
@@ -49,9 +42,6 @@ class IngredientSerializer(serializers.ModelSerializer):
             "group_name": obj.group.group_name,
             "icon": obj.group.icon,
         }
-
-    def get_available_storages(self, obj):
-        return get_available_storages(obj)
 
 
 # 재료 그룹 목록 query string 검증

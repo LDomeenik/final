@@ -28,16 +28,12 @@ from .services import (
 KST = ZoneInfo("Asia/Seoul")
 
 
-# 테스트용 표준 재료 (그룹도 같이 만듦, ingredients 컬럼 정리 전이라 필수 값을 채움)
+# 테스트용 표준 재료 (그룹도 같이 만듦)
 def make_ingredient(name, category="채소·과일"):
     group = IngredientGroup.objects.create(group_name=name, category=category)
     return Ingredient.objects.create(
         group=group,
         ingredient_name=name,
-        default_storage=Ingredient.Storage.FRIDGE,
-        fridge_days=7,
-        expiry_basis=Ingredient.ExpiryBasis.GENERAL,
-        quantity_mode=Ingredient.QuantityMode.PRESENCE,
     )
 
 
@@ -641,10 +637,6 @@ class InventoryItemCreateByGroupAPITests(TestCase):
         cls.low_fat = Ingredient.objects.create(
             group=cls.milk.group,
             ingredient_name="저지방우유",
-            default_storage=Ingredient.Storage.FRIDGE,
-            fridge_days=7,
-            expiry_basis=Ingredient.ExpiryBasis.GENERAL,
-            quantity_mode=Ingredient.QuantityMode.PRESENCE,
         )
         cls.url = reverse("inventory_item_list")
 

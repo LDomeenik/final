@@ -75,10 +75,6 @@ def make_ingredient(name, category="채소·과일", group=None):
     return Ingredient.objects.create(
         group=group,
         ingredient_name=name,
-        default_storage=Ingredient.Storage.FRIDGE,
-        fridge_days=7,
-        expiry_basis=Ingredient.ExpiryBasis.GENERAL,
-        quantity_mode=Ingredient.QuantityMode.PRESENCE,
     )
 
 
