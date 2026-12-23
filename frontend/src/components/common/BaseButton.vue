@@ -1,6 +1,6 @@
 <!--
   서비스 전체에서 쓰는 공통 버튼입니다. (Bootstrap .btn 기반)
-  variant로 모양(초록·진한 초록·흰색·연한 초록·경고), size로 크기를 고르고,
+  variant로 모양(빨강·진한 색·회색·살구색·삭제), size로 크기를 고르고,
   to를 넣으면 페이지 이동 링크(RouterLink), 없으면 일반 버튼으로 동작합니다.
 -->
 
@@ -26,12 +26,12 @@
 import { computed } from 'vue'
 
 const props = defineProps({
-  // 모양: primary(초록) | dark(진한 초록) | outline(흰색+테두리) | soft(연한 초록) | danger(경고)
+  // 모양: primary(빨강) | dark(진한 색) | outline(회색 보조 버튼) | soft(살구색) | danger(삭제)
   variant: {
     type: String,
     default: 'primary',
   },
-  // 크기: md(기본, 약 46px) | sm(작게, 약 36px)
+  // 크기: md(기본, 48px) | sm(작게, 40px) | lg(화면에서 가장 중요한 버튼, 56px)
   size: {
     type: String,
     default: 'md',
@@ -72,6 +72,10 @@ const classes = computed(() => [
   'btn',
   'd-inline-flex align-items-center justify-content-center gap-1 text-nowrap',
   VARIANT_CLASS[props.variant] ?? VARIANT_CLASS.primary,
-  { 'btn-sm': props.size === 'sm', 'w-100': props.block },
+  {
+    'btn-sm': props.size === 'sm',
+    'btn-lg': props.size === 'lg',
+    'w-100': props.block,
+  },
 ])
 </script>

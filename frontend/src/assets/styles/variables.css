@@ -4,45 +4,72 @@
   * 대표 색·배경·글자·선·글꼴·모서리는 bootstrap.scss에서 바꾸고, 나머지 값은 이 파일에서 바꿉니다.
 */
 
-/* 디자인 변수: 와이어프레임(확정 시안) 기준 색·글꼴·간격 */
 :root {
-  /* 메인 색 (딥그린) */
-  --color-primary: var(--bs-primary); /* 서비스 대표 색 (bootstrap.scss의 $primary) */
-  --color-primary-dark: #155c39; /* 링크 hover, 강조 글자 */
-  --color-primary-deep: #173d2a; /* 진한 버튼 (캡처 불러오기) */
-  --color-primary-soft: #e6f2ea; /* 선택된 메뉴, 점수 배지 배경 */
+  /* 메인 색 */
+  --color-primary: var(--bs-primary); /* 버튼·링크 (bootstrap.scss의 $primary) */
+  --color-primary-dark: #a82c1e; /* 링크 hover, 옅은 면 위의 강조 글자 */
+  --color-primary-soft: #ffefe5; /* 살구색: 고른 항목, 점수 배지 배경 */
+  --color-fridge: #e34432; /* 냉장고 그림·로고 (흰 글자를 올리지 않음) */
+  --color-fridge-light: #ff8a78; /* 냉장고 윗면 빛 */
+  --color-fridge-dark: #b22a1b; /* 냉장고 아랫면 그림자 */
 
   /* 배경·면 */
   --color-bg: var(--bs-body-bg); /* 페이지 배경 (bootstrap.scss의 $body-bg) */
   --color-surface: #ffffff; /* 카드·헤더 */
-  --color-surface-muted: #f1f3ef; /* 재료 아이콘 칸, 회색 배지 */
-  --color-avatar-bg: #dce5df; /* 프로필 원 배경 */
+  --color-surface-muted: #f0efef; /* 사진이 없는 자리, 회색 배지 */
+  --color-avatar-bg: #fff5db; /* 프로필 원 배경 */
+  --color-butter: #fff5db; /* 양념 */
+  --color-mint: #ebf5f0; /* 채소 칸 */
+  --color-ice: #f1f8f7; /* 냉동실 */
+  --color-glass: #dcebe4; /* 냉장고 유리 선반 */
 
   /* 글자 */
   --color-text: var(--bs-body-color); /* 기본 글자 (bootstrap.scss의 $body-color) */
-  --color-text-sub: #3f4741; /* 진한 보조 글자 (재료 넣기 표) */
+  --color-text-sub: #4a4743; /* 진한 보조 글자 */
   /* 보조 설명 (bootstrap.scss의 $body-secondary-color) */
   --color-text-muted: var(--bs-secondary-color);
 
   /* 선 */
   --color-border: var(--bs-border-color); /* 기본 선 (bootstrap.scss의 $border-color) */
-  --color-border-strong: #d9ded9; /* 흰 버튼 테두리 */
+  --color-border-strong: #c9c6c3; /* 입력칸 테두리, 점선 */
 
-  /* 경고 (오렌지) */
-  /* 알림 숫자, 경고 아이콘, 삭제 버튼 (bootstrap.scss의 $danger) */
+  /* 오류·삭제, 알림 숫자 (bootstrap.scss의 $danger) */
   --color-warning: var(--bs-danger);
+
+  /* 키보드로 고른 요소의 테두리 */
+  --color-focus: #0f66ae;
+
+  /* 반찬통 뚜껑: 재료 분류마다 다른 색 (utils/chips.js의 lidColor) */
+  --lid-vegetable: #a9c6a4;
+  --lid-meat: #f2a493;
+  --lid-seafood: #b4c3dc;
+  --lid-dairy: #f7dd8c;
+  --lid-processed: #f3c98f;
+  --lid-grain: #dccbb5;
+  --lid-frozen: #a9c6c6;
+  --lid-etc: #d3cfcb;
 
   /* 글꼴 */
   --font-base: var(--bs-body-font-family); /* bootstrap.scss의 $font-family-sans-serif */
 
   /* 모서리 (bootstrap.scss의 $border-radius-*) */
   --radius-sm: var(--bs-border-radius-sm); /* 배지 */
-  --radius-md: var(--bs-border-radius); /* 버튼, 입력칸 */
-  --radius-lg: var(--bs-border-radius-lg); /* 작은 카드 */
+  --radius-md: var(--bs-border-radius); /* 입력칸 */
+  --radius-lg: var(--bs-border-radius-lg); /* 작은 카드, 사진 */
   --radius-xl: var(--bs-border-radius-xl); /* 큰 카드 */
 
   /* 레이아웃 */
-  --header-height: 68px;
+  --header-height: 64px;
+  --tabbar-height: 0px; /* 하단 탭 높이 (넓은 화면에는 하단 탭이 없음) */
   --content-max-width: 1200px;
   --content-padding-x: 32px; /* 본문, 헤더 좌우 여백 */
+}
+
+/* 휴대폰 너비 */
+@media (max-width: 767.98px) {
+  :root {
+    --header-height: 56px;
+    --tabbar-height: calc(64px + env(safe-area-inset-bottom)); /* 아이폰 아래쪽 막대만큼 더 띄움 */
+    --content-padding-x: 20px;
+  }
 }

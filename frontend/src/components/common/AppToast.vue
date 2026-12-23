@@ -5,7 +5,7 @@
 -->
 <template>
   <!-- 토스트 자리: 화면 아래 가운데 (Bootstrap .toast-container는 모달보다 위에 뜸) -->
-  <div class="toast-container position-fixed bottom-0 start-50 translate-middle-x pb-5">
+  <div class="toast-container position-fixed start-50 translate-middle-x">
     <!-- 나타나고 사라질 때 아래에서 살짝 올라오는 효과 -->
     <Transition name="app-toast">
       <div
@@ -38,15 +38,21 @@ import { useToastStore } from '@/stores/toast'
 
 const toast = useToastStore()
 
-// 종류 → Bootstrap 배경 클래스 (info: 진한 회색, success: 초록, warning: 오렌지)
+// 종류 → Bootstrap 배경 클래스 (info: 진한 회색, success: 초록, warning: 진한 빨강)
 const TYPE_CLASS = {
   info: 'text-bg-dark',
-  success: 'text-bg-primary',
+  success: 'text-bg-success',
   warning: 'text-bg-danger',
 }
 </script>
 
 <style scoped>
+/* 하단 탭과 화면 아래 버튼을 가리지 않는 높이 */
+.toast-container {
+  bottom: calc(var(--tabbar-height) + 96px);
+  max-width: calc(100vw - 32px);
+}
+
 /* 너무 짧은 문구도 일정 너비 유지 */
 .toast {
   min-width: 280px;
