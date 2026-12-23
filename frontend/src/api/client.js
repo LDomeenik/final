@@ -45,15 +45,23 @@ let refreshing = null
 // refresh로 새 access·refresh 받기
 function refreshTokens() {
   if (!refreshing) {
-    // client가 아닌 axios로 보냄: 재발급 요청의 401이 다시 이 인터셉터로 들어와 반복되지 않게
-    refreshing = axios
-      .post(`${BASE_URL}/auth/token/refresh/`, { refresh: getRefresh() })
-      .then((response) => setTokens(response.data.access, response.data.refresh))
-      .finally(() => {
-        refreshing = null
-      })
+    refreshing = withTabLock(requestTokens).finally(() => {
+      refreshing = null
+    })
   }
   return refreshing
+}
+
+// refresh는 한 번 쓰면 폐기되므로, 차례가 온 뒤에 저장된 값을 읽음 (앞 탭이 새 값으로 바꿨을 수 있음)
+async function requestTokens() {
+  // client가 아닌 axios로 보냄: 재발급 요청의 401이 다시 이 인터셉터로 들어와 반복되지 않게
+  const response = await axios.post(`${BASE_URL}/auth/token/refresh/`, { refresh: getRefresh() })
+  setTokens(response.data.access, response.data.refresh)
+}
+
+// 여러 탭이 동시에 재발급하지 않게 한 탭씩 차례로 실행 (이 기능이 없는 환경이면 바로 실행)
+function withTabLock(run) {
+  return navigator.locks ? navigator.locks.request('refresh-token', run) : run()
 }
 
 // 로그인 화면으로 이동 (가려던 주소는 redirect에 저장)

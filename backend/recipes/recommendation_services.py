@@ -543,8 +543,14 @@ def create_recommendation(user, trigger, query=None, picked_groups=None):
     picks_by_section = {}
     validation_errors = []
     if settings.LLM_API_KEY and candidates:
+        is_home = not is_query and picked_groups is None
         llm_input = build_llm_input(
-            meal_slot, use_first_groups, cards_by_section, query, picked_groups
+            meal_slot,
+            use_first_groups,
+            cards_by_section,
+            query,
+            picked_groups,
+            section_limit=SECTION_LIMIT if is_home else None,
         )
         llm_log = request_picks(llm_input)
         if llm_log["picks"] is None:

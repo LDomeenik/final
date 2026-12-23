@@ -98,27 +98,24 @@ flowchart LR
 | 모바일 화면 | 휴대폰 너비(360px)까지 대응, 하단 탭 | ✅ |
 | 클라우드 배포 | 로컬 실행 | ⬜ |
 
-백엔드 자동 테스트 758개가 통과합니다. (2026-12-23)
+백엔드 자동 테스트 759개가 통과합니다. (2026-12-23)
 
 ---
 
 ## 4. 실행 화면
 
-<!-- TODO: 프론트 작업이 끝난 뒤 docs/screenshots/에 캡처를 넣고 표를 이미지로 바꿉니다. 예: ![레시피](docs/screenshots/01-recipes.png) -->
+예시 데이터로 찍은 화면입니다. (2026-12-23)
 
-| 화면 | 주소 | 캡처 |
-| :--- | --- | :---: |
-| 레시피 목록 (첫 화면) | `/recipes` | 추가 예정 |
-| 레시피 상세 | `/recipes/:id` | 추가 예정 |
-| 내 재료 | `/fridge` | 추가 예정 |
-| 캡처 인식 결과 확인 | `/captures/:id` | 추가 예정 |
-| 추천 결과 (자동 / 한 문장 요청) | `/fridge?recommend=1` | 추가 예정 |
-| 요리 완료 | `/recipes/:id/complete` | 추가 예정 |
-| 장보기 | `/fridge/shopping` | 추가 예정 |
-| 피드, 게시글 상세 | `/community` | 추가 예정 |
-| 나눔 게시판, 채팅 | `/community/share` | 추가 예정 |
-| 지역 랭킹, 뱃지 | `/ranking` | 추가 예정 |
-| 마이페이지 | `/mypage` | 추가 예정 |
+| | |
+| :---: | :---: |
+| **레시피 목록 (첫 화면)** `/recipes`<br>![레시피 목록 (첫 화면)](docs/screenshots/01-recipes.jpg) | **레시피 상세** `/recipes/:id`<br>![레시피 상세](docs/screenshots/02-recipe-detail.jpg) |
+| **내 재료** `/fridge`<br>![내 재료](docs/screenshots/03-fridge.jpg) | **캡처 인식 결과 확인** `/captures/:id`<br>![캡처 인식 결과 확인](docs/screenshots/04-capture-review.jpg) |
+| **자동 추천** `/fridge?recommend=1`<br>![자동 추천](docs/screenshots/05-recommend-auto.jpg) | **한 문장 요청 추천** `/fridge?recommend=1`<br>![한 문장 요청 추천](docs/screenshots/06-recommend-query.jpg) |
+| **요리 완료: 다 쓴 재료 고르기** `/recipes/:id/complete`<br>![요리 완료: 다 쓴 재료 고르기](docs/screenshots/07-complete.jpg) | **요리 완료: 점수와 뱃지** `/recipes/:id/complete`<br>![요리 완료: 점수와 뱃지](docs/screenshots/08-complete-result.jpg) |
+| **장보기** `/fridge/shopping`<br>![장보기](docs/screenshots/09-shopping.jpg) | **마이페이지** `/mypage`<br>![마이페이지](docs/screenshots/15-mypage.jpg) |
+| **피드** `/community`<br>![피드](docs/screenshots/10-community.jpg) | **게시글 상세** `/community/posts/:id`<br>![게시글 상세](docs/screenshots/11-post-detail.jpg) |
+| **나눔 게시판** `/community/share`<br>![나눔 게시판](docs/screenshots/12-share.jpg) | **1:1 채팅** `/community/chats/:id`<br>![1:1 채팅](docs/screenshots/13-chat.jpg) |
+| **지역 랭킹, 뱃지** `/ranking`<br>![지역 랭킹, 뱃지](docs/screenshots/14-ranking.jpg) |  |
 
 ---
 
@@ -391,6 +388,8 @@ erDiagram
     users ||--o{ weekly_score : "user_id"
     users ||--o{ user_badge : "user_id"
     badge ||--o{ user_badge : "badge_id"
+    recipe_completion |o--o{ score_event : "completion_id"
+    recipe_completion |o--o{ user_badge : "completion_id"
     score_rule {
         bigint rule_id PK
         varchar code UK
@@ -405,6 +404,7 @@ erDiagram
         bigint rule_id FK
         bigint item_id FK
         bigint inventory_event_id FK
+        bigint completion_id FK
         date week_start
         date effective_date
         int delta
@@ -434,6 +434,7 @@ erDiagram
         bigint user_badge_id PK
         bigint user_id FK
         bigint badge_id FK
+        bigint completion_id FK
         date week_start
         timestamptz earned_at
     }
@@ -618,7 +619,7 @@ erDiagram
 ### 커뮤니티
 
 - **피드**: 요리 자랑과 레시피 공유. 요리 완료 기록을 연결하면 소진한 재료 수가 함께 표시되고, 받은 뱃지를 태그로 붙일 수 있습니다.
-- **레시피 보내기**: 나를 팔로우하는 사람에게 보내거나 링크, 카카오톡, 이메일 등으로 공유합니다.
+- **레시피 보내기**: 팔로워와 팔로잉에게 보내거나 링크, 카카오톡, 이메일 등으로 공유합니다.
 - **팔로우**: 비공개 계정은 요청을 승인해야 글과 점수를 볼 수 있습니다.
 - **나눔 게시판**: 지역별로 남는 재료를 나누고, 거래를 마치면 연결한 재료가 내 재료에서 빠집니다.
 - **1:1 채팅**: 나눔 글에서 대화하고 차단·신고할 수 있습니다. 웹소켓 대신 3초마다 새 메시지를 확인합니다.
@@ -845,7 +846,7 @@ fix(INV-06): 시각이 같은 재고 이벤트의 순서 고정
 
 ### 원칙이 지켜졌는지 점검
 
-- **커밋 형식**: 병합 커밋을 뺀 284개 중 281개가 원칙을 지켰습니다. 나머지는 초기 설정 때의 2개와 `pref`로 잘못 적은 1개입니다. (2026-12-23, `develop` 기준)
+- **커밋 형식**: 병합 커밋을 뺀 295개 중 292개가 원칙을 지켰습니다. 나머지는 초기 설정 때의 2개와 `pref`로 잘못 적은 1개입니다. (2026-12-23, `develop` 기준)
 - **브랜치 정리**: 한 번 쓰는 브랜치는 병합 뒤 지우기로 했는데, 기능별로 나눈 `dev/dang-*`가 아직 남아 있습니다.
 
 ### 겪은 문제와 원인
@@ -889,8 +890,11 @@ fix(INV-06): 시각이 같은 재고 이벤트의 순서 고정
 
 **이종윤**
 
-<!-- TODO: 직접 작성 -->
-작성 예정
+가장 크게 배운 것은 **만드는 것만큼 덜어 내는 것도 중요하다**는 점입니다. 처음에는 소비기한, 남은 양, 가격까지 관리하는 냉장고를 만들었습니다. 그런데 "입력하기 귀찮고 정확하지도 않다"는 의견을 가장 많이 받았습니다. 이미 동작하는 기능을 지우기는 아까웠지만, 있음과 없음만 관리하도록 다시 설계했습니다. 그 덕분에 쓰는 방법이 단순해졌고, 추천과 캡처 인식에 집중할 수 있었습니다.
+
+먼저 쓸 재료를 고르는 규칙을 만들면서는 **간단해 보이는 규칙도 실제 상황에 넣어 봐야 한다**는 것을 배웠습니다. 넣은 날짜만 비교했더니 오래 두고 먹는 김치가 우유보다 먼저 나왔습니다. 그래서 재료마다 보관 기간을 다르게 두고, 얼린 재료도 따로 계산했습니다. 캡처 인식에서도 "우유 모닝빵"이 우유로 등록되는 것을 보고, 글자가 비슷한지가 아니라 어떤 상품인지 판단하도록 바꿨습니다.
+
+개발 방식도 중간에 달라졌습니다. 초반에는 코드를 직접 쓰면서 트랜잭션과 행 잠금 같은 개념을 익혔고, 후반에는 AI가 쓴 코드를 설명받고 확인하는 방식으로 진행했습니다. 속도는 빨라졌지만 테스트가 모두 통과해도 직접 눌러 보면 문제가 나왔습니다. 제출 전 점검에서도 여러 탭을 동시에 열면 로그아웃되는 문제를 찾아 고쳤습니다. 코드를 누가 쓰든 왜 이렇게 만들었는지 설명할 수 있어야 한다는 것을 느꼈습니다.
 
 **대영**
 

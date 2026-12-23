@@ -11,9 +11,32 @@
       href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
       rel="stylesheet"
     />
+    <!-- 소셜 로그인에서 돌아오면 페이지가 새로 열림: 앱이 준비될 때까지 로그인 화면과 같은 자리에 냉장고를 보여 줌 -->
+    <script>
+      if (location.pathname.startsWith('/auth/')) document.documentElement.classList.add('is-returning')
+    </script>
+    <style>
+      .is-returning body {
+        margin: 0;
+        background: #fefdfc;
+      }
+      /* 크기와 자리는 LoginView.vue의 .login-picture와 같게 */
+      .is-returning .splash {
+        width: 50%;
+        height: 100vh;
+        background: #ffefe5 url('/src/assets/images/fridge-open.webp') no-repeat center / min(92%, 640px, 70.5vh) auto;
+      }
+      @media (max-width: 767.98px) {
+        .is-returning .splash {
+          width: 100%;
+          height: 264px;
+          background-size: 189px auto;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app"><div class="splash"></div></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

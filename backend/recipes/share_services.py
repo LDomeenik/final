@@ -4,10 +4,12 @@
 """
 
 from django.db import transaction
+from django.db.models import Q
+from django.db.models.functions import Collate
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import ValidationError
 
-from accounts.follow_services import can_view_user, get_followers
+from accounts.follow_services import can_view_user, get_followers, get_followings
 from accounts.models import User
 from notifications.models import Notification
 from notifications.services import create_notification
@@ -24,17 +26,21 @@ def get_sharable_recipe(user, recipe_id):
     return recipe
 
 
-# 레시피를 받을 수 있는 사람 (나를 팔로우하는 사람, 닉네임순)
+# 레시피를 받을 수 있는 사람 (내 팔로워와 팔로잉, 닉네임순)
 def get_share_targets(user, recipe):
     """
-    팔로워에게만 보낼 수 있게 해서, 모르는 사람에게 알림을 계속 보내는 일을 막습니다.
+    어느 한쪽이라도 팔로우하면 보낼 수 있고, 서로 팔로우해도 한 번만 나옵니다.
+    승인을 기다리는 팔로우 요청은 세지 않습니다.
     비공개 계정의 레시피는 그 레시피를 볼 수 있는 사람만 남깁니다.
 
     - 반환: [User, ...] is_sent(이 레시피를 이미 보냈는지)가 붙어 있음
     """
 
-    follower_ids = get_followers(user).values("follower_id")
-    targets = list(User.objects.filter(id__in=follower_ids).order_by("nickname"))
+    is_follower = Q(id__in=get_followers(user).values("follower_id"))
+    is_following = Q(id__in=get_followings(user).values("following_id"))
+    # DB 기본 정렬은 한글을 가나다순으로 놓지 않을 수 있어 정렬 기준을 지정
+    users = User.objects.filter(is_follower | is_following)
+    targets = list(users.order_by(Collate("nickname", "C")))
     if recipe.author is not None and not recipe.author.is_public:
         targets = [target for target in targets if can_view_user(target, recipe.author)]
 
@@ -61,7 +67,7 @@ def share_recipe(user, recipe, user_ids):
 
     targets = {target.id: target for target in get_share_targets(user, recipe)}
     if not set(user_ids) <= set(targets):
-        raise ValidationError({"user_ids": ["나를 팔로우하는 사람에게만 보낼 수 있어요."]})
+        raise ValidationError({"user_ids": ["팔로워나 팔로잉에게만 보낼 수 있어요."]})
 
     sent_cnt = 0
     for user_id in set(user_ids):

@@ -1728,7 +1728,7 @@ Indexes:
 		· 커뮤니티: comment, reply, reaction, follow(공개 계정 팔로우), follow_request(비공개 계정 팔로우 요청),
 		  follow_accepted(내 요청 승인), trade_status, chat_message(방마다 안 읽은 알림 하나, 구분 값은 message_id)
 		· 점수: badge_earned
-		· 레시피: recipe_shared(팔로워에게 레시피 보내기)
+		· 레시피: recipe_shared(팔로워·팔로잉에게 레시피 보내기)
 	- 커뮤니티 알림은 dedup_key = {notif_type}:{actor_id}:{recipient_id}:{target_id}:{구분 값}으로 같은 사람 × 같은 대상 × 같은 종류는 1회만 생성
 	  (거래 상태 알림은 여러 사람이 받으므로 recipient_id 포함, 구분 값은 댓글·답글이면 comment_id, 거래 상태면 trade_status, 그 외는 빈 값)
 	- 배치 알림은 dedup_key = {notif_type}:{recipient_id}:{대상 id}:{날짜}로 배치 재실행 시 중복 방지

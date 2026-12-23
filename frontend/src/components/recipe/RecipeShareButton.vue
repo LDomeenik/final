@@ -1,6 +1,6 @@
 <!--
   레시피 공유 버튼과 공유 창입니다. (REC-09)
-  - 위: 나를 팔로우하는 사람을 골라 보내기 (받는 사람에게 알림이 감, 로그인 필요)
+  - 위: 내 팔로워와 팔로잉을 골라 보내기 (받는 사람에게 알림이 감, 로그인 필요)
   - 아래: 링크 복사, 카카오톡, 이메일 등 앱 밖으로 보내기 (비회원도 사용)
   사람을 고르면 아래쪽이 "보내기" 버튼으로 바뀝니다.
   카카오톡은 VITE_KAKAO_JS_KEY가 있을 때, "더 보기"는 브라우저가 기기의 공유 기능을 지원할 때만 보입니다.
@@ -48,7 +48,7 @@
     <p v-else class="people-empty">
       <span>
         <RouterLink :to="{ name: 'login', query: { redirect: route.fullPath } }">로그인</RouterLink
-        >하면 나를 팔로우하는 사람에게 바로 보낼 수 있어요.
+        >하면 팔로워와 팔로잉에게 바로 보낼 수 있어요.
       </span>
     </p>
 
@@ -144,7 +144,7 @@ const emptyText = computed(() => {
   if (isLoading.value) return '불러오는 중이에요.'
   if (loadError.value) return loadError.value
   if (keyword.value) return '찾는 사람이 없어요.'
-  return '아직 나를 팔로우하는 사람이 없어요.'
+  return '아직 팔로워나 팔로잉이 없어요.'
 })
 
 // 보낼 내용 (지금 주소에는 내 추천 번호가 붙어 있을 수 있어서, 레시피 번호로 주소를 새로 만듦)

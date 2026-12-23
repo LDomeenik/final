@@ -2,15 +2,19 @@
   구글·카카오·네이버 로그인 화면에서 돌아오는 화면입니다. (AUTH-06)
   - 가입한 사람: 바로 로그인하고 가려던 화면(없으면 내 재료)으로 이동
   - 처음 온 사람: 닉네임과 활동 지역(선택)을 정하면 가입
+  - 확인하는 동안 로그인 화면을 그대로 띄우고, 내 재료 화면으로 갈 때는 똑같이 냉장고 안으로 들어감
   - 취소했거나 확인에 실패하면 안내와 함께 로그인 화면으로 가는 버튼
 -->
 <template>
-  <section class="min-vh-100 d-flex align-items-center justify-content-center p-4">
-    <!-- 확인하는 중 -->
-    <p v-if="isChecking" class="text-body-secondary" role="status">로그인하는 중이에요.</p>
+  <!-- 확인하는 중 -->
+  <div v-if="isChecking">
+    <p class="visually-hidden" role="status">로그인하는 중이에요.</p>
+    <LoginView ref="loginView" checking />
+  </div>
 
+  <section v-else class="min-vh-100 d-flex align-items-center justify-content-center p-4">
     <!-- 처음 온 사람: 가입 -->
-    <form v-else-if="signupToken" class="card w-100 callback-card" @submit.prevent="submit">
+    <form v-if="signupToken" class="card w-100 callback-card" @submit.prevent="submit">
       <div class="card-body d-flex flex-column gap-3 p-4">
         <div>
           <h1 class="fs-4 fw-bolder mb-1">닉네임만 정하면 끝나요</h1>
@@ -96,7 +100,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { socialLogin, socialSignup } from '@/api/auth'
@@ -104,6 +108,7 @@ import BaseButton from '@/components/common/BaseButton.vue'
 import RegionSelect from '@/components/common/RegionSelect.vue'
 import { CUISINES } from '@/utils/cuisines'
 import { finishSocialLogin, PROVIDER_NAMES } from '@/utils/socialLogin'
+import LoginView from '@/views/auth/LoginView.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -112,6 +117,7 @@ const { provider } = route.params
 const isChecking = ref(true)
 const errorMessage = ref('')
 let target = { name: 'fridge' } // 로그인한 뒤 갈 화면
+const loginView = ref(null)
 
 // 가입 (처음 온 사람만)
 const signupToken = ref(null)
@@ -134,11 +140,22 @@ async function check() {
     if (started.redirect) target = started.redirect
 
     signupToken.value = await socialLogin(provider, code, state)
-    if (signupToken.value === null) router.replace(target)
+    if (signupToken.value === null) await enter()
     else isChecking.value = false
   } catch (error) {
     errorMessage.value = error.message
     isChecking.value = false
+  }
+}
+
+// 로그인이 끝나면 이동
+async function enter() {
+  isChecking.value = true // 가입 칸에서 온 경우 로그인 화면으로 바꿈
+  await nextTick()
+  if (router.resolve(target).name === 'fridge') {
+    await loginView.value.enterAfterSocial(() => router.replace(target))
+  } else {
+    router.replace(target)
   }
 }
 
@@ -154,7 +171,7 @@ async function submit() {
       household_size: householdSize.value || null,
       preferred_cuisines: preferredCuisines.value,
     })
-    router.replace(target)
+    await enter()
   } catch (error) {
     fieldErrors.value = error.fields ?? {}
     // 가입 시간이 지났거나 이미 가입한 경우: 처음부터 다시 로그인

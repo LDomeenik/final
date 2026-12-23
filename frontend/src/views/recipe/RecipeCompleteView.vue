@@ -35,6 +35,10 @@
         <p v-if="result.score.capped" class="small text-body-secondary mt-1 mb-0">
           오늘 받을 수 있는 점수를 다 받았어요
         </p>
+        <!-- 등록 당일에 쓴 재료는 점수가 없어서, 요리 완료 점수만 나온 이유를 알려 줌 -->
+        <p v-if="result.consumed.length" class="small text-body-secondary mt-1 mb-0">
+          다 쓴 재료의 점수는 등록한 다음 날부터 받을 수 있어요
+        </p>
       </div>
 
       <!-- 이 요리로 받은 뱃지 -->
@@ -420,6 +424,8 @@ async function save() {
       used_up_group_ids: checkedIds.value,
       confirm_without_inventory: checkedIds.value.length === 0,
     })
+    // 아래쪽 버튼을 눌러도 결과는 맨 위(점수)부터 보이게 함
+    window.scrollTo({ top: 0, behavior: 'instant' })
   } catch (error) {
     toast.show(error.message || '저장하지 못했어요.', { type: 'warning' })
     // 다른 탭에서 재고가 바뀐 경우: 목록을 새로 불러와 다시 고르게 함 (저장은 되돌려졌으므로 같은 키를 써도 됨)

@@ -13,7 +13,7 @@ from pydantic import BaseModel, ValidationError
 from .services import LLM_MODEL
 
 # 프롬프트 버전 (recommendation_request.prompt_version)
-PROMPT_VERSION = "rec_v2"
+PROMPT_VERSION = "rec_v3"
 
 QUERY_PROMPT_VERSION = "rec_query_v1"
 INGREDIENT_PROMPT_VERSION = "rec_ingredient_v1"
@@ -35,10 +35,12 @@ RECOMMEND_SYSTEM_PROMPT = """냉장고 재료로 만들 레시피를 후보 중�
   - ready_now: 지금 있는 재료로 바로 만들 수 있는 레시피
   - one_more: 재료 하나만 더 있으면 되는 레시피
 - 후보의 used는 사용자가 가진 재료, missing은 없는 재료입니다.
+- pick_count: 묶음마다 골라야 할 개수
 - meal_slot: 지금 시간대 (breakfast, lunch, snack, dinner, late_night)
 
 규칙
-- 묶음마다 후보가 3개 이상이면 정확히 3개를, 그보다 적으면 모두 고릅니다.
+- pick_count에 있는 모든 묶음에서, 묶음마다 적힌 개수만큼 고릅니다. 전체 개수가 아닙니다.
+  예: {"use_first": 3, "one_more": 3}이면 use_first 3개와 one_more 3개, 모두 6개를 적습니다.
   추천하고 싶은 순서대로 적습니다.
 - recipe_id와 section은 후보에 적힌 값을 그대로 씁니다.
   후보에 없는 레시피를 만들거나 다른 묶음으로 옮기지 않습니다.
@@ -139,15 +141,24 @@ def make_client():
 
 
 # LLM에 넘길 값 (이름만 넘기고 사용자 정보·날짜는 넘기지 않음)
-def build_llm_input(meal_slot, use_first_groups, cards_by_section, query=None, picked_groups=None):
+def build_llm_input(
+    meal_slot,
+    use_first_groups,
+    cards_by_section,
+    query=None,
+    picked_groups=None,
+    section_limit=None,
+):
     """
     - meal_slot: 시간대
     - use_first_groups: 먼저 쓸 재료 그룹 목록 (get_use_first_groups 결과)
     - cards_by_section: {묶음: [{"recipe", "used_groups", "missing_groups"}, ...]}
     - query: 한 문장 요청 (자동 추천이면 None)
     - picked_groups: 고른 재료 그룹 목록 (고른 재료로 추천일 때만)
+    - section_limit: 묶음마다 고를 최대 개수 (자동 추천일 때만)
     - 반환: {"meal_slot", "use_first": [이름], "sections": {묶음: [후보]}}
-      요청이 있으면 "request", 고른 재료가 있으면 "picked"도 넣음
+      요청이 있으면 "request", 고른 재료가 있으면 "picked",
+      section_limit이 있으면 "pick_count"({묶음: 고를 개수})도 넣음
     """
     use_first_names = []
     for group in use_first_groups:
@@ -186,6 +197,11 @@ def build_llm_input(meal_slot, use_first_groups, cards_by_section, query=None, p
         llm_input["request"] = query
     if picked_groups is not None:
         llm_input["picked"] = [group.group_name for group in picked_groups]
+    if section_limit is not None:
+        # 개수를 묶음별로 적어 줌 ("묶음마다 3개"라고만 하면 전체 3개로 알아듣고 한 묶음만 고름)
+        llm_input["pick_count"] = {
+            section: min(len(rows), section_limit) for section, rows in sections.items() if rows
+        }
     return llm_input
 
 
