@@ -1,10 +1,12 @@
 """
-점수 API의 요청 검증입니다.
+점수 API의 요청 검증과 응답 모양입니다.
 """
 
 from rest_framework import serializers
 
 from accounts.models import Region
+
+from .models import ScoreEvent
 
 
 # 지역 랭킹 query string 검증 (SCR-04)
@@ -23,3 +25,26 @@ class RegionRankingQuerySerializer(serializers.Serializer):
         if region is None:
             raise serializers.ValidationError("지역을 다시 선택해 주세요.")
         return region
+
+
+# 점수 기록 한 줄 (SCR-02, 점수 요약의 최근 기록과 점수 내역에서 사용)
+class ScoreEventSerializer(serializers.ModelSerializer):
+    """
+    - reason: 화면 표시 사유 (예: 먼저 쓸 재료 두부 소진)
+    - rule_code: 규칙 코드 (rule을 함께 불러온 쿼리셋으로 사용)
+    - effective_date: 점수가 반영된 날짜
+    """
+
+    reason = serializers.CharField(source="reason_text")
+    rule_code = serializers.CharField(source="rule.code")
+
+    class Meta:
+        model = ScoreEvent
+        fields = [
+            "score_event_id",
+            "delta",
+            "reason",
+            "rule_code",
+            "effective_date",
+            "created_at",
+        ]

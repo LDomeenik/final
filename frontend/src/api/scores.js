@@ -22,3 +22,20 @@ export async function fetchBadges() {
   const { data } = await client.get('/badges/')
   return data.results
 }
+
+// GET /scores/weekly/ -> 이번 주 점수 요약
+// { week_start, week_end, is_settling, current_score, gauge, is_full, daily, recent_events, challenge }
+// gauge: 0~100 (점수가 100을 넘어도 100), is_full: 100점 이상인지
+// daily: 월~일 7개 [{ date, score }] (그날까지의 누적, 아직 오지 않은 날은 null)
+// recent_events: 점수 내역과 같은 모양으로 최근 5개, challenge: { cooked_days, target_days }
+export async function fetchWeeklyScore() {
+  const { data } = await client.get('/scores/weekly/')
+  return data
+}
+
+// GET /users/me/score-events/ -> { results, next, has_next } (최신순 20개씩)
+// results: [{ score_event_id, delta, reason, rule_code, effective_date, created_at }]
+export async function fetchScoreEvents(cursor) {
+  const { data } = await client.get('/users/me/score-events/', { params: { cursor } })
+  return data
+}
