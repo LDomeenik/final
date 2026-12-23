@@ -1,6 +1,7 @@
 <!--
   화면 맨 위 상단 메뉴입니다. (로고 · 주요 메뉴 · 알림 종 · 마이페이지)
   메뉴를 추가하거나 순서를 바꾸려면 script의 menus 배열을 고칩니다.
+  알림 종과 펼쳐지는 알림 목록은 notification/NotificationMenu.vue가 맡습니다.
   비회원에게는 알림·마이페이지 대신 로그인·회원가입 버튼을 보여 줍니다.
 -->
 
@@ -41,31 +42,7 @@
 
       <!-- 로그인: 알림 종 + 프로필 -->
       <div v-if="isLoggedIn" class="d-flex align-items-center gap-2">
-        <RouterLink
-          to="/notifications"
-          class="bell position-relative d-flex align-items-center justify-content-center text-body"
-          :aria-label="`안 읽은 알림 ${unreadCount}개`"
-        >
-          <svg
-            width="23"
-            height="23"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9M10 20a2 2 0 0 0 4 0" />
-          </svg>
-          <!-- 안 읽은 알림이 있을 때만 숫자 표시 -->
-          <span
-            v-if="unreadCount > 0"
-            class="bell-badge position-absolute d-flex align-items-center justify-content-center rounded-pill bg-danger text-white fw-bold"
-          >
-            {{ unreadCount > 99 ? '99+' : unreadCount }}
-          </span>
-        </RouterLink>
+        <NotificationMenu />
         <RouterLink to="/mypage" class="profile rounded-circle" aria-label="마이페이지">
           <UserAvatar v-if="auth.user" :user="auth.user" size="38px" />
         </RouterLink>
@@ -89,15 +66,14 @@
 </template>
 
 <script setup>
-import { storeToRefs } from 'pinia'
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { loadMe } from '@/api/auth'
 import { getRefresh } from '@/api/token'
+import NotificationMenu from '@/components/notification/NotificationMenu.vue'
 import UserAvatar from '@/components/profile/UserAvatar.vue'
 import { useAuthStore } from '@/stores/auth'
-import { useNotificationStore } from '@/stores/notification'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -122,13 +98,6 @@ const isLoggedIn = computed(() => {
   void route.fullPath
   return getRefresh() !== null
 })
-
-// 안 읽은 알림 수: 화면을 옮길 때와 30초마다 확인 (NOTI-02)
-const notification = useNotificationStore()
-const { unreadCount } = storeToRefs(notification)
-watch(() => route.path, notification.refresh, { immediate: true })
-const timer = setInterval(notification.refresh, 30 * 1000)
-onBeforeUnmount(() => clearInterval(timer))
 
 // 새로고침하면 스토어가 비므로, 로그인 상태(refresh 있음)면 사용자 정보를 다시 받아 옴
 onMounted(async () => {
@@ -160,22 +129,6 @@ onMounted(async () => {
 /* 선택된 메뉴는 굵게 (색·배경은 bootstrap.scss의 $nav-pills-*) */
 .nav-link.active {
   font-weight: 800;
-}
-
-/* 알림 종: 누르기 쉬운 44px 영역 */
-.bell {
-  width: 44px;
-  height: 44px;
-}
-
-/* 안 읽은 알림 숫자 (종 오른쪽 위에 겹침) */
-.bell-badge {
-  top: 7px;
-  right: 6px;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 4px;
-  font-size: 11px;
 }
 
 /* 프로필 원 (사용자 정보를 받기 전에는 빈 원) */
