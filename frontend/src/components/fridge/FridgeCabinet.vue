@@ -80,8 +80,8 @@ const shelves = computed(() => {
 .door {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px;
+  gap: 9px;
+  padding: 11px;
   background: var(--color-fridge);
   box-shadow:
     inset 0 3px 1px var(--color-fridge-light),
@@ -105,7 +105,7 @@ const shelves = computed(() => {
 
 .freezer {
   padding: 14px 20px 18px;
-  border-radius: 20px 4px 4px 4px;
+  border-radius: 22px 4px 4px 4px;
   background: var(--color-ice);
 }
 
@@ -114,7 +114,7 @@ const shelves = computed(() => {
   flex: 1;
   grid-template-columns: 1fr 1fr;
   align-content: start;
-  border-radius: 4px 4px 4px 20px;
+  border-radius: 4px 4px 4px 22px;
 }
 
 /* 분류 한 칸 */
@@ -155,7 +155,7 @@ const shelves = computed(() => {
 .door-inside {
   flex: 1;
   padding: 18px 16px;
-  border-radius: 4px 20px 20px 4px;
+  border-radius: 4px 22px 22px 4px;
 }
 
 /* 문 선반: 양념을 세 개씩 놓고, 남는 자리에도 빈 선반이 이어짐 */
@@ -198,20 +198,20 @@ const shelves = computed(() => {
   }
 
   .cabinet {
-    gap: 10px;
-    padding: 10px;
+    gap: 8px;
+    padding: 8px;
     border-radius: 28px 28px 6px 6px;
   }
 
   .door {
     margin-top: 4px;
-    padding: 10px;
+    padding: 8px;
     border-radius: 6px 6px 28px 28px;
   }
 
   .freezer {
     padding: 12px 14px 14px;
-    border-radius: 18px 18px 4px 4px;
+    border-radius: 20px 20px 4px 4px;
   }
 
   .cold {
@@ -230,7 +230,7 @@ const shelves = computed(() => {
 
   .door-inside {
     padding: 14px 12px;
-    border-radius: 4px 4px 18px 18px;
+    border-radius: 4px 4px 20px 20px;
   }
 }
 </style>
