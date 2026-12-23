@@ -6,7 +6,7 @@
   - "재료 추가": 레시피에 없지만 같이 쓴 내 재료를 목록에 더함 (화면에서만, 서버는 내 재료 그룹이면 받음)
   - 같은 화면에서 저장을 두 번 눌러도 request_key가 같아 한 번만 저장됨
   - 결과의 "장보기에 담기": 뺀 재료를 골라 장보기 메모(REC-08)에 담음 (자동으로 담지 않음)
-  TODO(INV-07, P1): 결과 화면의 요리 완료 취소
+  - "요리 완료 취소"(INV-07): 바뀌는 것을 확인받은 뒤 되돌리고 레시피 상세로 돌아감
   - "피드에 자랑하기": 자랑 글 작성 화면(COM-02)으로 완료 기록 번호를 넘김
 -->
 <template>
@@ -103,6 +103,26 @@
         </BaseButton>
         <BaseButton variant="outline" :to="detailLink">레시피로 돌아가기</BaseButton>
       </div>
+
+      <!-- 잘못 눌렀을 때 -->
+      <p class="small text-body-secondary text-center mt-4 mb-0">
+        잘못 눌렀나요?
+        <button
+          type="button"
+          class="btn btn-link btn-sm align-baseline p-0"
+          @click="isCancelOpen = true"
+        >
+          요리 완료 취소
+        </button>
+        <br />
+        {{ formatDateTime(result.revertible_until) }}까지 마이페이지에서도 취소할 수 있어요.
+      </p>
+      <CompletionCancelModal
+        v-if="isCancelOpen"
+        :completion-id="result.completion_id"
+        @close="isCancelOpen = false"
+        @cancelled="router.replace(detailLink)"
+      />
     </template>
 
     <!-- 완료 확인 -->
@@ -177,18 +197,20 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { fetchInventory } from '@/api/inventory'
 import { completeRecipe, fetchCompletionPreview } from '@/api/recipes'
 import BadgeIcon from '@/components/badge/BadgeIcon.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
+import CompletionCancelModal from '@/components/recipe/CompletionCancelModal.vue'
 import AddToShoppingButton from '@/components/shopping/AddToShoppingButton.vue'
 import { useToastStore } from '@/stores/toast'
 import { buildChips, daysSince } from '@/utils/chips'
-import { todayString } from '@/utils/format'
+import { formatDateTime, todayString } from '@/utils/format'
 
 const route = useRoute()
+const router = useRouter()
 const toast = useToastStore()
 const recipeId = Number(route.params.id)
 
@@ -212,6 +234,7 @@ const isLoading = ref(true)
 const errorMessage = ref('')
 const isSaving = ref(false)
 const isAddOpen = ref(false)
+const isCancelOpen = ref(false) // 요리 완료 취소 확인 창
 const addedRows = ref([]) // "재료 추가"로 더한 줄
 const checkedIds = ref([]) // 체크한 group_id
 

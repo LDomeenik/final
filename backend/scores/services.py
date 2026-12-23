@@ -136,11 +136,13 @@ def record_score(
     if weekly.is_finalized:
         return no_score(user, SETTLING_REASON, today)
 
-    # 가점이면 오늘 받은 가점 합계로 상한 적용 (감점은 상한과 무관)
+    # 가점이면 오늘 받은 가점 합계로 상한 적용 (감점은 상한과 무관, 취소한 가점은 빼고 셈)
     delta, capped = points, False
     if points > 0 and use_daily_cap:
         today_bonus = (
-            ScoreEvent.objects.filter(user=user, effective_date=today, delta__gt=0)
+            ScoreEvent.objects.filter(
+                user=user, effective_date=today, delta__gt=0, reverts__isnull=True
+            )
             .exclude(rule__code=ScoreRule.Code.BADGE_BONUS)
             .aggregate(total=Sum("delta"))["total"]
             or 0
@@ -171,6 +173,34 @@ def record_score(
         "current_score": weekly.current_score,
         "capped": capped,
     }
+
+
+# 점수 취소 (INV-07: 원래 기록은 남기고 반대 점수를 원래 주·날짜에 기록)
+def reverse_score_events(weekly, events):
+    """
+    - weekly: 점수를 받은 주의 점수 행 (트랜잭션 안에서 잠근 것)
+    - events: 취소할 점수 이벤트 (그 주의 것, 아직 취소하지 않은 것)
+    - 반환: 바뀐 점수 (가점을 취소하면 음수)
+    """
+    total = 0
+    for event in events:
+        ScoreEvent.objects.create(
+            user_id=event.user_id,
+            week_start=event.week_start,
+            effective_date=event.effective_date,
+            rule_id=event.rule_id,
+            delta=-event.delta,
+            reason_text=f"취소: {event.reason_text}"[:100],
+            item_id=event.item_id,
+            inventory_event_id=event.inventory_event_id,
+            reverted_score_event=event,
+        )
+        total -= event.delta
+
+    if total != 0:
+        weekly.current_score += total
+        weekly.save(update_fields=["current_score", "updated_at"])
+    return total
 
 
 # 판정 결과 적용 (점수 없음이면 이벤트 없이 응답만)

@@ -14,6 +14,12 @@ from .models import Notification
 VISIBLE_PERIOD = timedelta(days=30)
 
 
+# 같은 알림인지 구분하는 키
+def make_dedup_key(recipient, notif_type, actor, target_id, extra_key):
+    actor_id = actor.id if actor else ""
+    return f"{notif_type}:{actor_id}:{recipient.id}:{target_id}:{extra_key}"
+
+
 # 알림 만들기 (알림의 원인이 된 저장과 같은 트랜잭션에서 부름)
 def create_notification(
     recipient, notif_type, message, *, actor=None, target_type=None, target_id=None, extra_key=""
@@ -31,8 +37,7 @@ def create_notification(
     if recipient == actor or not recipient.is_active:
         return
 
-    actor_id = actor.id if actor else ""
-    key = f"{notif_type}:{actor_id}:{recipient.id}:{target_id}:{extra_key}"
+    key = make_dedup_key(recipient, notif_type, actor, target_id, extra_key)
     notification = Notification(
         recipient=recipient,
         notif_type=notif_type,
@@ -44,6 +49,17 @@ def create_notification(
     )
     # 동시에 같은 알림이 생겨도 오류 없이 하나만 저장 (dedup_key 유니크)
     Notification.objects.bulk_create([notification], ignore_conflicts=True)
+
+
+# 알림 없던 일로 하기 (알린 일이 취소됐을 때, 예: 뱃지 회수)
+def withdraw_notification(recipient, notif_type, *, actor=None, target_id=None, extra_key=""):
+    """
+    사용자가 지우는 것(hide_notifications)과 달리 행까지 지웁니다.
+    행이 남아 있으면 같은 일이 다시 생겼을 때 중복으로 보고 알림을 만들지 않기 때문입니다.
+    """
+
+    key = make_dedup_key(recipient, notif_type, actor, target_id, extra_key)
+    Notification.objects.filter(dedup_key=key).delete()
 
 
 # 내 알림 (최근 30일, 지운 알림 제외)

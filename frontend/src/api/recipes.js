@@ -62,3 +62,26 @@ export async function completeRecipe(body) {
   const { data } = await client.post('/recipe-completions/', body)
   return data
 }
+
+// GET /recipe-completions/recent/ -> 지금 취소할 수 있는 내 요리 완료 (최신순)
+// [{ completion_id, recipe_id, recipe_name, created_at, revertible_until }]
+export async function fetchCancellableCompletions() {
+  const { data } = await client.get('/recipe-completions/recent/')
+  return data.results
+}
+
+// GET /recipe-completions/{id}/revert/ -> 취소하면 바뀌는 것 미리 보기 (저장하지 않음)
+// { recipe_name, restored_items, score: { delta, cook_delta }, badges_revoked, deleted_posts, revertible_until }
+export async function previewCompletionCancel(id) {
+  const { data } = await client.get(`/recipe-completions/${id}/revert/`)
+  return data
+}
+
+// POST /recipe-completions/{id}/revert/ -> 요리 완료 취소 (응답은 미리 보기와 같은 형식)
+// deletePosts: 자랑 글이 함께 삭제되는 것을 확인했는지 (글이 있는데 false면 409)
+export async function cancelCompletion(id, deletePosts) {
+  const { data } = await client.post(`/recipe-completions/${id}/revert/`, {
+    delete_posts: deletePosts,
+  })
+  return data
+}

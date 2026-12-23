@@ -220,7 +220,10 @@ class RecipeCompletion(models.Model):
     - request_key: 중복 제출 방지 키 (프론트가 완료 확인 화면을 열 때 만든 UUID)
     - use_first_used_cnt: 소진한 먼저 쓸 재료 수 (점수 사유·피드 배지 표시용)
     - impression: 추천에서 들어와 요리한 경우 그 추천 노출 (DB 컬럼명: impression_id, 아니면 NULL)
+    - cancelled_at: 요리 완료를 취소한 시각 (INV-07, 취소하지 않았으면 NULL)
     - created_at: 완료 시각
+
+    취소해도 행은 지우지 않으므로, 완료한 요리를 셀 때는 cancelled_at이 NULL인 행만 씁니다.
     """
 
     # 필드 정의
@@ -244,6 +247,7 @@ class RecipeCompletion(models.Model):
         blank=True,
         related_name="completions",
     )
+    cancelled_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     # 데이터베이스 정의

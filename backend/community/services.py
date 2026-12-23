@@ -115,7 +115,7 @@ def get_visible_post(user, post_id):
 def get_linkable_completions(user):
     since = timezone.now() - COMPLETION_LINK_PERIOD
     return (
-        RecipeCompletion.objects.filter(user=user, created_at__gte=since)
+        RecipeCompletion.objects.filter(user=user, cancelled_at__isnull=True, created_at__gte=since)
         .select_related("recipe")
         .only("user", "use_first_used_cnt", "created_at", "recipe__recipe_name")
         .order_by("-created_at", "-completion_id")
@@ -141,6 +141,10 @@ def create_brag_post(user, content, image_paths, completion=None):
 
     recipe = None
     if completion is not None:
+        # 요리 완료 취소(INV-07)와 동시에 와도 취소한 기록에는 연결하지 않게 잠근 뒤 다시 확인
+        locked = RecipeCompletion.objects.select_for_update().get(pk=completion.pk)
+        if locked.cancelled_at is not None:
+            raise ConflictError("취소한 요리에는 글을 연결할 수 없어요")
         recipe = completion.recipe
 
     post = Post.objects.create(author=user, board=Post.Board.FEED, content=content)

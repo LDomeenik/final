@@ -13,17 +13,18 @@ from django.utils import timezone
 from captures.models import Capture, CaptureItem
 from community.models import ShareDetail
 from notifications.models import Notification
-from notifications.services import create_notification
+from notifications.services import create_notification, withdraw_notification
 from recipes.completion_services import count_cooked_days
 from recipes.models import RecipeCompletion
 
-from .models import Badge, ScoreRule, UserBadge, WeeklyScore
+from .models import Badge, ScoreEvent, ScoreRule, UserBadge, WeeklyScore
 from .services import (
     get_shown_week_start,
     get_week_start,
     is_settling,
     lock_weekly_score,
     record_score,
+    reverse_score_events,
 )
 
 
@@ -45,6 +46,7 @@ def count_first_share(user, week_start, params):
 def count_use_first(user, week_start, params):
     completions = RecipeCompletion.objects.filter(
         user=user,
+        cancelled_at__isnull=True,
         created_at__date__gte=week_start,
         created_at__date__lt=week_start + timedelta(days=7),
     )
@@ -91,6 +93,11 @@ PROGRESS_COUNTERS = {
     Badge.Code.WEEKLY_COOKED_DAYS: count_cooked,
     Badge.Code.STREAK_SCORE: count_streak,
 }
+
+
+# 뱃지 보너스 점수의 사유 (회수할 때 이 문구로 그 점수 기록을 찾음)
+def get_bonus_reason(badge):
+    return f"{badge.name} 뱃지"
 
 
 # 이 주에 이미 받은 뱃지 (한 번만 받는 뱃지는 주와 관계없이)
@@ -142,7 +149,7 @@ def award_badges(user):
             user,
             ScoreRule.Code.BADGE_BONUS,
             badge.bonus_points,
-            f"{badge.name} 뱃지",
+            get_bonus_reason(badge),
             today=today,
             use_daily_cap=False,
         )
@@ -156,6 +163,64 @@ def award_badges(user):
         )
         awarded.append(badge)
     return awarded
+
+
+# 조건을 더 이상 채우지 못하는 뱃지 회수 (요리 완료 취소 직후에 부름, INV-07)
+def revoke_badges(user, weekly):
+    """
+    그 주에 받은 주간·연속 뱃지를 지금 남은 기록으로 다시 판정해, 조건에 못 미치면
+    뱃지와 보너스 점수, 알림을 되돌립니다. 다른 요리로도 조건을 채우고 있으면 그대로 둡니다.
+    한 번만 받는 뱃지(첫 캡처·첫 나눔)는 요리와 관계없어 보지 않습니다.
+
+    - weekly: 취소한 요리의 주간 점수 행 (잠근 것, 요리 점수를 이미 되돌린 상태)
+    - 반환: 회수한 뱃지 목록 [Badge, ...]
+    """
+
+    week_start = weekly.week_start
+    earned = {
+        row.badge.code: row
+        for row in UserBadge.objects.filter(user=user, week_start=week_start).select_related(
+            "badge"
+        )
+    }
+
+    # 연속 점수가 맨 뒤라서, 앞에서 회수한 보너스까지 빠진 점수로 판정함
+    revoked = []
+    for code, count_progress in PROGRESS_COUNTERS.items():
+        if code not in earned:
+            continue
+        badge = earned[code].badge
+        bonus_events = list(
+            ScoreEvent.objects.filter(
+                user=user,
+                week_start=week_start,
+                rule__code=ScoreRule.Code.BADGE_BONUS,
+                reason_text=get_bonus_reason(badge),
+                reverted_score_event__isnull=True,
+                reverts__isnull=True,
+            )
+        )
+
+        if code == Badge.Code.STREAK_SCORE:
+            # 이 뱃지의 보너스 덕분에 목표를 넘긴 것은 치지 않음 (지난주까지의 점수는 바뀌지 않음)
+            bonus = sum(event.delta for event in bonus_events)
+            is_kept = weekly.current_score - bonus >= badge.params.get("min_score", 80)
+        else:
+            current, target = count_progress(user, week_start, badge.params)
+            is_kept = current >= target
+        if is_kept:
+            continue
+
+        reverse_score_events(weekly, bonus_events)
+        earned[code].delete()
+        withdraw_notification(
+            user,
+            Notification.NotifType.BADGE_EARNED,
+            target_id=badge.badge_id,
+            extra_key=week_start.isoformat(),
+        )
+        revoked.append(badge)
+    return revoked
 
 
 # 받은 뱃지 응답 (badges_earned)
