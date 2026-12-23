@@ -5,6 +5,7 @@
 
 from django.db import transaction
 from django.db.models import Q
+from django.db.models.functions import Collate
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import ValidationError
 
@@ -37,7 +38,9 @@ def get_share_targets(user, recipe):
 
     is_follower = Q(id__in=get_followers(user).values("follower_id"))
     is_following = Q(id__in=get_followings(user).values("following_id"))
-    targets = list(User.objects.filter(is_follower | is_following).order_by("nickname"))
+    # DB 기본 정렬은 한글을 가나다순으로 놓지 않을 수 있어 정렬 기준을 지정
+    users = User.objects.filter(is_follower | is_following)
+    targets = list(users.order_by(Collate("nickname", "C")))
     if recipe.author is not None and not recipe.author.is_public:
         targets = [target for target in targets if can_view_user(target, recipe.author)]
 
