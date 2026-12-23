@@ -37,7 +37,7 @@
           />
         </div>
 
-        <div class="mb-4">
+        <div class="mb-2">
           <label for="login-password" class="form-label">비밀번호</label>
           <input
             id="login-password"
@@ -49,6 +49,10 @@
             class="form-control"
           />
         </div>
+
+        <p class="small text-end mb-3">
+          <RouterLink :to="{ name: 'password-reset' }">비밀번호를 잊으셨나요?</RouterLink>
+        </p>
 
         <!-- 로그인 실패 메시지 (role="alert": 화면 낭독기가 바로 읽어줌) -->
         <p v-if="errorMessage" class="alert alert-danger small py-2 mb-3" role="alert">

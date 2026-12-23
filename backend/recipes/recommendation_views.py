@@ -1,5 +1,5 @@
 """
-레시피 추천 API입니다. (REC-01)
+레시피 추천 API입니다. (REC-01, REC-06)
 요청 검증은 recommendation_serializers, 검색·저장은 recommendation_services에 맡깁니다.
 """
 
@@ -23,6 +23,7 @@ def recommendation_create(request):
         request.user,
         serializer.validated_data["trigger"],
         serializer.validated_data["query"],
+        serializer.validated_data["picked_groups"],
     )
     return Response(build_recommendation_result(recommendation, impressions))
 

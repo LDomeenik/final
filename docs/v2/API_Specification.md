@@ -238,6 +238,8 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | AUTH-01 | POST | `/auth/signup/` | 회원가입 | 없음 | P0 |
 | AUTH-01 | POST | `/auth/email/send-code/` | 이메일 인증번호 보내기 | 없음 | P0 |
 | AUTH-01 | POST | `/auth/email/verify-code/` | 이메일 인증번호 확인 | 없음 | P0 |
+| AUTH-07 | POST | `/auth/password-reset/send-code/` | 비밀번호 찾기 인증번호 보내기 | 없음 | P1 |
+| AUTH-07 | POST | `/auth/password-reset/` | 새 비밀번호 정하기 | 없음 | P1 |
 | AUTH-01 | GET | `/auth/check-email/` | 이메일 중복 확인 | 없음 | P0 |
 | AUTH-01 | GET | `/auth/check-nickname/` | 닉네임 중복 확인 | 없음 | P0 |
 | AUTH-01 | GET | `/regions/` | 시·군·구 목록 | 없음 | P0 |
@@ -262,7 +264,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | INV-06 | POST | `/inventory-items/use-oldest/` | 1건 다 씀 (그 그룹 가장 오래된 건, 신규) | 필요 | P0 |
 | INV-06 | POST | `/inventory-items/set-frozen/` | 얼림 표시·해제 (그 그룹 모든 건, 신규) | 필요 | P0 |
 | INV-06 | POST | `/inventory-events/revert/` | 칩 처리 되돌리기 (점수 없는 이벤트, 신규) | 필요 | P0 |
-| INV-05 | GET | `/inventory-items/{item_id}/` | 재고 상세·이력 (빼는 쪽으로 기울어 있음, v1 코드는 #49에서 삭제) | 필요 | P1 |
+| INV-05 | GET | `/inventory-items/{item_id}/` | 재고 상세·이력 (빼는 쪽으로 기울어 있음, v1 코드는 #49에서 삭제) | 필요 | 제외 (v2, 코드 삭제) |
 | INV-05 | PATCH | `/inventory-items/{item_id}/` | 개봉·남은 양·소비기한 수정 | 필요 | 제외 (v2, 코드 삭제) |
 | INV-05·09 | POST | `/inventory-items/{item_id}/move/` | 보관 위치 변경 | 필요 | 제외 (v2, 코드 삭제) |
 | INV-06 | POST | `/inventory-items/{item_id}/use-up/` | 다 씀 (구매 건 하나) | 필요 | 삭제 (`use-oldest/`로 대체) |
@@ -282,7 +284,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | INV-07 | POST | `/inventory-events/revert/` | 점수가 걸린 처리 취소 (P0 API를 넓힘) | 필요 | P1 |
 | INV-07 | GET | `/recipe-completions/recent/` | 지금 취소할 수 있는 요리 완료 | 필요 | P1 |
 | INV-07 | GET·POST | `/recipe-completions/{completion_id}/revert/` | 요리 완료 취소 미리 보기·취소 | 필요 | P1 |
-| INV-07 | POST | `/inventory-items/{item_id}/cancel/` | 등록 취소 | 필요 | P1 |
+| INV-07 | POST | `/inventory-items/{item_id}/cancel/` | 등록 취소 | 필요 | 제외 (v2) |
 | INV-08 | POST | `/inventory-items/{item_id}/check/` | "아직 있나요?" 응답 | 필요 | 제외 (v2) |
 | REC-02 | GET | `/welcome-card/` | 오늘의 냉장고 카드 표시 여부·재고 상태 | 필요 | 제외 (v2) |
 | REC-02 | POST | `/recommendations/{request_id}/next/` | 다음 순위 추천 보기 | 필요 | 제외 (v2) |
@@ -975,14 +977,15 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | `refresh` | 새로 추천 받기 (자동 추천) | 캐시 사용 안 함, 이전 노출 레시피 후순위 |
 | `query` | 한 문장 요청 추천 | `query` 필수 (1~100자), 캐시 사용 안 함, 사용자당 하루 30회. 같은 문장을 다시 보내면 오늘 그 문장으로 보여 준 레시피는 후순위 |
 | `welcome` | 오늘의 냉장고 카드 | v2 제외 (REC-02 제외) |
-| `ingredient` | 특정 재료로 추천 (P1) | `item_id` 필수 |
+| `ingredient` | 고른 재료로 추천 (REC-06) | `group_ids` 필수 (재료 그룹 1~10개), 캐시 사용 안 함. 같은 재료를 다시 고르면 오늘 그 재료로 보여 준 레시피는 후순위 |
 
 - `meal_slot`은 서버가 요청 시각으로 계산합니다. (`breakfast` 05~10시 / `lunch` 10~14시 / `snack` 14~17시 / `dinner` 17~22시 / `late_night` 22~05시)
 - **검색**
-  - `home`·`refresh`·`ingredient`: 보유(칩)·먼저 쓸 재료 그룹과 레시피 재료 그룹의 겹침 점수
+  - `ingredient`: 고른 재료 그룹이 하나라도 들어가는 레시피만, 고른 재료를 많이 쓰는 순 → 부족 재료 적은 순으로 상위 20개
+  - `home`·`refresh`: 보유(칩)·먼저 쓸 재료 그룹과 레시피 재료 그룹의 겹침 점수
   - `query`: 요청 문장 임베딩 유사도 + 0.1 × 보유 비율로 상위 30개. 임베딩이 실패하면 재료 겹침 후보에서 LLM이 고름
 - **생성**: `query`는 요청 조건을 먼저 따르고, 같은 조건이면 먼저 쓸 재료를 쓰는 레시피를 위로 올립니다. 요청 문장은 프롬프트에서 데이터로만 다룹니다.
-- **나누기 (v2)**: 결과를 세 묶음으로 나눠 응답합니다. 한 레시피는 한 묶음에만 들어가며(`use_first` → `ready_now` → `one_more` 순), 묶음별 최대 3개, 후보는 묶음별 10개까지 기록. `query`는 나누지 않고 `query` 한 묶음에 최대 6개 (부족 재료 수로 거르지 않음)
+- **나누기 (v2)**: 결과를 세 묶음으로 나눠 응답합니다. 한 레시피는 한 묶음에만 들어가며(`use_first` → `ready_now` → `one_more` 순), 묶음별 최대 3개, 후보는 묶음별 10개까지 기록. `query`는 나누지 않고 `query` 한 묶음에 최대 6개 (부족 재료 수로 거르지 않음), `ingredient`도 `ingredient` 한 묶음에 최대 6개 (거르지 않고 적은 순서로)
   - `use_first`: 먼저 쓸 재료를 쓰고 부족 재료가 1개 이하인 레시피 (맨 위)
   - `ready_now`: 지금 바로 만들 수 있어요 (양념(분류 '소스·양념')을 제외하고 세어 재료를 모두 보유)
   - `one_more`: 하나만 더 있으면 (양념을 제외하고 세어 부족 재료 1개, 장보기 메모에 추가 버튼 → `POST /shopping-memos/`)
@@ -1023,7 +1026,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 }
 ```
 
-- `section` (v2 신규): `use_first` / `ready_now` / `one_more` / `query`(한 문장 요청), 프론트는 이 값으로 묶어 표시 (`rank`는 묶음 안 순서)
+- `section` (v2 신규): `use_first` / `ready_now` / `one_more` / `query`(한 문장 요청) / `ingredient`(고른 재료), 프론트는 이 값으로 묶어 표시 (`rank`는 묶음 안 순서)
 - `use_first_groups` (v2 신규): 지금 먼저 쓸 재료 그룹 목록 (규칙은 [use_first](#07-공통-객체))
 - `used_groups` (v1 `used_items` 대체): 레시피에 쓰이는 내 재료 그룹, 소비기한 `days_left`는 v2 제외
 - `use_first_used_cnt` (v1 `expiring_used_cnt` 대체): 쓰이는 먼저 쓸 재료 수
@@ -1033,7 +1036,9 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
   - `success`: 검증을 통과한 LLM 선택이 1개 이상, LLM이 덜 고른 묶음은 검색 순서와 기본 문구로 채움 (`query`는 채우지 않고 고른 것만)
   - `fallback`: LLM 키 없음·호출 실패·시간 초과·유효한 선택 없음 → 검색 상위 결과, `reason`은 기본 문구
   - `off_topic`: LLM이 요리와 관계없는 요청으로 판단 → `recipes = []`, 화면에 "요리 요청을 입력해 주세요"
-- `basis`: `use_first` (먼저 쓸 재료 기준, v1 `expiring` 대체) / `owned` (먼저 쓸 재료 없음) / `empty` (재고 없음 → `recipes = []`, 화면에 등록 안내) / `query` (요청 문장 기준)
+- `basis`: `use_first` (먼저 쓸 재료 기준, v1 `expiring` 대체) / `owned` (먼저 쓸 재료 없음) / `empty` (재고 없음 → `recipes = []`, 화면에 등록 안내) / `query` (요청 문장 기준) / `ingredient` (고른 재료 기준)
+- `picked_groups`: 고른 재료 `[{ group_id, group_name }]`, 고른 재료로 추천이 아니면 빈 배열
+- `recipes[].picked_names`: 고른 재료 중 이 레시피에 들어가는 재료 이름 (양념 포함)
 - `owned_cnt`, `total_cnt`: 양념 제외 재료 기준 ("재료 5개 중 4개 보유")
 - **Errors**: `502 external_api_error` (`query`에서 임베딩과 LLM이 모두 실패하거나, 임베딩이 실패했는데 재고도 없음 → 저장하지 않고 횟수에도 안 셈, "추천을 불러오지 못했어요" 안내), `400 validation_error` (`query`인데 요청 문장 없음·100자 초과, `ingredient`인데 `item_id` 없음), `429 too_many_requests` (요청 문장 추천 하루 횟수 초과)
 
@@ -1445,6 +1450,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | API | 요청 | 응답 |
 | :--- | --- | --- |
 | `PATCH /users/me/` | nickname, profile_image_path(`purpose=profile` 업로드 결과, 빈 문자열이면 사진 삭제), bio, household_size, preferred_cuisines, region_code, is_public 중 바꿀 값만 (하나도 없으면 `400`). region_code·household_size는 null이면 비움. "탈퇴한 사용자"로 시작하는 닉네임은 사용 불가 | 내 정보 (비공개 → 공개 전환 시 대기 중인 팔로우 요청 자동 승인, `auto_accepted_cnt` 포함) |
+| `POST /auth/password-reset/send-code/` | email | `200` 회원가입 인증번호와 같은 응답 / `400` 이 이메일로 가입한 계정 없음 (소셜 가입 포함), `429`·`502`는 회원가입 인증번호와 같음 |
+| `POST /auth/password-reset/` | email, email_token(`/auth/email/verify-code/` 응답), new_password, new_password_confirm | `204`, 이 계정의 모든 refresh 블랙리스트 / `400` (인증 안 함·30분 지남, 비밀번호 규칙·확인 불일치) |
 | `POST /users/me/password/` | current_password, new_password, new_password_confirm | `204`, 이 계정의 모든 refresh 블랙리스트 (모든 기기에서 다시 로그인, 이미 발급된 access는 만료될 때까지 유효) / `400` (현재 비밀번호 불일치, 새 비밀번호 규칙·확인 불일치) |
 | `GET /auth/social/` | — | results: provider, authorize_url (키가 있는 서비스만, 화면이 뒤에 `&state=`를 붙임) |
 | `POST /auth/social/{provider}/` | code, state | 가입한 사람: is_new=false + 로그인 응답 / 처음: is_new=true, signup_token(10분) / `404` 모르는 서비스, `403` 막힌 계정, `502` 외부 서비스 실패 |

@@ -8,6 +8,12 @@ urlpatterns = [
     path("auth/check-email/", views.check_email, name="check_email"),
     path("auth/check-nickname/", views.check_nickname, name="check_nickname"),
     path("auth/email/send-code/", email_views.send_code, name="email_send_code"),
+    path(
+        "auth/password-reset/send-code/",
+        email_views.send_reset_code,
+        name="password_reset_send_code",
+    ),
+    path("auth/password-reset/", email_views.reset_password, name="password_reset"),
     path("auth/email/verify-code/", email_views.verify, name="email_verify_code"),
     path("auth/signup/", views.signup, name="signup"),
     path("auth/login/", views.login, name="login"),

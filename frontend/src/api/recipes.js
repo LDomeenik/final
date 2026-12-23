@@ -34,10 +34,11 @@ export async function fetchRecipe(id, impressionId) {
 }
 
 // POST /recommendations/ -> { basis, use_first_groups, recipes: [{ impression_id, section, recipe, reason, ... }] }
-// trigger: home(자동 추천) | refresh(새로 추천 받기, 오늘 보여 준 레시피는 뒤로) | query(한 문장 요청)
-// query: 요청 문장 1~100자 (trigger가 query일 때만). 요리와 관계없으면 status가 off_topic, 하루 30회를 넘으면 429
-export async function createRecommendation(trigger, query) {
-  const { data } = await client.post('/recommendations/', { trigger, query })
+// trigger: home(자동 추천) | refresh(새로 추천 받기, 오늘 보여 준 레시피는 뒤로) | query(한 문장 요청) | ingredient(고른 재료로 추천)
+// params.group_ids: 고른 재료 그룹 1~10개 (trigger가 ingredient일 때만)
+// params.query: 요청 문장 1~100자 (trigger가 query일 때만). 요리와 관계없으면 status가 off_topic, 하루 30회를 넘으면 429
+export async function createRecommendation(trigger, params) {
+  const { data } = await client.post('/recommendations/', { trigger, ...params })
   return data
 }
 
