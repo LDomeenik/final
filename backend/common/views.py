@@ -27,7 +27,7 @@ def health(request):
 def image_upload(request):
     """
     - image: jpg·png·webp 파일
-    - purpose: post / profile / recipe_step (profile 5MB, 나머지 10MB 이하)
+    - purpose: post / profile / recipe_step / chat (profile 5MB, 나머지 10MB 이하)
     - 응답: {"image_path": 작성 API에 보낼 경로, "url": 미리 보기 주소}
     """
 

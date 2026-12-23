@@ -6,7 +6,7 @@
 import client from './client'
 
 // POST /uploads/images/ (multipart) -> { image_path, url }
-// purpose: post(10MB) | profile(5MB) | recipe_step(10MB)
+// purpose: post(10MB) | profile(5MB) | recipe_step(10MB) | chat(10MB)
 export async function uploadImage(file, purpose) {
   const form = new FormData()
   form.append('image', file)

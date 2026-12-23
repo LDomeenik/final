@@ -1,6 +1,6 @@
 <!--
-  커뮤니티 화면 위쪽의 제목·글쓰기 버튼과 탭입니다. (COM-01·05)
-  피드(전체 글·팔로잉)와 나눔 목록에서 같이 사용합니다.
+  커뮤니티 화면 위쪽의 제목·글쓰기 버튼과 탭입니다. (COM-01·05·10)
+  피드(전체 글·팔로잉), 나눔 목록, 채팅 목록에서 같이 사용합니다.
 -->
 <template>
   <div>
@@ -53,6 +53,7 @@ const tabs = computed(() => {
       isActive: isFeed && isFollowing,
     },
     { label: '나눔·교환', to: { name: 'share' }, isActive: route.name === 'share' },
+    { label: '채팅', to: { name: 'chats' }, isActive: route.name === 'chats' },
   ]
 })
 </script>

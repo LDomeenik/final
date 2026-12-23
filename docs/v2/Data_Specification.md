@@ -1002,6 +1002,10 @@ Unique: request_key
 | comment | 댓글 및 1단계 대댓글 |
 | post_reaction | 반응 (피드: 좋아요 / 나눔: 관심) |
 | follow | 팔로우 관계 (요청 / 승인) |
+| chat_room | 나눔 1:1 채팅방 |
+| chat_message | 채팅 메시지 |
+| chat_block | 채팅 차단 |
+| chat_report | 채팅 신고 |
 
 ### 커뮤니티 데이터 테이블 명세
 
@@ -1096,7 +1100,7 @@ Indexes:
 	- done으로 변경되면 연결된 재고가 active일 때만 inventory_event(shared)를 생성하고 status = shared로 변경, 점수 반영
 	- 연결된 재고가 거래 완료 전에 다른 처리(다 씀·버림·요리 완료 등)로 active가 아니게 되면,
 	  item_id는 유지하되 화면에 "연결된 재고가 이미 처리됐어요"로 표시하고 done이 되어도 재고·점수 변화 없음
-	- 1:1 채팅, 위치 인증, 거래 후기는 확장 범위
+	- 1:1 채팅은 chat_room·chat_message로 저장 (2026-12-23 추가), 위치 인증, 거래 후기는 확장 범위
 	- v2: 나눔 게시판은 커뮤니티에 붙여 유지, 나눔 완료 시 연결 재료를 없음 처리(shared) + shared_done 점수, 금액 관련 항목은 제외
 ```
 
@@ -1228,6 +1232,124 @@ Indexes:
 | **status** | VARCHAR(10) | N | | 상태 | requested / accepted |
 | **accepted_at** | TIMESTAMPTZ | Y | | 승인 시각 | 공개 계정은 요청 시각과 같음 |
 | **created_at** | TIMESTAMPTZ | N | | 요청 시각 | |
+
+#### chat_room
+
+```
+테이블명: chat_room
+
+Primary Key: room_id
+
+Foreign Key:
+	- post_id → post.post_id
+	- guest_id → users.id
+
+Unique: (post_id, guest_id)
+
+적재 규칙 (2026-12-23 추가):
+	- 나눔 글 하나에 채팅을 건 사람마다 방 하나, 글쓴이는 post.author_id라서 따로 저장하지 않음
+	- 읽은 위치는 메시지 번호로 저장하고 뒤로 돌아가지 않음 (상대의 읽은 위치까지가 "읽음")
+	- 메시지가 없는 방은 목록에 표시하지 않음
+```
+
+| 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
+| :--- | --- | --- | --- | --- | --- |
+| **room_id** | BIGSERIAL | N | PK | 채팅방 식별자 |  |
+| **post_id** | BIGINT | N | FK, UQ | 나눔 글 |  |
+| **guest_id** | BIGINT | N | FK, UQ | 채팅을 건 사용자 |  |
+| **author_last_read_id** | BIGINT | N |  | 글쓴이가 읽은 마지막 메시지 번호 | 기본값 0 |
+| **guest_last_read_id** | BIGINT | N |  | 채팅을 건 사람이 읽은 마지막 메시지 번호 | 기본값 0 |
+| **last_message_at** | TIMESTAMPTZ | Y |  | 마지막 메시지 시각 | 목록 정렬용 |
+| **created_at** | TIMESTAMPTZ | N |  | 생성 시각 |  |
+
+#### chat_message
+
+```
+테이블명: chat_message
+
+Primary Key: message_id
+
+Foreign Key:
+	- room_id → chat_room.room_id
+	- sender_id → users.id
+
+Indexes:
+	- idx_chat_message_room (room_id, message_id): 채팅방의 최근 메시지 조회용
+
+적재 규칙:
+	- 내용과 사진 중 하나 이상
+	- 삭제하면 행은 남기고 내용과 사진 경로를 비움, 사진 파일도 삭제 (신고된 사진 파일은 남김)
+```
+
+| 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
+| :--- | --- | --- | --- | --- | --- |
+| **message_id** | BIGSERIAL | N | PK | 메시지 식별자 |  |
+| **room_id** | BIGINT | N | FK | 채팅방 |  |
+| **sender_id** | BIGINT | N | FK | 보낸 사용자 |  |
+| **content** | VARCHAR(500) | N |  | 내용 | 사진만 보내면 빈 글자 |
+| **image_path** | VARCHAR(300) | N |  | 사진 경로 | 없으면 빈 글자 |
+| **is_edited** | BOOLEAN | N |  | 수정 여부 | 기본값 FALSE |
+| **is_deleted** | BOOLEAN | N |  | 삭제 여부 | 기본값 FALSE |
+| **created_at** | TIMESTAMPTZ | N |  | 보낸 시각 |  |
+
+#### chat_block
+
+```
+테이블명: chat_block
+
+Primary Key: block_id
+
+Foreign Key:
+	- blocker_id → users.id
+	- blocked_id → users.id
+
+Unique: (blocker_id, blocked_id)
+
+적재 규칙:
+	- 채팅에만 적용, 어느 한쪽이라도 차단하면 두 사람은 모든 나눔 글에서 메시지를 보낼 수 없음
+	- 해제하면 행을 삭제
+```
+
+| 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
+| :--- | --- | --- | --- | --- | --- |
+| **block_id** | BIGSERIAL | N | PK | 차단 식별자 |  |
+| **blocker_id** | BIGINT | N | FK, UQ | 차단한 사용자 |  |
+| **blocked_id** | BIGINT | N | FK, UQ | 차단당한 사용자 |  |
+| **created_at** | TIMESTAMPTZ | N |  | 차단 시각 |  |
+
+#### chat_report
+
+```
+테이블명: chat_report
+
+Primary Key: report_id
+
+Foreign Key:
+	- reporter_id → users.id
+	- reported_id → users.id
+	- room_id → chat_room.room_id
+	- message_id → chat_message.message_id (NULL 허용)
+
+Unique: (reporter_id, room_id, message_id), NULL도 같은 값으로 봄 (NULLS NOT DISTINCT, PostgreSQL 15 이상)
+
+적재 규칙:
+	- message_id가 NULL이면 상대 전체를 신고
+	- 신고할 때의 내용과 사진 경로를 복사해, 나중에 고치거나 지워도 관리자가 확인
+```
+
+| 컬럼명 | 타입 | NULL | Key | 설명 | 비고 |
+| :--- | --- | --- | --- | --- | --- |
+| **report_id** | BIGSERIAL | N | PK | 신고 식별자 |  |
+| **reporter_id** | BIGINT | N | FK, UQ | 신고한 사용자 |  |
+| **reported_id** | BIGINT | N | FK | 신고당한 사용자 |  |
+| **room_id** | BIGINT | N | FK, UQ | 채팅방 |  |
+| **message_id** | BIGINT | Y | FK, UQ | 신고한 메시지 | NULL이면 상대 신고 |
+| **reason** | VARCHAR(10) | N |  | 신고 이유 | abuse, fraud, sexual, spam, etc |
+| **detail** | VARCHAR(500) | N |  | 자세한 내용 | 선택, 없으면 빈 글자 |
+| **message_content** | VARCHAR(500) | N |  | 신고할 때의 내용 |  |
+| **message_image_path** | VARCHAR(300) | N |  | 신고할 때의 사진 경로 |  |
+| **is_handled** | BOOLEAN | N |  | 관리자 처리 여부 | 기본값 FALSE |
+| **created_at** | TIMESTAMPTZ | N |  | 신고 시각 |  |
 
 ---
 
@@ -1475,7 +1597,7 @@ Unique:
 알림 데이터는 서비스 내 알림을 저장하는 영역입니다.
 
 알림은 프론트엔드가 페이지 이동 시와 30초마다 안 읽은 개수를 조회하는
-폴링 방식으로 전달합니다. 실시간 전달(웹소켓)은 나눔 1:1 채팅과 함께 확장 범위로 둡니다.
+폴링 방식으로 전달합니다. 나눔 1:1 채팅도 폴링으로 동작하고, 실시간 전달(웹소켓)은 확장 범위로 둡니다.
 
 내 행동에 대한 즉시 피드백(점수 변화 등)은 알림이 아니라 해당 API 응답으로 전달하며,
 접속 시 표시하는 "오늘의 냉장고" 카드도 알림이 아닌 recommendation_request(trigger = welcome)로 관리합니다.
@@ -1512,7 +1634,7 @@ Indexes:
 적재 규칙:
 	- notif_type
 		· 커뮤니티: comment, reply, reaction, follow(공개 계정 팔로우), follow_request(비공개 계정 팔로우 요청),
-		  follow_accepted(내 요청 승인), trade_status
+		  follow_accepted(내 요청 승인), trade_status, chat_message(방마다 안 읽은 알림 하나, 구분 값은 message_id)
 		· 점수: badge_earned
 	- 커뮤니티 알림은 dedup_key = {notif_type}:{actor_id}:{recipient_id}:{target_id}:{구분 값}으로 같은 사람 × 같은 대상 × 같은 종류는 1회만 생성
 	  (거래 상태 알림은 여러 사람이 받으므로 recipient_id 포함, 구분 값은 댓글·답글이면 comment_id, 거래 상태면 trade_status, 그 외는 빈 값)
@@ -1528,7 +1650,7 @@ Indexes:
 | **recipient_id** | BIGINT | N | FK | 받는 사용자 | |
 | **notif_type** | VARCHAR(20) | N | | 알림 종류 | 적재 규칙 참고 |
 | **actor_id** | BIGINT | Y | FK | 행동한 사용자 | 시스템 알림은 NULL |
-| **target_type** | VARCHAR(20) | Y | | 이동 대상 종류 | post, user, follow_request, badge |
+| **target_type** | VARCHAR(20) | Y | | 이동 대상 종류 | post, user, follow_request, badge, chat_room |
 | **target_id** | BIGINT | Y | | 이동 대상 식별자 | |
 | **message** | VARCHAR(200) | N | | 표시 문구 | |
 | **dedup_key** | VARCHAR(100) | Y | UQ | 중복 방지 키 | 커뮤니티·배치 알림 |
@@ -1605,6 +1727,10 @@ recipe ─< recipe_ingredient
 users ─< follow(status: requested / accepted) >─ users
 users ─< user_badge >─ badge
 users ─< notification
+
+post(share) ─< chat_room ─< chat_message
+chat_room ─< chat_report
+users ─< chat_block >─ users
 
 (v2) region ─< users ── weekly_score  → 지역 랭킹 (조회로 계산)
 (v2) users ─< shopping_memo >─ ingredient_group  (group_id NULL 허용)
@@ -1864,7 +1990,7 @@ Unique: (from_unit, ingredient_id)
 | 대화형 챗봇 | chat_session(user, 시작 시각, 요약), chat_message(session, role, content, 추천 request_id 연결) 테이블 추가, 한 문장 요청 추천의 검색 구조 재사용 |
 | 레시피 포크 | recipe.parent_recipe_id(NULL 허용 FK) 추가, 상세 화면에 원본 레시피 표시 |
 | 사용자 레시피 추천 포함 | 좋아요·완료 수 기준을 정해 recipe.is_recommendable = TRUE로 전환 후 임베딩 |
-| 나눔 1:1 채팅 | chat_room(share 게시글 × 참여자), chat_message 테이블 추가, Django Channels + Redis 기반 웹소켓 도입, 알림 전달도 웹소켓으로 전환 |
+| 실시간 채팅·알림 | Django Channels + Redis 기반 웹소켓 도입, 나눔 채팅과 알림 전달을 폴링에서 웹소켓으로 전환 |
 | 보관·손질 Q&A 게시판 | post.board에 qna 추가, qna_detail(채택 답변 등) 테이블, 전문가 뱃지 |
 | 동네 랭킹 | users.region_code × weekly_score 집계 View (v2: 지역 랭킹으로 본 범위에 포함, 12장 참고) |
 | 알림 설정·묶음 표시 | notification_setting(user × notif_type) 테이블, 반응 알림 묶음 처리 |

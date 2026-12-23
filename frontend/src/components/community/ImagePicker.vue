@@ -61,7 +61,7 @@ const TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const props = defineProps({
   // 최대 장수
   max: { type: Number, default: 5 },
-  // 업로드 용도 (post | recipe_step | profile)
+  // 업로드 용도 (post | recipe_step | profile | chat)
   purpose: { type: String, default: 'post' },
   // 첫 번째 사진에 "대표" 표시
   showMain: { type: Boolean, default: true },

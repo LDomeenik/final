@@ -130,7 +130,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 
 | 방식 | 대상 | 요청 | 응답 |
 | :--- | --- | --- | --- |
-| 커서 (무한 스크롤) | 피드, 나눔 목록, 알림, 점수 내역, 팔로워·팔로잉, 받은 팔로우 요청 | `?cursor={next}` | `{ "results": [...], "next": "cD0yMDI2...", "has_next": true }` |
+| 커서 (무한 스크롤) | 피드, 나눔 목록, 채팅 목록, 알림, 점수 내역, 팔로워·팔로잉, 받은 팔로우 요청 | `?cursor={next}` | `{ "results": [...], "next": "cD0yMDI2...", "has_next": true }` |
 | 페이지 번호 | 레시피 검색 (비회원 레시피 결과는 v2 제외) | `?page=1` | `{ "results": [...], "count": 132, "page": 1, "next": 2, "has_next": true }` |
 | 나누지 않음 | 댓글, 시·군·구, 재료 그룹, 냉장고 재고 | — | `{ "results": [...] }` |
 | 상위 50명 | 지역 랭킹 | — | `{ "results": [...], "my_rank": {...} }` (3.5 참고) |
@@ -317,6 +317,16 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | COM-09 | GET | `/users/me/follow-requests/` | 받은 팔로우 요청 목록 | 필요 | P1 |
 | COM-09 | POST | `/users/me/follow-requests/{user_id}/accept/` | 팔로우 요청 승인 | 필요 | P1 |
 | COM-09 | POST | `/users/me/follow-requests/{user_id}/reject/` | 팔로우 요청 거절 | 필요 | P1 |
+| COM-10 | POST | `/posts/{post_id}/chat/` | 채팅 시작 | 필요 | P1 |
+| COM-10 | GET | `/chats/` | 내 채팅 목록 | 필요 | P1 |
+| COM-10 | GET | `/chats/{room_id}/messages/` | 메시지 목록 (폴링) | 필요 | P1 |
+| COM-10 | POST | `/chats/{room_id}/messages/` | 메시지 보내기 | 필요 | P1 |
+| COM-10 | PATCH | `/chat-messages/{message_id}/` | 메시지 수정 | 필요 | P1 |
+| COM-10 | DELETE | `/chat-messages/{message_id}/` | 메시지 삭제 | 필요 | P1 |
+| COM-10 | POST | `/chats/{room_id}/read/` | 읽음 처리 | 필요 | P1 |
+| COM-10 | POST | `/chats/{room_id}/block/` | 상대 차단 | 필요 | P1 |
+| COM-10 | DELETE | `/chats/{room_id}/block/` | 차단 해제 | 필요 | P1 |
+| COM-10 | POST | `/chats/{room_id}/report/` | 상대·메시지 신고 | 필요 | P1 |
 | NOTI-02 | GET | `/notifications/unread-count/` | 안 읽은 알림 수 (폴링) | 필요 | P1 |
 | NOTI-02 | GET | `/notifications/` | 알림 목록 | 필요 | P1 |
 | NOTI-02 | POST | `/notifications/{notification_id}/read/` | 알림 읽음 | 필요 | P1 |
@@ -1190,7 +1200,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | 필드 | 필수 | 규칙 |
 | :--- | :---: | --- |
 | image | O | jpg·png·webp. 파일 이름이 아니라 내용으로 형식을 확인 |
-| purpose | O | `post`(10MB) / `profile`(5MB) / `recipe_step`(10MB) |
+| purpose | O | `post`(10MB) / `profile`(5MB) / `recipe_step`(10MB) / `chat`(10MB) |
 
 `201`
 
@@ -1406,7 +1416,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 
 | API | 요청 | 응답 |
 | :--- | --- | --- |
-| `POST /uploads/images/` | multipart: image(jpg·png·webp), purpose=`post`/`profile`/`recipe_step` (profile 5MB, 나머지 10MB 이하) | image_path, url |
+| `POST /uploads/images/` | multipart: image(jpg·png·webp), purpose=`post`/`profile`/`recipe_step`/`chat` (profile 5MB, 나머지 10MB 이하) | image_path, url |
 
 ### 3.3 재고 (INV-07~09)
 
@@ -1568,7 +1578,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 - 활동 지역이 없고 `region_code`도 없으면 `region = null`, `results = []` → 화면에서 지역을 고르게 함
 - **Errors**: `400 validation_error` (`week` 값, 없는 지역 코드)
 
-### 3.6 커뮤니티 (COM-01~09)
+### 3.6 커뮤니티 (COM-01~10)
 
 | API | 요청 | 응답 |
 | :--- | --- | --- |
@@ -1594,7 +1604,19 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `GET /users/me/follow-requests/` | cursor | id, nickname, profile_image_url, requested_at |
 | `POST /users/me/follow-requests/{user_id}/accept/` | — | `200` follower_cnt / 요청 없음 `404` |
 | `POST /users/me/follow-requests/{user_id}/reject/` | — | `204` / 요청 없음 `404` |
+| `POST /posts/{post_id}/chat/` | — | 채팅방 정보 (새로 만들면 `201`, 이미 있으면 `200`) / 나눔 글이 아니거나 삭제된 글 `404`, 내 글·거래가 끝난 글(새로 시작할 때만)·차단한 사이 `409` |
+| `GET /chats/` | cursor | room_id, partner, post, last_message(메시지), unread_cnt / 메시지가 있는 채팅방만, 최근에 대화한 순 20개씩 |
+| `GET /chats/{room_id}/messages/` | before(선택, 이 번호보다 앞의 메시지) | room(채팅방 정보), results(메시지, 오래된 순 최대 30개), has_more |
+| `POST /chats/{room_id}/messages/` | content(500자), image_path(선택, 업로드 용도 `chat`) 중 하나 이상 | `201` 메시지 / 보낼 수 없는 채팅방 `409`, 내가 올린 사진이 아니거나 이미 보낸 사진 `400` |
+| `PATCH /chat-messages/{message_id}/` | content | 메시지 / 상대 메시지 `403`, 삭제된 메시지 `404`, 보낼 수 없는 채팅방 `409` |
+| `DELETE /chat-messages/{message_id}/` | — | `204` (내용과 사진 파일 삭제) / 상대 메시지 `403` |
+| `POST /chats/{room_id}/read/` | message_id(화면에 보인 마지막 메시지) | `204` |
+| `POST /chats/{room_id}/block/` · `DELETE` | — | 채팅방 정보 (여러 번 보내도 결과가 같음) |
+| `POST /chats/{room_id}/report/` | reason=`abuse`/`fraud`/`sexual`/`spam`/`etc`, detail(선택, 500자), message_id(선택, 없으면 상대를 신고) | `204` / 이미 신고한 대상 `409`, 내 메시지 `404` |
 
+- 채팅 API는 채팅방의 두 사람만 쓸 수 있고, 다른 사람에게는 모두 `404`입니다. (COM-10)
+  - 채팅방 정보: room_id, partner{id, nickname, profile_image_url, is_withdrawn}, post{post_id, title, trade_status, thumbnail_url, is_deleted}, partner_last_read_id(상대가 읽은 마지막 메시지 번호, 이 번호까지의 내 메시지가 "읽음"), is_blocked_by_me, closed_reason(보낼 수 없는 이유, 보낼 수 있으면 `null`)
+  - 메시지: message_id, content(삭제되면 "삭제된 메시지입니다"), image_url, is_mine, is_edited, is_deleted, created_at
 - 추가·취소 API는 응답의 현재 상태(`is_reacted`, `follow_status`)로 화면을 맞추고, 프론트는 요청 중에 버튼을 잠깐 비활성화합니다.
 
 ### 3.7 알림 (NOTI-02)
@@ -1602,11 +1624,11 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | API | 요청 | 응답 |
 | :--- | --- | --- |
 | `GET /notifications/unread-count/` | — | unread_count (최근 30일, 페이지 이동 시 + 30초마다 호출) |
-| `GET /notifications/` | cursor (최근 30일) | notification_id, notif_type, message, actor{id, nickname, profile_image_url}(시스템 알림은 `null`), target{type=`post`/`user`/`follow_request`, id, exists(삭제된 글이면 false)}, is_read, created_at |
+| `GET /notifications/` | cursor (최근 30일) | notification_id, notif_type, message, actor{id, nickname, profile_image_url}(시스템 알림은 `null`), target{type=`post`/`user`/`follow_request`/`chat_room`, id, exists(삭제된 글이면 false)}, is_read, created_at |
 | `POST /notifications/{notification_id}/read/` | — | `204` |
 | `POST /notifications/read-all/` | — | `204` |
 
-- `notif_type`: comment, reply, reaction, follow, follow_request, follow_accepted, trade_status, badge_earned (`expiring_summary`·`expiry_check`·`weekly_report`는 v2 제외)
+- `notif_type`: comment, reply, reaction, follow, follow_request, follow_accepted, trade_status, badge_earned, chat_message (`expiring_summary`·`expiry_check`·`weekly_report`는 v2 제외)
 - 프론트는 `target.type`·`target.id`로 이동 경로를 정하고, `exists = false`면 "삭제된 콘텐츠예요"를 안내합니다. (`follow_request`는 받은 요청 목록으로 이동)
 
 ### 3.8 장보기 메모 (REC-08, v2 신규)
@@ -1638,7 +1660,7 @@ MVP 시연은 명령을 직접 실행하며, 스케줄러(cron 등)는 배포(�
 | ADM-02 | 관리 명령 | `import_recipes` → `split_recipe_ingredients` → `embed_recipes`, 재료 그룹을 추가한 뒤에는 `link_recipe_groups` | 최초 1회, 이후 필요 시 |
 | ADM-03 | Django Admin | 매칭 실패 재료 모아 보기, 일괄 그룹 연결 액션 | 수시 |
 | ADM-04 | 데이터 마이그레이션 + Django Admin | 점수 규칙: `scores/0002_seed_score_rules` (`migrate` 때 적용), 뱃지: `scores/0007_seed_badges` (`migrate` 때 적용) | 최초 1회, 값 조정은 Admin |
-| NOTI-01 | 서비스 내부 함수 | 댓글·반응·팔로우·팔로우 요청·승인·거래 상태·뱃지 처리 안에서 호출 | 이벤트 발생 시 |
+| NOTI-01 | 서비스 내부 함수 | 댓글·반응·팔로우·팔로우 요청·승인·거래 상태·뱃지·채팅 처리 안에서 호출 | 이벤트 발생 시 |
 | BAT-01 | 관리 명령 | `notify_expiring` — v2 제외 (소비기한 제외) | — |
 | BAT-02 | 관리 명령 | `check_expired` (확인 요청·재요청·방치 감점) — v2 제외 (소비기한·감점 제외) | — |
 | BAT-03 | 관리 명령 | `finalize_week` (지난주 점수 확정) | 매주 월요일 00:00 |

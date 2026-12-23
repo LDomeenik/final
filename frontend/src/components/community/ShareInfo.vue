@@ -1,6 +1,7 @@
 <!--
   나눔 글 상세의 제목·지역·거래 상태와 연결된 재료입니다. (COM-04·06)
   작성자에게는 거래 상태를 바꾸는 버튼을 보여 주고, 바꾸면 changed 이벤트를 보냅니다.
+  다른 사람에게는 작성자와 1:1로 대화하는 채팅 버튼을 보여 줍니다. (COM-10)
 -->
 <template>
   <div>
@@ -35,6 +36,20 @@
       <BaseButton size="sm" :disabled="saving" @click="isConfirmOpen = true">거래 완료</BaseButton>
     </div>
 
+    <!-- 1:1 채팅 (끝난 글에서는 새로 시작할 수 없음, 하던 대화는 채팅 목록에서) -->
+    <BaseButton
+      v-if="!isMine && !isDone"
+      size="sm"
+      class="mt-3"
+      :disabled="opening"
+      @click="startChat"
+    >
+      작성자와 1:1 채팅
+    </BaseButton>
+    <BaseButton v-if="isMine" variant="outline" size="sm" class="mt-3" :to="{ name: 'chats' }">
+      받은 채팅 보기
+    </BaseButton>
+
     <!-- 완료 확인 창 -->
     <BaseModal
       :open="isConfirmOpen"
@@ -58,7 +73,9 @@
 
 <script setup>
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
+import { openChat } from '@/api/chats'
 import { changeTradeStatus } from '@/api/community'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
@@ -76,12 +93,26 @@ const props = defineProps({
 
 const emit = defineEmits(['changed'])
 
+const router = useRouter()
 const toast = useToastStore()
 const saving = ref(false)
 const isConfirmOpen = ref(false)
+const opening = ref(false) // 채팅방 여는 중
 
 const status = computed(() => findOption(TRADE_STATUSES, props.share.trade_status))
 const isDone = computed(() => props.share.trade_status === 'done')
+
+async function startChat() {
+  opening.value = true
+  try {
+    const room = await openChat(props.postId)
+    router.push({ name: 'chat-room', params: { id: room.room_id } })
+  } catch (error) {
+    toast.show(error.message, { type: 'warning' })
+  } finally {
+    opening.value = false
+  }
+}
 
 async function change(tradeStatus) {
   saving.value = true
