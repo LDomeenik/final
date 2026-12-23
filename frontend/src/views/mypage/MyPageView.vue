@@ -47,11 +47,22 @@
       <div class="card-body">
         <h2 class="h5 fw-bolder mb-3">계정</h2>
         <div class="d-flex flex-wrap gap-2">
-          <BaseButton variant="outline" size="sm" @click="isPasswordOpen = true">
+          <!-- 소셜로 가입한 계정은 비밀번호가 없음 -->
+          <BaseButton
+            v-if="auth.user?.has_password"
+            variant="outline"
+            size="sm"
+            @click="isPasswordOpen = true"
+          >
             비밀번호 변경
           </BaseButton>
           <BaseButton variant="outline" size="sm" @click="onLogout">로그아웃</BaseButton>
-          <BaseButton variant="outline" size="sm" @click="isWithdrawOpen = true">
+          <BaseButton
+            variant="outline"
+            size="sm"
+            :disabled="!auth.user"
+            @click="isWithdrawOpen = true"
+          >
             회원 탈퇴
           </BaseButton>
         </div>

@@ -20,6 +20,12 @@ const routes = [
     children: [
       { path: 'login', name: 'login', component: () => import('@/views/auth/LoginView.vue') },
       { path: 'signup', name: 'signup', component: () => import('@/views/auth/SignupView.vue') },
+      {
+        // 구글·카카오·네이버 로그인 화면에서 돌아오는 곳 (AUTH-06)
+        path: 'auth/:provider',
+        name: 'social-callback',
+        component: () => import('@/views/auth/SocialCallbackView.vue'),
+      },
     ],
   },
 

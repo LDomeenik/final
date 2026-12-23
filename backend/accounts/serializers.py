@@ -4,6 +4,7 @@ from rest_framework import serializers
 
 from common.uploads import is_own_image
 
+from .email_services import is_email_verified
 from .models import Region, User
 
 # 선호 요리: 공공 레시피(COOKRCP01)의 요리 종류와 같은 값
@@ -42,18 +43,42 @@ def get_nickname_error(nickname, user=None):
     return ""
 
 
+# 가입할 이메일 (형식과 중복 확인, 회원가입·인증번호 보내기 공용)
+class SignupEmailField(serializers.EmailField):
+    def to_internal_value(self, data):
+        email = super().to_internal_value(data)
+        if User.objects.filter(email__iexact=email).exists():
+            raise serializers.ValidationError("이미 사용 중인 이메일이에요.")
+        return email
+
+
+# 인증번호 보내기 입력 검증
+class EmailCodeSendSerializer(serializers.Serializer):
+    email = SignupEmailField(max_length=254)
+
+
+# 인증번호 확인 입력 검증
+class EmailCodeVerifySerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+    code = serializers.RegexField(
+        r"^[0-9]{6}$", error_messages={"invalid": "인증번호 6자리를 입력해 주세요."}
+    )
+
+
 # 회원가입 입력 검증
 class SignupSerializer(serializers.Serializer):
     """
     회원가입 요청을 검증합니다.
 
-    - 필수: email, password, password_confirm, nickname
+    - 필수: email, email_token, password, password_confirm, nickname
+    - email_token: 인증번호를 확인하고 받은 토큰 (이 이메일을 인증했다는 증거)
     - 선택: region_code, household_size, preferred_cuisines
     - 통과하면 region_code는 Region 객체로 바뀌어 validated_data에 담김
     """
 
     # 1. 필드별 기본 규칙
-    email = serializers.EmailField(max_length=254)
+    email = SignupEmailField(max_length=254)
+    email_token = serializers.CharField(write_only=True, required=False, allow_blank=True)
     password = serializers.CharField(write_only=True)
     password_confirm = serializers.CharField(write_only=True)
     nickname = serializers.CharField(min_length=2, max_length=20)
@@ -70,11 +95,6 @@ class SignupSerializer(serializers.Serializer):
     )
 
     # 2. 필드 하나씩 추가 검사 (DB 확인이 필요한 것)
-    def validate_email(self, value):
-        if User.objects.filter(email__iexact=value).exists():
-            raise serializers.ValidationError("이미 사용 중인 이메일이에요.")
-        return value
-
     def validate_nickname(self, value):
         error = get_nickname_error(value)
         if error:
@@ -93,6 +113,8 @@ class SignupSerializer(serializers.Serializer):
 
     # 3. 여러 필드를 함께 봐야 하는 검사
     def validate(self, attrs):
+        if not is_email_verified(attrs["email"], attrs.get("email_token", "")):
+            raise serializers.ValidationError({"email": "이메일 인증을 해 주세요."})
         if attrs["password"] != attrs["password_confirm"]:
             raise serializers.ValidationError({"password_confirm": "비밀번호가 일치하지 않아요."})
 
@@ -111,6 +133,42 @@ class LoginSerializer(serializers.Serializer):
     # 형식 오류도 "이메일 또는 비밀번호를 확인해 주세요"로 통일하려고 EmailField 대신 CharField
     email = serializers.CharField()
     password = serializers.CharField(write_only=True)
+
+
+# 소셜 로그인 입력 검증 (로그인 화면에서 돌아올 때 받은 값 그대로)
+class SocialLoginSerializer(serializers.Serializer):
+    code = serializers.CharField(max_length=2000)
+    state = serializers.CharField(max_length=200)
+
+
+# 소셜 가입 입력 검증
+class SocialSignupSerializer(serializers.Serializer):
+    """
+    - signup_token: 소셜 로그인 응답으로 받은 가입 토큰 (10분 동안 유효)
+    - 통과하면 region_code는 Region 객체로 바뀌어 validated_data의 region에 담김
+    """
+
+    signup_token = serializers.CharField(max_length=2000)
+    nickname = serializers.CharField(min_length=2, max_length=20)
+    region_code = serializers.PrimaryKeyRelatedField(
+        source="region",
+        queryset=Region.objects.filter(is_active=True),
+        required=False,
+        allow_null=True,
+        error_messages={"does_not_exist": "지역을 다시 선택해 주세요."},
+    )
+    household_size = serializers.IntegerField(
+        required=False, allow_null=True, min_value=1, max_value=10
+    )
+    preferred_cuisines = serializers.ListField(
+        child=serializers.ChoiceField(choices=CUISINE_CHOICES), required=False
+    )
+
+    def validate_nickname(self, value):
+        error = get_nickname_error(value)
+        if error:
+            raise serializers.ValidationError(error)
+        return value
 
 
 # 로그아웃 입력 검증
@@ -190,9 +248,18 @@ class PasswordChangeSerializer(serializers.Serializer):
 
 # 회원 탈퇴 입력 검증 (POST /users/me/withdraw/)
 class WithdrawSerializer(serializers.Serializer):
-    """WithdrawSerializer(내 계정, data=...)로 사용합니다."""
+    """
+    WithdrawSerializer(내 계정, data=...)로 사용합니다.
+    소셜로 가입해 비밀번호가 없는 계정은 비밀번호를 묻지 않습니다. (화면에서 한 번 더 확인)
+    """
 
     password = serializers.CharField(write_only=True)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if not self.instance.has_usable_password():
+            del fields["password"]
+        return fields
 
     def validate_password(self, value):
         if not self.instance.check_password(value):

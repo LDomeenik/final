@@ -59,6 +59,8 @@
           {{ loading ? '로그인하는 중…' : '로그인' }}
         </BaseButton>
 
+        <SocialLoginButtons :redirect="route.query.redirect" />
+
         <p class="text-body-secondary text-center mt-3 mb-0">
           처음이라면
           <RouterLink :to="{ name: 'signup' }" class="fw-bold">회원가입</RouterLink>
@@ -74,6 +76,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { login } from '@/api/auth'
 import fridgeImageUrl from '@/assets/images/fridge-open.webp'
+import SocialLoginButtons from '@/components/auth/SocialLoginButtons.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
 import { createEntranceVideo, isEntranceReady, playEntrance } from '@/utils/fridgeEntrance'
 

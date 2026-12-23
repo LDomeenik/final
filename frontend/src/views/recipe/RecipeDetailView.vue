@@ -48,9 +48,10 @@
             <span class="fw-bold">추천 이유</span> {{ recipe.recommendation.reason }}
           </p>
 
-          <!-- 삭제된 레시피는 요리 완료를 할 수 없음 -->
+          <!-- 삭제된 레시피는 요리 완료와 공유를 할 수 없음 -->
           <div v-if="recipe.is_active" class="complete">
             <BaseButton size="lg" @click="complete">요리 완료</BaseButton>
+            <RecipeShareButton :recipe="recipe" />
           </div>
         </div>
       </div>
@@ -116,6 +117,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { fetchRecipe, recordImpressionClick } from '@/api/recipes'
 import BaseButton from '@/components/common/BaseButton.vue'
+import RecipeShareButton from '@/components/recipe/RecipeShareButton.vue'
 import { useToastStore } from '@/stores/toast'
 
 const route = useRoute()
@@ -210,7 +212,10 @@ function complete() {
   background: var(--color-primary-soft);
 }
 
+/* 요리 완료와 공유하기 */
 .complete {
+  display: flex;
+  gap: 8px;
   margin-top: auto;
   padding-top: 24px;
 }
@@ -282,8 +287,9 @@ function complete() {
     aspect-ratio: 5 / 4;
   }
 
+  /* 요리 완료가 남은 너비를 채움 */
   .complete .btn {
-    width: 100%;
+    flex: 1;
   }
 
   .columns {

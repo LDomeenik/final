@@ -78,7 +78,7 @@ v2 (2026-12-19 범위 축소, 2026-12-20 컬럼 정리 합의):
 - **사용자는 처음부터 커스텀 User로 관리**
   - Django는 프로젝트 중간에 User 모델을 바꾸기 어려우므로 첫 마이그레이션 전에 커스텀 User(AbstractUser)를 설정
   - 이메일로 로그인하고, 화면에는 중복 불가 닉네임을 표시
-  - 소셜 계정 정보는 User에 넣지 않고 확장 시 별도 테이블로 연결
+  - 소셜 계정 정보는 User에 넣지 않고 별도 테이블(social_account)로 연결
 - **재료는 2단계로 관리**
   - 재료 그룹(ingredient_group): 레시피 매칭 단위이자 화면의 칩 하나 (예: 우유 그룹)
   - 표준 재료(ingredient): 재고가 참조하는 재료. v2는 그룹마다 같은 이름으로 하나씩 시드 명령에서 함께 생성
@@ -146,7 +146,7 @@ Unique: email, nickname
 
 적재 규칙:
 	- AbstractUser의 username 필드는 사용하지 않음
-	- 비밀번호는 Django 해시로 저장 (확장 시 소셜 가입자는 사용할 수 없는 비밀번호로 설정)
+	- 비밀번호는 Django 해시로 저장 (소셜 가입자는 사용할 수 없는 비밀번호로 설정, 이메일은 NULL)
 	- 로그인은 JWT(simplejwt)로 처리하며 토큰은 DB에 저장하지 않음
 	  (로그아웃·refresh 회전으로 무효화된 refresh 토큰은 simplejwt의 token_blacklist 테이블에 기록)
 	- 탈퇴 시 행을 삭제하지 않고 is_active = FALSE, withdrawn_at 기록,
@@ -178,6 +178,61 @@ Unique: email, nickname
 | **date_joined** | TIMESTAMPTZ | N | | 가입 시각 | |
 | **last_login** | TIMESTAMPTZ | Y | | 마지막 로그인 | |
 | **withdrawn_at** | TIMESTAMPTZ | Y | | 탈퇴 시각 | |
+
+#### email_verification
+
+```
+테이블명: email_verification (회원가입 이메일 인증번호, 2026-12-23 추가)
+
+Primary Key: email_verification_id
+
+Unique: email
+
+설계 목적:
+	- 가입하기 전에 본인의 이메일인지 확인 (AUTH-01)
+
+적재 규칙:
+	- 이메일마다 한 행, 다시 보내면 같은 행을 새 번호로 바꿈
+	- 인증번호는 그대로 저장하지 않고 해시만 저장
+	- 확인을 마치면 행을 삭제 (인증 결과는 서명한 토큰으로 전달)
+	- 아직 가입하지 않은 사람의 이메일이라 users와 연결하지 않음
+```
+
+| 컬럼명 | 데이터 타입 | NULL 허용 | 키 | 설명 | 비고 |
+| :--- | --- | --- | --- | --- | --- |
+| **email_verification_id** | BIGINT | N | PK | 식별자 | |
+| **email** | VARCHAR(254) | N | UK | 인증할 이메일 | 소문자 |
+| **code_hash** | VARCHAR(64) | N | | 인증번호 해시 | |
+| **attempt_cnt** | SMALLINT | N | | 확인을 시도한 횟수 | 최대 5 |
+| **sent_at** | TIMESTAMPTZ | N | | 보낸 시각 | 만료·재전송 기준 |
+
+#### social_account
+
+```
+테이블명: social_account (소셜 로그인 계정 연결, 2026-12-23 추가)
+
+Primary Key: social_account_id
+
+Foreign Key: user_id → users.id (ON DELETE CASCADE)
+
+Unique: (provider, provider_uid)
+
+설계 목적:
+	- 구글·카카오·네이버의 회원번호와 사용자를 연결 (AUTH-06)
+
+적재 규칙:
+	- 이메일·이름·access token은 저장하지 않음
+	- 소셜로 가입한 users 행은 email이 NULL, 비밀번호는 사용할 수 없는 값
+	- 탈퇴하면 행을 삭제
+```
+
+| 컬럼명 | 데이터 타입 | NULL 허용 | 키 | 설명 | 비고 |
+| :--- | --- | --- | --- | --- | --- |
+| **social_account_id** | BIGINT | N | PK | 연결 식별자 | |
+| **user_id** | BIGINT | N | FK | 사용자 | |
+| **provider** | VARCHAR(10) | N | | 서비스 | google / kakao / naver |
+| **provider_uid** | VARCHAR(255) | N | | 그 서비스의 회원번호 | |
+| **created_at** | TIMESTAMPTZ | N | | 연결한 시각 | |
 
 #### region
 
@@ -1666,6 +1721,7 @@ Indexes:
 		· 커뮤니티: comment, reply, reaction, follow(공개 계정 팔로우), follow_request(비공개 계정 팔로우 요청),
 		  follow_accepted(내 요청 승인), trade_status, chat_message(방마다 안 읽은 알림 하나, 구분 값은 message_id)
 		· 점수: badge_earned
+		· 레시피: recipe_shared(팔로워에게 레시피 보내기)
 	- 커뮤니티 알림은 dedup_key = {notif_type}:{actor_id}:{recipient_id}:{target_id}:{구분 값}으로 같은 사람 × 같은 대상 × 같은 종류는 1회만 생성
 	  (거래 상태 알림은 여러 사람이 받으므로 recipient_id 포함, 구분 값은 댓글·답글이면 comment_id, 거래 상태면 trade_status, 그 외는 빈 값)
 	- 배치 알림은 dedup_key = {notif_type}:{recipient_id}:{대상 id}:{날짜}로 배치 재실행 시 중복 방지
@@ -2020,7 +2076,6 @@ Unique: (from_unit, ingredient_id)
 
 | 기능 | 추가 내용 |
 | :--- | --- |
-| 소셜 로그인 (카카오 등) | social_account(provider, provider_uid, user_id) 테이블 추가, (provider, provider_uid) 유니크, 가입 직후 닉네임·이메일 입력 단계 |
 | 대화형 챗봇 | chat_session(user, 시작 시각, 요약), chat_message(session, role, content, 추천 request_id 연결) 테이블 추가, 한 문장 요청 추천의 검색 구조 재사용 |
 | 레시피 포크 | recipe.parent_recipe_id(NULL 허용 FK) 추가, 상세 화면에 원본 레시피 표시 |
 | 사용자 레시피 추천 포함 | 좋아요·완료 수 기준을 정해 recipe.is_recommendable = TRUE로 전환 후 임베딩 |

@@ -1,14 +1,20 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 
-from . import follow_views, views
+from . import email_views, follow_views, social_views, views
 
 urlpatterns = [
     path("regions/", views.region_list, name="region_list"),
     path("auth/check-email/", views.check_email, name="check_email"),
     path("auth/check-nickname/", views.check_nickname, name="check_nickname"),
+    path("auth/email/send-code/", email_views.send_code, name="email_send_code"),
+    path("auth/email/verify-code/", email_views.verify, name="email_verify_code"),
     path("auth/signup/", views.signup, name="signup"),
     path("auth/login/", views.login, name="login"),
+    # 소셜 로그인 (AUTH-06, signup이 {provider}보다 먼저 와야 함)
+    path("auth/social/", social_views.social_provider_list, name="social_provider_list"),
+    path("auth/social/signup/", social_views.social_signup, name="social_signup"),
+    path("auth/social/<str:provider>/", social_views.social_login, name="social_login"),
     path("auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("auth/logout/", views.logout, name="logout"),
     path("users/me/", views.me, name="me"),

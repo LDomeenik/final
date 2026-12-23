@@ -13,6 +13,7 @@ from community.models import Comment, Post, ShareDetail
 from notifications.models import Notification
 from notifications.services import create_notification
 
+from .email_services import make_email_token
 from .models import Region, User
 
 
@@ -160,6 +161,7 @@ class WithdrawTests(APITestCase):
 
         data = {
             "email": "leave@example.com",
+            "email_token": make_email_token("leave@example.com"),
             "password": "before1234!",
             "password_confirm": "before1234!",
             "nickname": "떠나는이",

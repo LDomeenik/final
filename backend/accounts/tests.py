@@ -3,6 +3,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
+from .email_services import make_email_token
 from .models import Region, User
 
 
@@ -94,6 +95,7 @@ class SignupTests(APITestCase):
         self.url = reverse("signup")
         self.data = {
             "email": "jongyun@example.com",
+            "email_token": make_email_token("jongyun@example.com"),
             "password": "fridge1234!",
             "password_confirm": "fridge1234!",
             "nickname": "냉장고지킴이",

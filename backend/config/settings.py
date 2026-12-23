@@ -220,3 +220,27 @@ EMBEDDING_BASE_URL = os.getenv("EMBEDDING_BASE_URL", "")
 CAPTURE_LLM_MODEL = os.getenv("CAPTURE_LLM_MODEL") or "gemini-3.5-flash-lite"
 CAPTURE_LLM_API_KEY = os.getenv("CAPTURE_LLM_API_KEY") or EMBEDDING_API_KEY
 CAPTURE_LLM_BASE_URL = os.getenv("CAPTURE_LLM_BASE_URL") or EMBEDDING_BASE_URL
+
+# 소셜 로그인 (AUTH-06): 서비스별 (client id, client secret), 둘 다 있어야 화면에 버튼이 보임
+SOCIAL_LOGIN_KEYS = {
+    "google": (os.getenv("GOOGLE_CLIENT_ID", ""), os.getenv("GOOGLE_CLIENT_SECRET", "")),
+    "kakao": (os.getenv("KAKAO_REST_API_KEY", ""), os.getenv("KAKAO_CLIENT_SECRET", "")),
+    "naver": (os.getenv("NAVER_CLIENT_ID", ""), os.getenv("NAVER_CLIENT_SECRET", "")),
+}
+# 화면 주소: 소셜 로그인 뒤 {주소}/auth/{서비스}로 돌아옴 (각 서비스에 등록한 주소와 같아야 함)
+FRONTEND_URL = (os.getenv("FRONTEND_URL") or "http://localhost:5173").rstrip("/")
+
+# 메일 보내기 (AUTH-01 이메일 인증): 계정이 없으면 보내지 않고 백엔드 터미널에 내용을 출력
+EMAIL_HOST = os.getenv("EMAIL_HOST") or "smtp.gmail.com"
+EMAIL_PORT = int(os.getenv("EMAIL_PORT") or 587)
+EMAIL_USE_TLS = True
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+# Gmail 앱 비밀번호는 네 글자씩 띄어 보여 주므로 빈칸을 지움
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "").replace(" ", "")
+EMAIL_TIMEOUT = 10  # 메일 서버를 기다리는 시간 (초)
+DEFAULT_FROM_EMAIL = f"Dumb Fridge <{EMAIL_HOST_USER or 'noreply@localhost'}>"
+EMAIL_BACKEND = (
+    "django.core.mail.backends.smtp.EmailBackend"
+    if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD
+    else "django.core.mail.backends.console.EmailBackend"
+)
