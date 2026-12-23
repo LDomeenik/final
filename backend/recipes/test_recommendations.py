@@ -510,7 +510,7 @@ class RecommendationLlmTests(RecommendationTestBase):
         saved = RecommendationRequest.objects.get(request_id=data["request_id"])
         self.assertEqual(saved.status, "success")
         self.assertEqual(saved.llm_model, "claude-haiku-5-5")
-        self.assertEqual(saved.prompt_version, "rec_v2")
+        self.assertEqual(saved.prompt_version, "rec_v3")
         self.assertEqual(saved.llm_response, {"recipes": []})
         self.assertEqual(saved.llm_ms, 1234)
         self.assertEqual(saved.input_tokens, 2000)
@@ -526,6 +526,8 @@ class RecommendationLlmTests(RecommendationTestBase):
 
         llm_input = self.mock.call_args.args[0]
         self.assertEqual(llm_input["use_first"], ["두부"])
+        # 후보가 있는 묶음마다 고를 개수 (전체 3개로 알아듣지 않게)
+        self.assertEqual(llm_input["pick_count"], {"use_first": 2, "ready_now": 2, "one_more": 1})
         self.assertEqual(
             llm_input["sections"]["use_first"][1],
             {
@@ -780,6 +782,7 @@ class RecommendationQueryTests(RecommendationTestBase):
         llm_input = self.llm.call_args.args[0]
         self.assertEqual(llm_input["request"], "고기 요리")
         self.assertEqual(list(llm_input["sections"]), ["query"])
+        self.assertNotIn("pick_count", llm_input)
 
     def test_요리와_관계없으면_off_topic이고_노출_없음(self):
         log = make_log([])

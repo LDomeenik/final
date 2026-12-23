@@ -35,6 +35,10 @@
         <p v-if="result.score.capped" class="small text-body-secondary mt-1 mb-0">
           오늘 받을 수 있는 점수를 다 받았어요
         </p>
+        <!-- 등록 당일에 쓴 재료는 점수가 없어서, 요리 완료 점수만 나온 이유를 알려 줌 -->
+        <p v-if="result.consumed.length" class="small text-body-secondary mt-1 mb-0">
+          다 쓴 재료의 점수는 등록한 다음 날부터 받을 수 있어요
+        </p>
       </div>
 
       <!-- 이 요리로 받은 뱃지 -->

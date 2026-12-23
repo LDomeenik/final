@@ -47,6 +47,7 @@
                 :max="today"
                 :class="['form-control', { 'is-invalid': dateError }]"
                 :disabled="isSaving"
+                @input="dateError = ''"
               />
             </div>
           </div>
@@ -253,7 +254,7 @@ const saveLabel = computed(() => {
 
 const backLabel = computed(() => {
   if (nextLink.value) return showSave.value ? '건너뛰기' : '다음 캡처로'
-  return canEdit.value && showSave.value ? '나중에 하기' : '내 재료로'
+  return canEdit.value && showSave.value ? '저장하지 않고 나가기' : '내 재료로'
 })
 
 // 구매일을 못 읽어서 앞 캡처의 구매일로 시작했는지 (한 주문을 나눠 찍은 경우)
@@ -577,7 +578,7 @@ async function revertDuplicate() {
     grid-template-columns: 1fr;
   }
 
-  /* 나중에 하기는 왼쪽, 저장은 오른쪽 */
+  /* 저장하지 않고 나가기는 왼쪽, 저장은 오른쪽 */
   .back-button {
     order: -1;
     padding: 0 16px;

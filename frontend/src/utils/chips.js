@@ -47,7 +47,11 @@ export function buildChips(items, todayString) {
 
     if (chip) {
       // 얼린 건만 있던 칩에 처음 나온 얼리지 않은 건 → 이 건을 먼저 씀 (건수를 올리기 전에 비교)
-      if (!item.is_frozen && chip.frozenCount === chip.count) chip.nextUseDate = item.purchase_date
+      // 화면의 "N일째"도 이 건 기준 (얼린 건의 날짜가 냉장실에 보이지 않게)
+      if (!item.is_frozen && chip.frozenCount === chip.count) {
+        chip.nextUseDate = item.purchase_date
+        chip.days = daysSince(item.purchase_date, todayString)
+      }
       chip.count += 1
       if (item.is_frozen) chip.frozenCount += 1
       continue

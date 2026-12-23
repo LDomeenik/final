@@ -78,7 +78,11 @@
 
         <p v-if="errorMessage" class="alert alert-danger mb-0" role="alert">{{ errorMessage }}</p>
 
-        <div class="d-flex justify-content-end gap-2">
+        <div class="d-flex align-items-center justify-content-end gap-2">
+          <!-- 올리기 버튼이 잠긴 이유 -->
+          <span v-if="missingText" class="small text-body-secondary me-auto" role="status">
+            {{ missingText }}
+          </span>
           <BaseButton variant="outline" :to="cancelLink" :disabled="saving">취소</BaseButton>
           <BaseButton type="submit" :disabled="!canSubmit">
             {{ submitLabel }}
@@ -131,10 +135,16 @@ const completionBadgeCodes = computed(() => {
   return completion?.badge_codes ?? []
 })
 
-const canSubmit = computed(
-  () =>
-    images.value.length > 0 && content.value.trim() !== '' && !isUploading.value && !saving.value,
-)
+// 아직 채우지 않은 필수 항목 (다 채웠으면 빈 글자)
+const missingText = computed(() => {
+  const missing = []
+  if (images.value.length === 0) missing.push('사진')
+  if (content.value.trim() === '') missing.push('본문')
+  if (missing.length === 0) return ''
+  return `더 채워 주세요: ${missing.join(', ')}`
+})
+
+const canSubmit = computed(() => missingText.value === '' && !isUploading.value && !saving.value)
 
 const submitLabel = computed(() => {
   if (saving.value) return '저장하는 중...'
