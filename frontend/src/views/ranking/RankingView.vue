@@ -212,10 +212,13 @@ function toggleWeek() {
   position: relative;
   padding: 48px 28px;
   border-radius: 28px;
-  background: var(--color-fridge);
+  /* 왼쪽 위에서 빛을 받는 문 */
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / 16%), transparent 45%, rgb(90 10 0 / 16%)),
+    var(--color-fridge);
   box-shadow:
     inset 0 2px 0 rgb(255 255 255 / 30%),
-    inset 0 -4px 0 rgb(0 0 0 / 16%);
+    inset 0 -5px 0 rgb(0 0 0 / 16%);
 }
 
 /* 손잡이 */
@@ -226,8 +229,8 @@ function toggleWeek() {
   width: 10px;
   height: 110px;
   border-radius: 5px;
-  background: #f7f3ee;
-  box-shadow: 0 3px 5px rgb(90 20 10 / 35%);
+  background: linear-gradient(90deg, #fff, #efe8e0 55%, #cfc4b8);
+  box-shadow: 4px 6px 8px rgb(90 20 10 / 40%);
   content: '';
   transform: translateY(-50%);
 }
@@ -259,28 +262,65 @@ function toggleWeek() {
 
 /* 메모지: 순위마다 색과 기울기가 조금씩 다름 */
 .memo {
+  --paper: #ffe9a8;
+
   position: relative;
   display: flex;
   flex: 0 1 190px;
   flex-direction: column;
   align-items: center;
   min-width: 0;
-  padding: 34px 12px 20px;
-  background: #ffefc2;
-  box-shadow: 0 6px 10px rgb(90 20 10 / 28%);
+  padding: 36px 12px 30px;
   text-align: center;
   transform: rotate(-2deg);
 }
 
+/* 종이: 위쪽은 자석에 눌려 붙고, 아래쪽은 문에서 들떠 오른쪽 모서리가 말려 올라감 */
+.memo::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 2px 2px 100% 3px / 2px 2px 22px 3px;
+  background:
+    radial-gradient(ellipse 44px 26px at 50% 6px, rgb(70 40 0 / 22%), transparent),
+    linear-gradient(
+      172deg,
+      rgb(70 40 0 / 10%),
+      transparent 26%,
+      rgb(255 255 255 / 50%) 58%,
+      transparent 78%,
+      rgb(70 40 0 / 20%)
+    ),
+    var(--paper);
+  box-shadow: 0 1px 2px rgb(70 10 0 / 35%);
+  content: '';
+}
+
+/* 들뜬 아래쪽이 문에 떨어뜨리는 그림자 */
+.memo::after {
+  position: absolute;
+  z-index: -2;
+  right: -4px;
+  bottom: -6px;
+  left: 14px;
+  height: 70%;
+  background: rgb(70 10 0 / 55%);
+  content: '';
+  filter: blur(9px);
+  transform: skewX(-4deg) rotate(2deg);
+}
+
 .memo:nth-child(2) {
+  --paper: #fff;
+
   margin-top: 24px;
-  background: #fff;
   transform: rotate(1.5deg);
 }
 
 .memo:nth-child(3) {
+  --paper: #cfe6db;
+
   margin-top: 36px;
-  background: #dcebe4;
   transform: rotate(-1deg);
 }
 
@@ -294,10 +334,12 @@ function toggleWeek() {
   height: 36px;
   margin-left: -18px;
   border-radius: 50%;
-  background: var(--color-text);
+  /* 볼록한 자석: 왼쪽 위가 밝고, 아래로 두께와 그림자가 보임 */
+  background: radial-gradient(circle at 34% 26%, #8a837c, #3a3531 38%, #1d1a18 78%);
   box-shadow:
-    inset 0 2px 1px rgb(255 255 255 / 25%),
-    0 3px 4px rgb(60 10 0 / 40%);
+    inset 0 -2px 3px rgb(0 0 0 / 50%),
+    0 2px 0 #0f0d0c,
+    2px 7px 7px rgb(60 20 0 / 50%);
   color: #fff;
   font-weight: 700;
   place-items: center;
