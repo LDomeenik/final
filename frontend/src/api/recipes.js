@@ -87,7 +87,7 @@ export async function cancelCompletion(id, deletePosts) {
   return data
 }
 
-// GET /recipes/{id}/share/ -> 이 레시피를 받을 수 있는 사람 (나를 팔로우하는 사람)
+// GET /recipes/{id}/share/ -> 이 레시피를 받을 수 있는 사람 (내 팔로워와 팔로잉)
 // [{ id, nickname, profile_image_url, is_sent }]
 export async function fetchShareTargets(id) {
   const { data } = await client.get(`/recipes/${id}/share/`)

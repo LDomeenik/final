@@ -1498,8 +1498,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `POST /recommendations/` (trigger=`ingredient`) | item_id | 추천 응답과 같음 / 후보 없으면 recipes = [] |
 | `GET /recipes/` | q, dish_type, source=`all`/`public`/`user`(최근에 올린 것 먼저)/`favorite`(내가 좋아요를 누른 레시피), sort=`relevance`/`owned_ratio`/`owned_cnt`, page | recipe_id, recipe_name, image_url, dish_type, source, owned_cnt, total_cnt, like_cnt, is_liked (비공개 계정이 공유한 레시피는 본인과 승인된 팔로워에게만) |
 | `POST /recipes/{recipe_id}/like/` · `DELETE` | — | is_liked, like_cnt (여러 번 보내도 결과가 같음) / 없거나 삭제된 레시피 `404`, 비공개 계정의 레시피 `403` |
-| `GET /recipes/{recipe_id}/share/` | — | results: id, nickname, profile_image_url, is_sent (나를 팔로우하는 사람, 닉네임순) / 없거나 삭제된 레시피 `404`, 볼 수 없는 레시피 `403` |
-| `POST /recipes/{recipe_id}/share/` | user_ids (1~20명) | sent_cnt (새로 보낸 사람 수, 이미 보낸 사람은 세지 않음) / 팔로워가 아닌 사람이 섞이면 `400`, 아무에게도 보내지 않음 |
+| `GET /recipes/{recipe_id}/share/` | — | results: id, nickname, profile_image_url, is_sent (승인된 팔로워와 팔로잉, 닉네임순) / 없거나 삭제된 레시피 `404`, 볼 수 없는 레시피 `403` |
+| `POST /recipes/{recipe_id}/share/` | user_ids (1~20명) | sent_cnt (새로 보낸 사람 수, 이미 보낸 사람은 세지 않음) / 팔로워도 팔로잉도 아닌 사람이 섞이면 `400`, 아무에게도 보내지 않음 |
 
 - `GET /recipes/` (v2, P0): 인증 `선택`, 메인(첫 화면)이자 비회원 기본 화면(레시피 목록)
   - `q`: 메뉴명 포함 또는 유사도 0.3 이상, 재료명 일치, 재료 그룹명 일치 중 하나면 찾음. 띄어 쓴 검색어는 단어마다 찾아 모두 맞는 레시피만
