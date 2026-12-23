@@ -3,10 +3,13 @@
   재고를 분류별 칩으로 보여 주고, 최근 14일 안에 다 쓴 재료는 빈 칩으로 보여 줍니다.
   칩을 누르면 메뉴(1건 다 씀·전부 없음·얼림 표시), 빈 칩을 누르면 오늘 날짜로 다시 넣고, 처리 직후 토스트에서 되돌립니다.
   "캡처로 재료 체크"는 캡처 업로드 화면(INV-01)으로 이동합니다.
+  위쪽 탭에서 장보기(REC-08)로 갈 수 있습니다.
   "이 재료로 추천받기"는 추천 모달(REC-01)을 엽니다. 열림 여부는 주소(?recommend=1)에 두어, 상세에서 뒤로 오면 다시 열립니다.
 -->
 <template>
   <section class="pb-5">
+    <FridgeTabs />
+
     <!-- 머리 영역: 제목 + 버튼 -->
     <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-3">
       <div>
@@ -118,6 +121,7 @@ import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import AddItemsModal from '@/components/fridge/AddItemsModal.vue'
 import ChipMenuModal from '@/components/fridge/ChipMenuModal.vue'
+import FridgeTabs from '@/components/fridge/FridgeTabs.vue'
 import RecommendSection from '@/components/recipe/RecommendSection.vue'
 import { useRecommendationStore } from '@/stores/recommendation'
 import ChipSection from '@/components/fridge/ChipSection.vue'

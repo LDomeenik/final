@@ -2,7 +2,7 @@
   추천 모달의 본문입니다. (REC-01, 내 재료 화면의 "이 재료로 추천받기")
   먼저 쓸 재료 / 지금 바로 / 하나만 더 세 묶음으로 보여 주고, 빈 묶음은 숨깁니다.
   한 문장으로 요청하면 요청에 맞는 레시피 한 묶음으로 보여 줍니다.
-  TODO(REC-08, P1): "하나만 더 있으면" 카드의 "장보기 메모에 추가" 버튼
+  재료가 1개만 부족한 카드 아래에는 "장보기에 담기" 버튼이 있습니다. (REC-08)
 -->
 <template>
   <section>
@@ -107,7 +107,11 @@
           <span class="small fw-normal text-body-secondary">{{ section.note }}</span>
         </h3>
         <ul class="row row-cols-3 g-3 list-unstyled mb-0">
-          <li v-for="card in section.cards" :key="card.impression_id" class="col">
+          <li
+            v-for="card in section.cards"
+            :key="card.impression_id"
+            class="col d-flex flex-column"
+          >
             <!-- 상세가 추천 이유를 보여 주고 클릭을 기록하도록 노출 번호를 같이 넘김 -->
             <RouterLink
               :to="{
@@ -116,7 +120,7 @@
                 query: { impression_id: card.impression_id },
               }"
               :class="[
-                'card h-100 overflow-hidden text-body',
+                'card flex-grow-1 overflow-hidden text-body',
                 { 'flex-row': section.key === 'one_more' },
               ]"
             >
@@ -159,6 +163,14 @@
                 </p>
               </div>
             </RouterLink>
+
+            <!-- 카드 전체가 링크라 버튼은 카드 밖에 둠 (group_id가 없는 재료는 담을 수 없어 숨김) -->
+            <div v-if="buyableGroup(card)" class="mt-2">
+              <AddToShoppingButton
+                :group-id="buyableGroup(card).group_id"
+                :name="buyableGroup(card).group_name"
+              />
+            </div>
           </li>
         </ul>
       </div>
@@ -171,6 +183,7 @@ import { computed, ref } from 'vue'
 
 import BaseButton from '@/components/common/BaseButton.vue'
 import RecommendQueryForm from '@/components/recipe/RecommendQueryForm.vue'
+import AddToShoppingButton from '@/components/shopping/AddToShoppingButton.vue'
 import { useRecommendationStore } from '@/stores/recommendation'
 import { useToastStore } from '@/stores/toast'
 import { daysSince } from '@/utils/chips'
@@ -216,6 +229,12 @@ const sections = computed(() => {
 
 // 보관한 추천이 없을 때만 받음 (상세에서 돌아왔을 때는 보관한 추천을 그대로 보여 줌)
 if (!store.result && !store.isLoading) store.load('home')
+
+// 장보기에 담을 재료: 하나만 부족하고 재료 그룹이 있을 때 (아니면 null)
+function buyableGroup(card) {
+  if (card.missing_groups.length !== 1) return null
+  return card.missing_groups[0].group_id ? card.missing_groups[0] : null
+}
 
 // 부족한 재료 이름은 2개까지, 나머지는 개수로
 function missingText(groups) {

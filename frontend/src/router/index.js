@@ -49,6 +49,12 @@ const routes = [
       },
       { path: 'fridge', name: 'fridge', component: () => import('@/views/fridge/FridgeView.vue') },
       {
+        // 장보기 (REC-08, 내 재료의 두 번째 탭)
+        path: 'fridge/shopping',
+        name: 'shopping',
+        component: () => import('@/views/fridge/ShoppingView.vue'),
+      },
+      {
         // 캡처 업로드·인식 (INV-01)
         path: 'captures/new',
         name: 'capture-upload',
