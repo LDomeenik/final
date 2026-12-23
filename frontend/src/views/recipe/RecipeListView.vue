@@ -1,6 +1,7 @@
 <!--
   레시피 목록 화면입니다. (REC-04, 서비스의 첫 화면이며 비회원도 볼 수 있음)
   검색어·출처·종류·쪽 번호는 주소(?q=두부&source=user&dish_type=반찬&page=2)에 두어, 새로고침하거나 뒤로 가도 그대로 남습니다.
+  검색하지 않을 때는 내가 가진 재료가 많은 레시피부터 보여 줍니다. (비회원은 등록된 순서)
   로그인한 사용자에게는 맨 위에 이번 주 챌린지 카드를 보여 줍니다. (SCR-02)
 -->
 <template>
@@ -9,7 +10,7 @@
 
     <!-- 머리 영역: 제목 + 검색창 -->
     <div class="d-flex align-items-center justify-content-between mb-3">
-      <h1 class="h4 fw-bolder mb-0">전체 레시피</h1>
+      <h1 class="h4 fw-bolder mb-0">레시피</h1>
       <form class="d-flex gap-2" role="search" @submit.prevent="search">
         <input
           v-model="keyword"
@@ -25,11 +26,11 @@
 
     <!-- 출처 필터: 고른 검색어와 종류는 그대로 두고 1쪽부터 -->
     <ul class="nav nav-underline mb-3" aria-label="레시피 출처">
-      <li v-for="source in SOURCES" :key="source.label" class="nav-item">
+      <li v-for="source in sources" :key="source.label" class="nav-item">
         <RouterLink
           :to="{ query: { ...route.query, source: source.value, page: undefined } }"
-          :class="['nav-link', { active: route.query.source === source.value }]"
-          :aria-current="route.query.source === source.value ? 'page' : undefined"
+          :class="['nav-link', { active: currentSource === source.value }]"
+          :aria-current="currentSource === source.value ? 'page' : undefined"
         >
           {{ source.label }}
         </RouterLink>
@@ -56,33 +57,47 @@
     </p>
     <p v-else-if="errorMessage" class="alert alert-danger" role="alert">{{ errorMessage }}</p>
     <p v-else-if="recipes.length === 0" class="text-body-secondary text-center py-5" role="status">
-      검색 결과가 없어요
+      {{ emptyMessage }}
     </p>
 
     <template v-else>
       <ul class="row row-cols-5 g-3 list-unstyled mb-4">
         <li v-for="recipe in recipes" :key="recipe.recipe_id" class="col">
-          <RouterLink
-            :to="{ name: 'recipe-detail', params: { id: recipe.recipe_id } }"
-            class="card h-100 overflow-hidden text-body"
-          >
-            <!-- 이미지가 없으면 같은 크기의 빈칸 -->
-            <img
-              v-if="recipe.image_url"
-              :src="recipe.image_url"
-              alt=""
-              loading="lazy"
-              class="recipe-image"
-            />
-            <div v-else class="recipe-image"></div>
+          <article class="card h-100 overflow-hidden">
+            <RouterLink
+              :to="{ name: 'recipe-detail', params: { id: recipe.recipe_id } }"
+              class="flex-grow-1 text-body"
+            >
+              <!-- 이미지가 없으면 같은 크기의 빈칸 -->
+              <img
+                v-if="recipe.image_url"
+                :src="recipe.image_url"
+                alt=""
+                loading="lazy"
+                class="recipe-image"
+              />
+              <div v-else class="recipe-image"></div>
 
-            <div class="card-body">
-              <h2 class="fs-6 fw-bold mb-1">{{ recipe.recipe_name }}</h2>
-              <p class="small text-body-secondary mb-0">
-                {{ cardInfo(recipe) }}
-              </p>
+              <div class="card-body pb-0">
+                <h2 class="fs-6 fw-bold mb-1">{{ recipe.recipe_name }}</h2>
+                <p class="small text-body-secondary mb-0">
+                  {{ cardInfo(recipe) }}
+                </p>
+              </div>
+            </RouterLink>
+            <!-- 링크 안에 버튼을 넣을 수 없어서 링크 밖에 둠 (비회원이 누르면 로그인 화면으로) -->
+            <div class="px-2 pb-1">
+              <LikeButton
+                :target-id="recipe.recipe_id"
+                :liked="recipe.is_liked"
+                :count="recipe.like_cnt"
+                :label="`${recipe.recipe_name} 좋아요`"
+                :add="likeRecipe"
+                :remove="unlikeRecipe"
+                @change="Object.assign(recipe, $event)"
+              />
             </div>
-          </RouterLink>
+          </article>
         </li>
       </ul>
 
@@ -101,12 +116,13 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { fetchRecipes } from '@/api/recipes'
+import { fetchRecipes, likeRecipe, unlikeRecipe } from '@/api/recipes'
 import { getRefresh } from '@/api/token'
 import BaseButton from '@/components/common/BaseButton.vue'
+import LikeButton from '@/components/community/LikeButton.vue'
 import WeeklyChallengeCard from '@/components/score/WeeklyChallengeCard.vue'
 
 const route = useRoute()
@@ -125,12 +141,23 @@ const DISH_TYPES = [
   { label: '후식', value: '후식' },
 ]
 
-// 출처 필터 (value: API의 source, 전체는 보내지 않음)
-const SOURCES = [
-  { label: '전체', value: undefined },
+// 출처 탭 (value: API의 source, 즐겨찾기는 로그인한 사용자에게만)
+const sources = [
   { label: '공공 레시피', value: 'public' },
   { label: '사용자 레시피', value: 'user' },
 ]
+if (isLoggedIn) sources.push({ label: '즐겨찾기', value: 'favorite' })
+
+// 고른 출처 (주소에 없으면 첫 탭인 공공 레시피)
+const currentSource = computed(() => route.query.source ?? 'public')
+
+const emptyMessage = computed(() => {
+  const { q, dish_type: dishType } = route.query
+  if (currentSource.value === 'favorite' && !q && !dishType) {
+    return '아직 즐겨찾기한 레시피가 없어요. 레시피 카드의 하트를 눌러 보세요.'
+  }
+  return '검색 결과가 없어요'
+})
 
 const keyword = ref('') // 검색창에 입력한 글자
 const recipes = ref([])
@@ -154,7 +181,9 @@ async function load(query) {
     const data = await fetchRecipes({
       q: query.q,
       dish_type: query.dish_type,
-      source: query.source,
+      source: query.source ?? 'public',
+      // 검색할 때는 검색어와 가까운 순서 그대로
+      sort: query.q ? undefined : 'owned_cnt',
       page: query.page,
     })
     // 늦게 온 응답 버리기: 그사이 조건이 바뀌었으면 이 결과는 쓰지 않음

@@ -5,17 +5,19 @@
 from django.db.models import F
 from django.shortcuts import get_object_or_404
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.exceptions import NotAuthenticated
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
 from inventory.services import get_owned_group_ids
 
-from .models import Recipe
+from .models import Recipe, RecipeLike
 from .pagination import RecipePagination
 from .recommendation_services import find_impression
 from .serializers import RecipeDetailSerializer, RecipeListSerializer, RecipeQuerySerializer
 from .services import (
+    annotate_likes,
     annotate_owned,
     check_recipe_visible,
     search_recipes,
@@ -32,8 +34,9 @@ def recipe_list(request):
     """
     - q: 메뉴명이나 재료가 맞는 레시피만, 메뉴명에 맞은 레시피 먼저
     - dish_type: 요리 종류가 같은 레시피만
-    - source: public이면 공공, user면 사용자 레시피만 (사용자 레시피는 최근에 올린 것 먼저)
-    - sort: owned_ratio면 보유 비율 높은 순 (비회원은 기본 정렬)
+    - source: public이면 공공, user면 사용자 레시피만 (사용자 레시피는 최근에 올린 것 먼저),
+      favorite이면 내가 좋아요를 누른 레시피만 (비회원은 401)
+    - sort: owned_ratio면 보유 비율 높은 순, owned_cnt면 보유 재료가 많은 순 (비회원은 기본 정렬)
     - page: 페이지 번호 (12개씩)
     비공개 계정이 공유한 레시피는 본인과 승인된 팔로워에게만 보입니다.
     """
@@ -56,7 +59,12 @@ def recipe_list(request):
     if dish_type is not None:
         recipes = recipes.filter(dish_type=dish_type)
 
-    if source != "all":
+    recipes = annotate_likes(recipes, request.user)
+    if source == "favorite":
+        if not request.user.is_authenticated:
+            raise NotAuthenticated()
+        recipes = recipes.filter(is_liked=True)
+    elif source != "all":
         recipes = recipes.filter(source=source)
     if source == Recipe.Source.USER:
         recipes = recipes.order_by("-recipe_id")
@@ -74,6 +82,9 @@ def recipe_list(request):
                 "-owned_cnt",
                 "recipe_id",
             )
+        elif sort == "owned_cnt":
+            # 가진 재료 수가 같으면 부족한 재료가 적은 레시피 먼저
+            recipes = recipes.order_by("-owned_cnt", "total_cnt", "recipe_id")
 
     # 페이지 나누기 (없는 페이지면 404)
     paginator = RecipePagination()
@@ -134,3 +145,21 @@ def recipe_detail(request, recipe_id):
 
     serializer = RecipeDetailSerializer(recipe, context={"request": request})
     return Response(serializer.data)
+
+
+# 좋아요 누르기 (POST) · 취소 (DELETE), /recipes/{recipe_id}/like/
+@api_view(["POST", "DELETE"])
+def recipe_like(request, recipe_id):
+    """
+    같은 요청을 여러 번 보내도 결과가 같고, 처리한 뒤의 현재 상태를 응답합니다.
+    없거나 삭제된 레시피는 404, 비공개 계정의 레시피는 403입니다.
+    """
+
+    recipe = get_object_or_404(Recipe, recipe_id=recipe_id, is_active=True)
+    check_recipe_visible(request.user, recipe)
+    if request.method == "POST":
+        RecipeLike.objects.get_or_create(recipe=recipe, user=request.user)
+    else:
+        RecipeLike.objects.filter(recipe=recipe, user=request.user).delete()
+
+    return Response({"is_liked": request.method == "POST", "like_cnt": recipe.likes.count()})

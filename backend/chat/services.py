@@ -50,7 +50,14 @@ def get_partner_last_read_id(user, room):
     return room.guest_last_read_id
 
 
-# 내 채팅 목록 (메시지가 있는 방만, 정렬은 ChatRoomPagination)
+# 내가 채팅방을 삭제할 때의 마지막 메시지 번호 (이 번호까지는 나에게 보이지 않음)
+def get_my_cleared_id(user, room):
+    if room.guest_id == user.id:
+        return room.guest_cleared_id
+    return room.author_cleared_id
+
+
+# 내 채팅 목록 (보여 줄 메시지가 있는 방만, 정렬은 ChatRoomPagination)
 def get_room_list(user):
     """
     - 방마다 붙이는 값: last_message_id (마지막 메시지 번호), unread_cnt (안 읽은 상대 메시지 수)
@@ -60,17 +67,22 @@ def get_room_list(user):
     rooms = rooms.annotate(
         my_last_read_id=Case(
             When(guest=user, then=F("guest_last_read_id")), default=F("author_last_read_id")
-        )
+        ),
+        my_cleared_id=Case(
+            When(guest=user, then=F("guest_cleared_id")), default=F("author_cleared_id")
+        ),
     )
     unread = (
-        Q(messages__message_id__gt=F("my_last_read_id"))
+        Q(messages__message_id__gt=Greatest(F("my_last_read_id"), F("my_cleared_id")))
         & Q(messages__is_deleted=False)
         & ~Q(messages__sender=user)
     )
-    return rooms.annotate(
+    rooms = rooms.annotate(
         last_message_id=Max("messages__message_id"),
         unread_cnt=Count("messages", filter=unread),
-    ).prefetch_related("post__images")
+    )
+    # 내가 삭제한 방은 그 뒤에 새 메시지가 왔을 때만
+    return rooms.filter(last_message_id__gt=F("my_cleared_id")).prefetch_related("post__images")
 
 
 # 두 사람의 차단 상태: (내가 차단함, 상대가 나를 차단함)
@@ -134,13 +146,14 @@ def open_room(user, post_id):
 
 
 # 메시지 한 묶음 (GET /chats/{room_id}/messages/)
-def get_messages(room, before=None):
+def get_messages(user, room, before=None):
     """
     - before: 이 번호보다 앞의 메시지 (없으면 가장 최근 메시지)
     - 반환: (오래된 순 메시지 최대 30개, 그 앞에 더 있는지)
     """
 
-    messages = room.messages.order_by("-message_id")
+    messages = room.messages.filter(message_id__gt=get_my_cleared_id(user, room))
+    messages = messages.order_by("-message_id")
     if before is not None:
         messages = messages.filter(message_id__lt=before)
     page = list(messages[: MESSAGE_PAGE_SIZE + 1])
@@ -209,6 +222,21 @@ def mark_room_read(user, room, message_id):
     get_object_or_404(room.messages, message_id=message_id)
     field = "guest_last_read_id" if room.guest_id == user.id else "author_last_read_id"
     ChatRoom.objects.filter(pk=room.pk).update(**{field: Greatest(F(field), message_id)})
+    mark_as_read(get_unread_notifications(user, room))
+
+
+# 채팅방 삭제 (DELETE /chats/{room_id}/, 내 화면에서만 사라지고 상대의 대화는 그대로)
+@transaction.atomic
+def delete_room(user, room):
+    """
+    지운 뒤 상대가 메시지를 보내면 새 메시지부터 다시 보입니다.
+    """
+
+    lock_room(room)
+    last_message = room.messages.last()
+    if last_message is not None:
+        side = "guest" if room.guest_id == user.id else "author"
+        ChatRoom.objects.filter(pk=room.pk).update(**{f"{side}_cleared_id": last_message.pk})
     mark_as_read(get_unread_notifications(user, room))
 
 

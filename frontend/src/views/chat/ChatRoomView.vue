@@ -293,6 +293,12 @@ async function refresh() {
 
 // 최근 묶음으로 바꾸고, 그보다 앞에 불러 둔 메시지는 그대로 이어 붙임
 function mergeLatest({ results, has_more: more }) {
+  // 다른 창에서 채팅방을 삭제했으면 보여 줄 메시지가 없음
+  if (results.length === 0) {
+    messages.value = []
+    hasMore.value = false
+    return
+  }
   const older = []
   let isConnected = false
   for (const message of messages.value) {

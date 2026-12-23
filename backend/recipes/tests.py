@@ -15,7 +15,7 @@ from accounts.models import User
 from ingredients.models import Ingredient, IngredientGroup
 from inventory.models import InventoryItem
 
-from .models import EMBEDDING_DIMENSIONS, Recipe, RecipeIngredient
+from .models import EMBEDDING_DIMENSIONS, Recipe, RecipeIngredient, RecipeLike
 from .services import (
     EmbeddingError,
     RecipeApiCodeError,
@@ -703,6 +703,8 @@ class RecipeListTests(APITestCase):
                 "source": "public",
                 "owned_cnt": None,
                 "total_cnt": None,
+                "like_cnt": 0,
+                "is_liked": False,
             },
         )
 
@@ -802,8 +804,76 @@ class RecipeListTests(APITestCase):
             ["김치찌개", "두부조림", "파프리카볶음밥", "우리집 국수"],
         )
 
-    def test_guest_owned_ratio_is_default_order(self):
-        self.assertEqual(self.get_names(sort="owned_ratio"), self.get_names())
+    def test_owned_cnt_sorts_more_owned_first(self):
+        add_stock(self.user, self.tofu)
+        add_stock(self.user, self.green_onion)
+        self.client.force_authenticate(user=self.user)
+
+        # 두부조림 2/3, 김치찌개 1/2, 가진 재료가 없으면 부족한 재료가 적은 순
+        self.assertEqual(
+            self.get_names(sort="owned_cnt"),
+            ["두부조림", "김치찌개", "우리집 국수", "파프리카볶음밥"],
+        )
+
+    def test_guest_owned_sort_is_default_order(self):
+        for sort in ["owned_ratio", "owned_cnt"]:
+            with self.subTest(sort=sort):
+                self.assertEqual(self.get_names(sort=sort), self.get_names())
+
+    # 좋아요와 즐겨찾기
+    def like(self, recipe, method="post"):
+        request = getattr(self.client, method)
+        return request(reverse("recipe_like", args=[recipe.recipe_id]))
+
+    def test_like_twice_counts_once_and_unlike(self):
+        self.client.force_authenticate(user=self.user)
+
+        self.assertEqual(self.like(self.jorim).data, {"is_liked": True, "like_cnt": 1})
+        self.assertEqual(self.like(self.jorim).data, {"is_liked": True, "like_cnt": 1})
+        self.assertEqual(self.like(self.jorim, "delete").data, {"is_liked": False, "like_cnt": 0})
+        self.assertEqual(self.like(self.jorim, "delete").status_code, 200)
+
+    def test_list_shows_likes_with_correct_owned_counts(self):
+        other = User.objects.create_user(email="other@example.com", password="x", nickname="other")
+        RecipeLike.objects.create(recipe=self.jorim, user=other)
+        RecipeLike.objects.create(recipe=self.jorim, user=self.user)
+        RecipeLike.objects.create(recipe=self.stew, user=other)
+        add_stock(self.user, self.tofu)
+        self.client.force_authenticate(user=self.user)
+
+        likes = {}
+        for row in self.get_list().data["results"]:
+            likes[row["recipe_name"]] = (row["like_cnt"], row["is_liked"])
+        self.assertEqual(likes["두부조림"], (2, True))
+        self.assertEqual(likes["김치찌개"], (1, False))
+        self.assertEqual(likes["우리집 국수"], (0, False))
+        self.assertEqual(self.get_counts()["두부조림"], (1, 3))
+
+    def test_favorite_shows_only_my_likes(self):
+        other = User.objects.create_user(email="other@example.com", password="x", nickname="other")
+        RecipeLike.objects.create(recipe=self.stew, user=other)
+        RecipeLike.objects.create(recipe=self.jorim, user=self.user)
+        RecipeLike.objects.create(recipe=self.noodle, user=self.user)
+        self.client.force_authenticate(user=self.user)
+
+        self.assertEqual(self.get_names(source="favorite"), ["우리집 국수", "두부조림"])
+        self.assertEqual(self.get_names(source="favorite", q="두부"), ["두부조림"])
+
+    def test_guest_cannot_like_or_see_favorite(self):
+        self.assertEqual(self.like(self.jorim).status_code, 401)
+        self.assertEqual(self.get_list(source="favorite").status_code, 401)
+
+    def test_cannot_like_missing_or_private_recipe(self):
+        author = User.objects.create_user(
+            email="author@example.com", password="x", nickname="author", is_public=False
+        )
+        Recipe.objects.filter(pk=self.noodle.pk).update(author=author)
+        Recipe.objects.filter(pk=self.rice.pk).update(is_active=False)
+        self.client.force_authenticate(user=self.user)
+
+        self.assertEqual(self.like(self.noodle).status_code, 403)
+        self.assertEqual(self.like(self.rice).status_code, 404)
+        self.assertFalse(RecipeLike.objects.exists())
 
     # 호출 제한
     def test_guest_is_limited_to_60_per_minute(self):

@@ -11,11 +11,11 @@ from .models import Recipe, RecipeIngredient
 # 공공 레시피의 요리 종류 (기타는 화면 버튼에는 없음)
 DISH_TYPES = ["밥", "국&찌개", "반찬", "일품", "후식", "기타"]
 
-# 출처 필터 (all은 거르지 않음)
-SOURCES = ["all", "public", "user"]
+# 출처 필터 (all은 거르지 않음, favorite: 내가 좋아요를 누른 레시피)
+SOURCES = ["all", "public", "user", "favorite"]
 
-# 정렬 (relevance: 기본, owned_ratio: 보유 비율 높은 순)
-SORTS = ["relevance", "owned_ratio"]
+# 정렬 (relevance: 기본, owned_ratio: 보유 비율 높은 순, owned_cnt: 보유 재료가 많은 순)
+SORTS = ["relevance", "owned_ratio", "owned_cnt"]
 
 
 # 저장된 사진 값 → 화면에서 쓰는 주소
@@ -34,8 +34,8 @@ class RecipeQuerySerializer(serializers.Serializer):
     """
     - q: 검색어 (앞뒤 공백 제거, 50자 이하, 비어 있으면 전체 목록)
     - dish_type: 요리 종류 (없으면 전체)
-    - source: 출처 (all / public / user, 기본값: all)
-    - sort: 정렬 (relevance / owned_ratio, 기본값: relevance)
+    - source: 출처 (all / public / user / favorite, 기본값: all)
+    - sort: 정렬 (relevance / owned_ratio / owned_cnt, 기본값: relevance)
     page는 RecipePagination이 확인합니다.
     """
 
@@ -53,6 +53,10 @@ class RecipeListSerializer(serializers.ModelSerializer):
     owned_cnt = serializers.IntegerField(read_only=True, default=None)
     total_cnt = serializers.IntegerField(read_only=True, default=None)
 
+    # annotate_likes가 붙인 값
+    like_cnt = serializers.IntegerField(read_only=True)
+    is_liked = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = Recipe
         fields = [
@@ -63,6 +67,8 @@ class RecipeListSerializer(serializers.ModelSerializer):
             "source",
             "owned_cnt",
             "total_cnt",
+            "like_cnt",
+            "is_liked",
         ]
 
     def get_image_url(self, recipe):

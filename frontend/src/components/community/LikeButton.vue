@@ -1,9 +1,10 @@
 <!--
-  좋아요 버튼입니다. (COM-08) 피드 카드와 게시글 상세에서 사용하고, 나눔 글에서는 관심으로 읽힙니다.
+  좋아요 버튼입니다. (COM-08, REC-04) 피드 카드, 게시글 상세, 레시피 카드에서 사용하고, 나눔 글에서는 관심으로 읽힙니다.
   요청 중에는 눌리지 않고, 끝나면 서버가 보낸 현재 상태를 change 이벤트로 넘깁니다.
 
   사용 예:
-    <LikeButton :post-id="3" :liked="post.is_liked" :count="post.like_cnt" @change="onLike" />
+    <LikeButton :target-id="3" :liked="post.is_liked" :count="post.like_cnt" @change="onLike" />
+  게시글이 아니면 add와 remove에 요청 함수를 넘깁니다.
 -->
 <template>
   <button
@@ -39,16 +40,20 @@ import { addReaction, removeReaction } from '@/api/community'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps({
-  postId: { type: Number, required: true },
+  // 게시글 번호 (add·remove를 넘기면 그 함수가 받을 번호)
+  targetId: { type: Number, required: true },
   // 내가 눌렀는지
   liked: { type: Boolean, required: true },
   // 좋아요 수
   count: { type: Number, required: true },
   // 화면 낭독기가 읽을 이름 (나눔 글이면 관심)
   label: { type: String, default: '좋아요' },
+  // 누르기·취소 요청 함수 (기본값은 게시글)
+  add: { type: Function, default: addReaction },
+  remove: { type: Function, default: removeReaction },
 })
 
-// change: { is_reacted, reaction_cnt }
+// change: 요청 함수의 응답 (게시글은 { is_reacted, reaction_cnt })
 const emit = defineEmits(['change'])
 
 const toast = useToastStore()
@@ -58,8 +63,8 @@ async function toggle() {
   if (sending.value) return
   sending.value = true
   try {
-    const request = props.liked ? removeReaction : addReaction
-    emit('change', await request(props.postId))
+    const request = props.liked ? props.remove : props.add
+    emit('change', await request(props.targetId))
   } catch (error) {
     toast.show(error.message, { type: 'warning' })
   } finally {
