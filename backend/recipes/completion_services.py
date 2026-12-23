@@ -96,6 +96,7 @@ def count_cooked_days(user, today=None):
     week_start = get_week_start(today)
     created_times = RecipeCompletion.objects.filter(
         user=user,
+        cancelled_at__isnull=True,
         created_at__date__gte=week_start,
         created_at__date__lt=week_start + timedelta(days=7),
     ).values_list("created_at", flat=True)
@@ -122,7 +123,7 @@ def complete_recipe(user, recipe, group_ids, request_key, today=None, impression
     # 같은 키로 이미 완료했으면 그대로 (다른 사람의 키면 거부)
     existing = RecipeCompletion.objects.filter(request_key=request_key).first()
     if existing:
-        return check_owner(existing, user), False
+        return check_reusable(existing, user), False
 
     # 완료 기록부터 만들어 키를 선점 (동시에 같은 키가 오면 뒤 요청은 유니크 제약에서 막힘)
     try:
@@ -132,7 +133,7 @@ def complete_recipe(user, recipe, group_ids, request_key, today=None, impression
             )
     except IntegrityError:
         existing = RecipeCompletion.objects.get(request_key=request_key)
-        return check_owner(existing, user), False
+        return check_reusable(existing, user), False
 
     if not group_ids:
         return completion, True
@@ -193,10 +194,12 @@ def complete_recipe(user, recipe, group_ids, request_key, today=None, impression
     return completion, True
 
 
-# 남의 요청 키인지 확인 (같은 키를 다른 사용자가 보내면 409)
-def check_owner(completion, user):
+# 같은 키의 기록을 그대로 돌려줘도 되는지 확인 (남의 키이거나 취소한 완료면 409)
+def check_reusable(completion, user):
     if completion.user_id != user.id:
         raise ConflictError("이미 사용된 요청이에요. 화면을 새로 열어 주세요.")
+    if completion.cancelled_at is not None:
+        raise ConflictError("취소한 요리예요. 화면을 새로 열어 주세요.")
     return completion
 
 

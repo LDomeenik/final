@@ -997,6 +997,7 @@ Unique: request_key
 | **impression_id** | BIGINT | Y | FK | 연결된 추천 노출 | |
 | **request_key** | UUID | N | UQ | 중복 제출 방지 키 | 프론트 생성 |
 | **use_first_used_cnt** | SMALLINT | N | | 소진한 먼저 쓸 재료 수 | 기본값 0 |
+| **cancelled_at** | TIMESTAMPTZ | Y | | 요리 완료를 취소한 시각 (INV-07) | 취소하지 않았으면 NULL. 완료한 요리를 셀 때는 NULL인 행만 사용 |
 | **created_at** | TIMESTAMPTZ | N | | 완료 시각 | |
 
 - v1에 있던 servings·used_value·expiring_used_cnt는 v2에서 만들지 않음 (사용량·금액 제외, 컬럼 이름은 use_first_used_cnt로)

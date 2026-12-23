@@ -85,7 +85,8 @@ def get_recent_completed_recipe_ids(user):
     - user: 사용자 (User)
     - 반환: 최근 완료 기록 5건의 레시피 ID 집합 (set[int])
     """
-    completions = RecipeCompletion.objects.filter(user=user).order_by("-created_at")
+    completions = RecipeCompletion.objects.filter(user=user, cancelled_at__isnull=True)
+    completions = completions.order_by("-created_at")
 
     recipe_ids = set()
     for completion in completions[:RECENT_COMPLETION_COUNT]:

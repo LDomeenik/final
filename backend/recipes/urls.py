@@ -4,7 +4,7 @@
 
 from django.urls import path
 
-from . import completion_views, recommendation_views, views
+from . import completion_cancel_views, completion_views, recommendation_views, views
 
 urlpatterns = [
     path("recipes/", views.recipe_list, name="recipe_list"),
@@ -20,6 +20,17 @@ urlpatterns = [
         "recipe-completions/",
         completion_views.recipe_completion_create,
         name="recipe_completion_create",
+    ),
+    # 요리 완료 취소 (INV-07)
+    path(
+        "recipe-completions/recent/",
+        completion_cancel_views.cancellable_completion_list,
+        name="cancellable_completion_list",
+    ),
+    path(
+        "recipe-completions/<int:completion_id>/revert/",
+        completion_cancel_views.recipe_completion_revert,
+        name="recipe_completion_revert",
     ),
     # 추천 (REC-01)
     path(

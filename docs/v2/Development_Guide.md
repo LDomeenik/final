@@ -1,7 +1,7 @@
 # 개발 가이드
 
 팀 작업 안내서입니다. 개발 환경 세팅, 역할 분담과 공통 함수, 브랜치·커밋·PR·코드 규칙, 진행 현황을 담습니다.
-서비스 소개는 [README](../README.md), 설계 문서는 [docs/v2](v2/)를 참고하세요.
+서비스 소개는 [README](../../README.md), 설계 문서는 [docs/v2](./)를 참고하세요.
 
 > 기능이 바뀌면 [진행 현황](#진행-현황)은 이 문서에, 서비스 소개는 README에 반영합니다.
 
@@ -239,6 +239,8 @@ final/
 | `get_owned_group_ids(user)` | `inventory/services.py` | 종윤 | 대영 (REC-01·03·04) | active 재고가 있는 그룹 ID `set[int]` (양념 포함), "내 재료 N/M"·보유 여부 |
 | `apply_judgement()`, `record_score()` | `scores/services.py` | 종윤 | 종윤 (REC-05) | 점수 판정 결과 반영, 하루 가점 상한·주간 점수 행 잠금 |
 | `award_badges()`, `summarize_awarded()` | `scores/badge_services.py` | 종윤 | 종윤 (INV-02, REC-05), 대영 (COM-06) | 조건을 채운 뱃지 지급(점수·알림 포함), 응답의 `badges_earned` 만들기 |
+| `revoke_badges()`, `reverse_score_events()` | `scores/badge_services.py`, `scores/services.py` | 종윤 | 종윤 (INV-07) | 조건을 못 채우게 된 뱃지 회수, 반대 점수 기록 |
+| `RecipeCompletion.cancelled_at` | `recipes/models.py` | 종윤 | 대영 (추천, 커뮤니티) | 완료한 요리를 셀 때는 `cancelled_at`이 NULL인 행만 사용 |
 | 요리 완료 화면 진입 | REC-03 상세의 "요리 완료" 버튼 | 대영 | 종윤 (REC-05) | 레시피 ID, impression_id 전달 |
 | `recipe_completion` 모델 | REC-05 | 종윤 | 대영 (추천 성과, COM-02) | REC-05와 함께 생성 |
 | 추천 로그 형식 | recommendation_request·impression | 대영 | 종윤 (추천 평가) | 후보·LLM 응답 저장 형식 |
@@ -447,6 +449,8 @@ type(scope): 요약 (#이슈번호)
 - 장보기 메모 (REC-08, 2026-12-23): 내 재료의 장보기 탭(검색·직접 입력·최근에 다 쓴 재료, 샀음 표시), 요리 완료와 추천의 "장보기에 담기", 쿠팡·컬리·네이버쇼핑 검색 링크
 - 레시피 즐겨찾기 (REC-04, 2026-12-23): 레시피 카드의 좋아요 버튼과 개수, 즐겨찾기 탭, 내 재료가 많은 레시피부터 보여 주는 기본 정렬, 출처 "전체" 탭 제거
 - 채팅방 삭제 (COM-10, 2026-12-23): 내 목록과 지난 대화만 지우고, 상대가 새 메시지를 보내면 다시 표시
+- 요리 완료 취소 (INV-07, 2026-12-23): 24시간 안(그 주가 끝나기 전)에 재료·점수를 되돌리고, 조건을 못 채우게 된 뱃지 회수, 연결한 자랑 글 삭제. 바뀌는 것을 미리 보여 주는 확인 창, 완료 결과 화면과 마이페이지에서 취소
+- 없는 주소 화면 (FE-00, 2026-12-23): 상단 메뉴와 함께 안내와 이동 버튼 표시
 
 ### 0. 문서·개발 환경 세팅
 - [x] 서비스 기획서
@@ -534,7 +538,8 @@ type(scope): 요약 (#이슈번호)
 - [x] 프로필 수정 (AUTH-03)
 - [x] 비밀번호 변경 (AUTH-03)
 - [x] 회원 탈퇴 (AUTH-04)
-- [ ] 요리 완료 취소·등록 취소 (INV-07), 특정 재료 추천 (REC-06)
+- [x] 요리 완료 취소 (INV-07)
+- [ ] 등록 취소 (INV-07), 특정 재료 추천 (REC-06)
 - [x] 점수 게이지·요일별 점수·점수 내역 (SCR-02)
 - [x] 알림 (NOTI-01·02)
 - [x] 캡처 원본 삭제 배치 (BAT-04, `purge_capture_images`)

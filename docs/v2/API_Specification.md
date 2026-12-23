@@ -275,7 +275,8 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | AUTH-05 | GET | `/users/{user_id}/posts/` | 사용자 게시글 (피드 / 나눔) | 필요 | P1 |
 | 공통 | POST | `/uploads/images/` | 이미지 업로드 | 필요 | P0 (자랑 글 사진), P1 (그 외) |
 | INV-07 | POST | `/inventory-events/revert/` | 점수가 걸린 처리 취소 (P0 API를 넓힘) | 필요 | P1 |
-| INV-07 | POST | `/recipe-completions/{completion_id}/revert/` | 요리 완료 취소 | 필요 | P1 |
+| INV-07 | GET | `/recipe-completions/recent/` | 지금 취소할 수 있는 요리 완료 | 필요 | P1 |
+| INV-07 | GET·POST | `/recipe-completions/{completion_id}/revert/` | 요리 완료 취소 미리 보기·취소 | 필요 | P1 |
 | INV-07 | POST | `/inventory-items/{item_id}/cancel/` | 등록 취소 | 필요 | P1 |
 | INV-08 | POST | `/inventory-items/{item_id}/check/` | "아직 있나요?" 응답 | 필요 | 제외 (v2) |
 | REC-02 | GET | `/welcome-card/` | 오늘의 냉장고 카드 표시 여부·재고 상태 | 필요 | 제외 (v2) |
@@ -1428,7 +1429,9 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | API | 요청 | 응답 |
 | :--- | --- | --- |
 | `POST /inventory-events/revert/` (P0 API 확장) | event_ids | P0 형식 + score / 점수가 걸린 이벤트도 허용, 조건에 "원래 주 확정 전" 추가 (MIN(처리 + 24시간, 다음 월요일 00:00)) |
-| `POST /recipe-completions/{completion_id}/revert/` | — | reverted_event_ids, score (완료의 consumed 이벤트 전체 취소 = 다 씀 체크 취소, 조건은 위와 같음) |
+| `GET /recipe-completions/recent/` | — | results: completion_id, recipe_id, recipe_name, created_at, revertible_until (최신순) |
+| `GET /recipe-completions/{completion_id}/revert/` | — | 취소하면 바뀌는 것 미리 보기, 저장하지 않음 (응답 형식은 아래 POST와 같음) |
+| `POST /recipe-completions/{completion_id}/revert/` | delete_posts (연결한 자랑 글이 삭제되는 것을 확인했으면 true, 기본 false) | completion_id, recipe_id, recipe_name, restored_items[] (item_id, group_id, ingredient_name, purchase_date), score (delta = 뱃지 보너스까지 합한 변화, cook_delta = 요리 점수만, current_score), badges_revoked[] (badges_earned와 같은 형식), deleted_posts[] (post_id, content_preview, like_cnt, comment_cnt), revertible_until / `404` 없는 기록·남의 기록, `409 conflict` 자랑 글이 있는데 delete_posts가 false, `409 revert_not_allowed` 시간 경과·이미 취소·확정된 주·이후 재료가 바뀜 |
 | `POST /inventory-items/{item_id}/cancel/` | — | item_id, status = `cancelled` / `409 revert_not_allowed` (등록 이후 다른 처리 있음) |
 | `POST /inventory-items/{item_id}/check/` | v2 제외 (소비기한 기준 확인 요청 제외) | — |
 | `POST /inventory-items/{item_id}/move/` (소분) | v2 제외 (INV-09 드래그 이동 제외) | — |
