@@ -1,0 +1,140 @@
+<!--
+  구글·카카오·네이버 로그인 화면에서 돌아오는 화면입니다. (AUTH-06)
+  - 가입한 사람: 바로 로그인하고 가려던 화면(없으면 내 재료)으로 이동
+  - 처음 온 사람: 닉네임과 활동 지역(선택)을 정하면 가입
+  - 취소했거나 확인에 실패하면 안내와 함께 로그인 화면으로 가는 버튼
+-->
+<template>
+  <section class="min-vh-100 d-flex align-items-center justify-content-center p-4">
+    <!-- 확인하는 중 -->
+    <p v-if="isChecking" class="text-body-secondary" role="status">로그인하는 중이에요.</p>
+
+    <!-- 처음 온 사람: 가입 -->
+    <form v-else-if="signupToken" class="card w-100 callback-card" @submit.prevent="submit">
+      <div class="card-body d-flex flex-column gap-3 p-4">
+        <div>
+          <h1 class="fs-4 fw-bolder mb-1">닉네임만 정하면 끝나요</h1>
+          <p class="text-body-secondary mb-0">
+            {{ PROVIDER_NAMES[provider] }} 계정으로 처음 오셨네요. 다른 사람에게 보일 이름을 정해
+            주세요.
+          </p>
+        </div>
+
+        <div>
+          <label for="social-nickname" class="form-label">닉네임 (2~20자)</label>
+          <input
+            id="social-nickname"
+            v-model.trim="nickname"
+            type="text"
+            autocomplete="nickname"
+            minlength="2"
+            maxlength="20"
+            required
+            :class="['form-control', { 'is-invalid': fieldErrors.nickname }]"
+            aria-describedby="social-nickname-error"
+            @input="delete fieldErrors.nickname"
+          />
+          <div id="social-nickname-error" class="form-text text-danger" role="alert">
+            {{ fieldErrors.nickname?.join(' ') }}
+          </div>
+        </div>
+
+        <fieldset>
+          <legend class="form-label">활동 지역 (선택)</legend>
+          <RegionSelect v-model="regionCode" />
+          <p class="form-text mb-0">지역 랭킹과 나눔에 쓰이고, 나중에 바꿀 수 있어요.</p>
+        </fieldset>
+
+        <p v-if="errorMessage" class="alert alert-danger small py-2 mb-0" role="alert">
+          {{ errorMessage }}
+        </p>
+        <BaseButton type="submit" size="lg" block :disabled="isSaving">
+          {{ isSaving ? '가입하는 중…' : '시작하기' }}
+        </BaseButton>
+        <p class="small text-body-secondary text-center mb-0">
+          이메일로 가입한 계정이 있다면
+          <RouterLink :to="{ name: 'login' }" class="fw-bold">이메일로 로그인</RouterLink>해 주세요.
+          두 계정은 합쳐지지 않아요.
+        </p>
+      </div>
+    </form>
+
+    <!-- 취소·실패 -->
+    <div v-else class="text-center">
+      <p class="mb-3" role="alert">{{ errorMessage }}</p>
+      <BaseButton :to="{ name: 'login' }">로그인 화면으로</BaseButton>
+    </div>
+  </section>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+
+import { socialLogin, socialSignup } from '@/api/auth'
+import BaseButton from '@/components/common/BaseButton.vue'
+import RegionSelect from '@/components/common/RegionSelect.vue'
+import { finishSocialLogin, PROVIDER_NAMES } from '@/utils/socialLogin'
+
+const route = useRoute()
+const router = useRouter()
+const { provider } = route.params
+
+const isChecking = ref(true)
+const errorMessage = ref('')
+let target = { name: 'fridge' } // 로그인한 뒤 갈 화면
+
+// 가입 (처음 온 사람만)
+const signupToken = ref(null)
+const nickname = ref('')
+const regionCode = ref('')
+const fieldErrors = ref({})
+const isSaving = ref(false)
+
+check()
+
+// 돌아온 주소 확인 → 로그인
+async function check() {
+  const { code, state } = route.query
+  const started = finishSocialLogin(provider, state)
+  try {
+    if (!started) throw new Error('로그인 요청을 확인하지 못했어요. 다시 로그인해 주세요.')
+    if (!code) throw new Error('로그인을 취소했어요.') // 동의하지 않고 돌아오면 code 대신 error가 옴
+    if (started.redirect) target = started.redirect
+
+    signupToken.value = await socialLogin(provider, code, state)
+    if (signupToken.value === null) router.replace(target)
+    else isChecking.value = false
+  } catch (error) {
+    errorMessage.value = error.message
+    isChecking.value = false
+  }
+}
+
+async function submit() {
+  errorMessage.value = ''
+  fieldErrors.value = {}
+  isSaving.value = true
+  try {
+    await socialSignup({
+      signup_token: signupToken.value,
+      nickname: nickname.value,
+      region_code: regionCode.value || null,
+    })
+    router.replace(target)
+  } catch (error) {
+    fieldErrors.value = error.fields ?? {}
+    // 가입 시간이 지났거나 이미 가입한 경우: 처음부터 다시 로그인
+    if (error.status === 409) signupToken.value = null
+    if (!fieldErrors.value.nickname) errorMessage.value = error.message
+  } finally {
+    isSaving.value = false
+  }
+}
+</script>
+
+<style scoped>
+.callback-card {
+  max-width: 440px;
+}
+</style>

@@ -45,7 +45,10 @@ def withdraw_user(user):
     # 3. 모든 기기에서 로그아웃
     blacklist_all_tokens(user)
 
-    # 4. 개인정보 비우기
+    # 4. 소셜 계정 연결 끊기 (같은 소셜 계정으로 다시 가입할 수 있게)
+    user.social_accounts.all().delete()
+
+    # 5. 개인정보 비우기
     image_path = user.profile_image_path
     user.is_active = False
     user.withdrawn_at = timezone.now()
@@ -59,6 +62,6 @@ def withdraw_user(user):
     user.preferred_cuisines = []
     user.save()
 
-    # 5. 프로필 사진 파일 삭제 (파일은 되돌릴 수 없어서 DB 저장이 확정된 뒤에)
+    # 6. 프로필 사진 파일 삭제 (파일은 되돌릴 수 없어서 DB 저장이 확정된 뒤에)
     if image_path:
         transaction.on_commit(partial(default_storage.delete, image_path), robust=True)

@@ -125,6 +125,75 @@ class User(AbstractUser):
         return self.nickname
 
 
+# 회원가입 이메일 인증번호
+class EmailVerification(models.Model):
+    """
+    메일로 보낸 인증번호를 확인할 때까지 저장합니다. (AUTH-01)
+    이메일마다 한 행이고, 다시 보내면 같은 행을 새 번호로 바꿉니다. 확인하면 행을 지웁니다.
+
+    - email_verification_id: 식별자
+    - email: 인증할 이메일 (소문자)
+    - code_hash: 인증번호의 해시 (번호를 그대로 저장하지 않음)
+    - attempt_cnt: 이 번호로 확인을 시도한 횟수
+    - sent_at: 보낸 시각 (만료와 다시 보내기 간격의 기준)
+    """
+
+    # 필드 정의
+    email_verification_id = models.BigAutoField(primary_key=True)
+    email = models.EmailField(max_length=254, unique=True)
+    code_hash = models.CharField(max_length=64)
+    attempt_cnt = models.PositiveSmallIntegerField(default=0)
+    sent_at = models.DateTimeField()
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "email_verification"
+
+    def __str__(self):
+        return self.email
+
+
+# 소셜 로그인 계정 연결
+class SocialAccount(models.Model):
+    """
+    구글·카카오·네이버 계정과 우리 사용자를 연결합니다. (AUTH-06)
+    그 서비스의 회원번호만 저장하고, 이메일·이름·토큰은 저장하지 않습니다.
+    탈퇴하면 행을 지웁니다. (같은 소셜 계정으로 다시 가입할 수 있음)
+
+    - social_account_id: 연결 식별자
+    - user: 사용자 (DB 컬럼명: user_id)
+    - provider: 서비스 (google / kakao / naver)
+    - provider_uid: 그 서비스의 회원번호
+    - created_at: 연결한 시각
+    """
+
+    # 서비스
+    class Provider(models.TextChoices):
+        GOOGLE = "google", "구글"
+        KAKAO = "kakao", "카카오"
+        NAVER = "naver", "네이버"
+
+    # 필드 정의
+    social_account_id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="social_accounts")
+    provider = models.CharField(max_length=10, choices=Provider.choices)
+    provider_uid = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    # 데이터베이스 정의
+    class Meta:
+        db_table = "social_account"
+        constraints = [
+            # 소셜 계정 하나는 한 사용자에게만
+            models.UniqueConstraint(
+                fields=["provider", "provider_uid"], name="uq_social_account_provider_uid"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} · {self.provider}"
+
+
 # 팔로우 관계 (요청 / 승인)
 class Follow(models.Model):
     """

@@ -1,6 +1,7 @@
 <!--
   회원 탈퇴 확인 창입니다. (AUTH-04)
   되돌릴 수 없어서 무엇이 지워지는지 알려 주고, 비밀번호를 다시 입력해야 탈퇴됩니다.
+  소셜로 가입한 계정은 비밀번호가 없어서 확인란을 체크합니다.
   열 때마다 새로 만들어 입력한 비밀번호가 남지 않게, 쓰는 화면에서 v-if로 열고 닫습니다.
 -->
 <template>
@@ -13,8 +14,21 @@
         <li>그 밖의 글과 댓글은 "탈퇴한 사용자"가 쓴 것으로 남아요.</li>
       </ul>
 
-      <label for="withdraw-password" class="form-label">비밀번호</label>
+      <div v-if="!hasPassword" class="form-check">
+        <input
+          id="withdraw-confirm"
+          type="checkbox"
+          required
+          class="form-check-input"
+          aria-describedby="withdraw-error"
+        />
+        <label for="withdraw-confirm" class="form-check-label"
+          >되돌릴 수 없는 것을 확인했어요</label
+        >
+      </div>
+      <label v-if="hasPassword" for="withdraw-password" class="form-label">비밀번호</label>
       <input
+        v-if="hasPassword"
         id="withdraw-password"
         v-model="password"
         type="password"
@@ -44,12 +58,16 @@ import { useRouter } from 'vue-router'
 import { withdraw } from '@/api/auth'
 import BaseButton from '@/components/common/BaseButton.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
+import { useAuthStore } from '@/stores/auth'
 import { useToastStore } from '@/stores/toast'
 
 const emit = defineEmits(['close'])
 
 const router = useRouter()
 const toast = useToastStore()
+
+// 창이 열린 동안의 값으로 고정 (탈퇴하면 사용자 정보가 비워짐)
+const hasPassword = useAuthStore().user.has_password
 
 const password = ref('')
 const errorMessage = ref('')

@@ -131,6 +131,18 @@ def user_summary(user, request):
         "nickname": user.nickname,
         "profile_image_url": get_image_url(user.profile_image_path, request),
         "region": region_summary(user.region),
+        "has_password": user.has_usable_password(),  # 소셜로 가입했으면 false
+    }
+
+
+# 로그인 응답: 사용자 정보 + 새로 발급한 토큰 (이메일·소셜 로그인 공용, 마지막 로그인 시각도 기록)
+def login_response(user, request):
+    update_last_login(None, user)
+    refresh = RefreshToken.for_user(user)
+    return {
+        "user": user_summary(user, request),
+        "access": str(refresh.access_token),
+        "refresh": str(refresh),
     }
 
 
@@ -188,16 +200,7 @@ def login(request):
         raise InvalidCredentials()
 
     # 3. 마지막 로그인 시각 기록 + 토큰 발급
-    update_last_login(None, user)
-    refresh = RefreshToken.for_user(user)
-
-    return Response(
-        {
-            "user": user_summary(user, request),
-            "access": str(refresh.access_token),
-            "refresh": str(refresh),
-        }
-    )
+    return Response(login_response(user, request))
 
 
 # 로그아웃 (refresh를 블랙리스트에 등록해 더는 재발급에 못 쓰게 함)
@@ -275,7 +278,7 @@ def change_password(request):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-# 회원 탈퇴 (비밀번호를 다시 확인한 뒤 진행, 되돌릴 수 없음)
+# 회원 탈퇴 (비밀번호가 있는 계정은 다시 확인한 뒤 진행, 되돌릴 수 없음)
 @api_view(["POST"])
 def withdraw(request):
     serializer = WithdrawSerializer(request.user, data=request.data)

@@ -1,6 +1,6 @@
 <!--
   회원가입 화면입니다. (AUTH-01)
-  이메일·닉네임은 입력칸을 벗어날 때 중복을 확인하고,
+  이메일은 메일로 받은 번호로 인증하고, 닉네임은 입력칸을 벗어날 때 중복을 확인합니다.
   가입에 성공하면 로그인된 상태로 내 재료 화면으로 이동합니다.
 -->
 <template>
@@ -11,22 +11,12 @@
         <h1 class="fs-4 fw-bolder text-center mb-3">회원가입</h1>
 
         <!-- 필수 입력 -->
-        <div>
-          <label for="signup-email" class="form-label">이메일</label>
-          <input
-            id="signup-email"
-            v-model="form.email"
-            type="email"
-            autocomplete="email"
-            required
-            class="form-control"
-            @input="clearMessage('email')"
-            @blur="check('email', checkEmail)"
-          />
-          <div :class="['form-text hint', hintColor('email')]" role="status">
-            {{ message('email') }}
-          </div>
-        </div>
+        <EmailVerifyField
+          v-model:email="form.email"
+          v-model:token="form.email_token"
+          :error="message('email')"
+          @clear-error="clearMessage('email')"
+        />
 
         <div>
           <label for="signup-nickname" class="form-label">닉네임 (2~20자)</label>
@@ -157,6 +147,8 @@
           {{ loading ? '가입 중...' : '가입하기' }}
         </BaseButton>
 
+        <SocialLoginButtons />
+
         <p class="small text-body-secondary text-center mt-2 mb-0">
           이미 회원이신가요?
           <RouterLink :to="{ name: 'login' }">로그인</RouterLink>
@@ -170,8 +162,10 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
-import { checkEmail, checkNickname, signup } from '@/api/auth'
+import { checkNickname, signup } from '@/api/auth'
 import { getRegions } from '@/api/regions'
+import EmailVerifyField from '@/components/auth/EmailVerifyField.vue'
+import SocialLoginButtons from '@/components/auth/SocialLoginButtons.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
 
 import { CUISINES } from '@/utils/cuisines'
@@ -181,6 +175,7 @@ const router = useRouter()
 // 입력값 (이름은 회원가입 API의 필드와 같음)
 const form = ref({
   email: '',
+  email_token: '', // 이메일 인증을 마치면 받는 값
   nickname: '',
   password: '',
   password_confirm: '',
@@ -189,7 +184,7 @@ const form = ref({
   preferred_cuisines: [],
 })
 
-const checks = ref({}) // 중복 확인 결과 { email: { available, message }, nickname: ... }
+const checks = ref({}) // 중복 확인 결과 { nickname: { available, message } }
 const fieldErrors = ref({}) // 서버가 보낸 칸별 오류 { email: ['...'], password: ['...'] }
 const errorMessage = ref('') // 버튼 위에 보여줄 전체 오류
 const loading = ref(false) // 요청 중에는 버튼을 막아 두 번 눌리지 않게 함
@@ -237,7 +232,7 @@ function isAvailable(name) {
 
 // 칸 아래 메시지 색: 사용 가능하면 초록, 아니면 오렌지 (Bootstrap 글자색 클래스)
 function hintColor(name) {
-  return isAvailable(name) ? 'text-primary' : 'text-danger'
+  return isAvailable(name) ? 'text-success' : 'text-danger'
 }
 
 // 값을 고치는 중에는 이전 메시지를 지움
@@ -266,6 +261,11 @@ async function check(name, request) {
 async function submit() {
   errorMessage.value = ''
   fieldErrors.value = {}
+  if (!form.value.email_token) {
+    fieldErrors.value = { email: ['이메일 인증을 해 주세요.'] }
+    errorMessage.value = '이메일 인증을 마치면 가입할 수 있어요.'
+    return
+  }
   loading.value = true
   try {
     await signup({
@@ -277,6 +277,8 @@ async function submit() {
     router.push({ name: 'fridge' })
   } catch (error) {
     fieldErrors.value = error.fields ?? {}
+    // 인증한 지 30분이 지났거나 그사이 가입된 이메일이면 인증부터 다시
+    if (fieldErrors.value.email) form.value.email_token = ''
     // 특정 칸의 오류가 아니면 그 문구를, 아니면 공통 문구를 보여줌
     errorMessage.value = fieldErrors.value.non_field_errors?.join(' ') ?? error.message
   } finally {

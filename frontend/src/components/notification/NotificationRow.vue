@@ -1,6 +1,6 @@
 <!--
   알림 한 줄입니다. (NOTI-02, 상단 알림 목록과 알림 화면에서 같이 사용)
-  누르면 읽음 처리한 뒤 해당 글이나 프로필로 이동합니다.
+  누르면 읽음 처리한 뒤 해당 글, 레시피, 프로필로 이동합니다.
   사용: <NotificationRow :row="row" @moved="close" />
 -->
 <template>
@@ -45,6 +45,7 @@ function targetLink({ type, id }) {
   if (type === 'user') return { name: 'user-profile', params: { id } }
   if (type === 'follow_request') return { name: 'mypage' }
   if (type === 'chat_room') return { name: 'chat-room', params: { id } }
+  if (type === 'recipe') return { name: 'recipe-detail', params: { id } }
   if (type === 'badge') return { name: 'ranking' }
   return null
 }

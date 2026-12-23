@@ -14,7 +14,7 @@ class Notification(models.Model):
     - notif_type: 알림 종류
     - actor: 행동한 사용자 (시스템 알림은 NULL, DB 컬럼명: actor_id)
     - target_type: 이동 대상 (post: 게시글 / user: 프로필 / follow_request: 받은 요청 목록
-      / chat_room: 채팅방)
+      / chat_room: 채팅방 / recipe: 레시피)
     - target_id: 이동 대상 번호
     - message: 표시 문구
     - dedup_key: 중복 방지 키 (같은 알림은 한 번만, services.create_notification에서 만듦)
@@ -35,6 +35,7 @@ class Notification(models.Model):
         TRADE_STATUS = "trade_status", "거래 상태 변경"
         BADGE_EARNED = "badge_earned", "뱃지 획득"
         CHAT_MESSAGE = "chat_message", "채팅 메시지"
+        RECIPE_SHARED = "recipe_shared", "레시피 공유"
 
     # 필드 정의
     notification_id = models.BigAutoField(primary_key=True)

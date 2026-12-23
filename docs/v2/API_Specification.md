@@ -236,10 +236,15 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | 기능 ID | 메서드 | 경로 | 설명 | 인증 | 우선 |
 | :--- | :---: | --- | --- | :---: | :---: |
 | AUTH-01 | POST | `/auth/signup/` | 회원가입 | 없음 | P0 |
+| AUTH-01 | POST | `/auth/email/send-code/` | 이메일 인증번호 보내기 | 없음 | P0 |
+| AUTH-01 | POST | `/auth/email/verify-code/` | 이메일 인증번호 확인 | 없음 | P0 |
 | AUTH-01 | GET | `/auth/check-email/` | 이메일 중복 확인 | 없음 | P0 |
 | AUTH-01 | GET | `/auth/check-nickname/` | 닉네임 중복 확인 | 없음 | P0 |
 | AUTH-01 | GET | `/regions/` | 시·군·구 목록 | 없음 | P0 |
 | AUTH-02 | POST | `/auth/login/` | 로그인 | 없음 | P0 |
+| AUTH-06 | GET | `/auth/social/` | 쓸 수 있는 소셜 로그인 | 없음 | P1 |
+| AUTH-06 | POST | `/auth/social/{provider}/` | 소셜 로그인 (google·kakao·naver) | 없음 | P1 |
+| AUTH-06 | POST | `/auth/social/signup/` | 소셜 가입 | 없음 | P1 |
 | AUTH-02 | POST | `/auth/token/refresh/` | 토큰 재발급 | 없음 (refresh) | P0 |
 | AUTH-02 | POST | `/auth/logout/` | 로그아웃 (refresh 블랙리스트) | 없음 (refresh) | P0 |
 | AUTH-02 | GET | `/users/me/` | 내 정보 | 필요 | P0 |
@@ -285,6 +290,8 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | REC-04 | GET | `/recipes/` | 레시피 목록·검색 (메인·비회원 기본 화면) | 선택 | P0 |
 | REC-04 | POST | `/recipes/{recipe_id}/like/` | 레시피 좋아요 (즐겨찾기) | 필요 | P1 |
 | REC-04 | DELETE | `/recipes/{recipe_id}/like/` | 레시피 좋아요 취소 | 필요 | P1 |
+| REC-09 | GET | `/recipes/{recipe_id}/share/` | 레시피를 받을 수 있는 사람 | 필요 | P1 |
+| REC-09 | POST | `/recipes/{recipe_id}/share/` | 레시피를 알림으로 보내기 | 필요 | P1 |
 | RPT-01 | GET | `/reports/daily/` | 오늘의 변화 | 필요 | 제외 (v2) |
 | RPT-02 | GET | `/reports/weekly/` | 주간 리포트 | 필요 | 제외 (v2) |
 | RPT-03 | GET | `/reports/monthly/` | 월간 가계부 | 필요 | 제외 (v2) |
@@ -356,6 +363,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 ```json
 {
   "email": "jongyun@example.com",
+  "email_token": "ImpvbmcuLi4i:1wAbCd:Xy...",
   "password": "fridge1234!",
   "password_confirm": "fridge1234!",
   "nickname": "냉장고지킴이",
@@ -368,6 +376,7 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 | 필드 | 필수 | 규칙 |
 | :--- | :---: | --- |
 | email | O | 이메일 형식, 중복 불가 |
+| email_token | O | 인증번호를 확인하고 받은 토큰 (30분 유효, 같은 이메일로 가입할 때만 사용) |
 | password, password_confirm | O | Django 비밀번호 검증, 두 값 일치 |
 | nickname | O | 2~20자, 중복 불가 |
 | region_code | | `/regions/`의 코드 |
@@ -392,7 +401,30 @@ P1은 경로·주요 파라미터·응답 필드를 정의한 뒤 구현하면�
 
 - 가입 즉시 로그인 상태가 됩니다.
 - 비회원 선택 재료 옮기기: v2에서 제외 ("가입 없이 써 보기" 시작 화면 제외)
-- **Errors**: `400 validation_error` (이메일·닉네임 중복, 비밀번호 규칙·불일치)
+- **Errors**: `400 validation_error` (이메일·닉네임 중복, 이메일 인증 안 함(`fields.email`), 비밀번호 규칙·불일치)
+
+#### `POST /auth/email/send-code/`: 이메일 인증번호 보내기 (AUTH-01)
+
+**Request**: `{ "email": "jongyun@example.com" }`
+
+**Response `200`**
+
+```json
+{ "expires_in": 300, "resend_after": 60, "is_console": false }
+```
+
+- 6자리 번호를 메일로 보냅니다. 다시 보내면 이전 번호는 쓸 수 없습니다.
+- `is_console`: 메일 설정(`EMAIL_HOST_USER`·`EMAIL_HOST_PASSWORD`)이 없어서 백엔드 터미널에 번호를 출력했으면 `true` (개발용)
+- **Errors**: `400 validation_error` (형식, 이미 가입한 이메일), `429 too_many_requests` (같은 이메일은 1분에 한 번, 같은 IP는 1시간에 20번), `502 external_api_error` (메일 보내기 실패, 바로 다시 요청 가능)
+
+#### `POST /auth/email/verify-code/`: 이메일 인증번호 확인 (AUTH-01)
+
+**Request**: `{ "email": "jongyun@example.com", "code": "048213" }`
+
+**Response `200`**: `{ "email_token": "ImpvbmcuLi4i:1wAbCd:Xy..." }`
+
+- 번호는 5분 동안 쓸 수 있고, 한 번 확인하면 다시 쓸 수 없습니다.
+- **Errors**: `400 validation_error` (`fields.code`: 번호 틀림, 만료, 5번 넘게 틀림)
 
 #### `GET /auth/check-email/?email=` · `GET /auth/check-nickname/?nickname=`: 중복 확인 (AUTH-01)
 
@@ -1414,7 +1446,10 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | :--- | --- | --- |
 | `PATCH /users/me/` | nickname, profile_image_path(`purpose=profile` 업로드 결과, 빈 문자열이면 사진 삭제), bio, household_size, preferred_cuisines, region_code, is_public 중 바꿀 값만 (하나도 없으면 `400`). region_code·household_size는 null이면 비움. "탈퇴한 사용자"로 시작하는 닉네임은 사용 불가 | 내 정보 (비공개 → 공개 전환 시 대기 중인 팔로우 요청 자동 승인, `auto_accepted_cnt` 포함) |
 | `POST /users/me/password/` | current_password, new_password, new_password_confirm | `204`, 이 계정의 모든 refresh 블랙리스트 (모든 기기에서 다시 로그인, 이미 발급된 access는 만료될 때까지 유효) / `400` (현재 비밀번호 불일치, 새 비밀번호 규칙·확인 불일치) |
-| `POST /users/me/withdraw/` | password | `204`, 이 계정의 모든 refresh 블랙리스트 / `400` (비밀번호 불일치) |
+| `GET /auth/social/` | — | results: provider, authorize_url (키가 있는 서비스만, 화면이 뒤에 `&state=`를 붙임) |
+| `POST /auth/social/{provider}/` | code, state | 가입한 사람: is_new=false + 로그인 응답 / 처음: is_new=true, signup_token(10분) / `404` 모르는 서비스, `403` 막힌 계정, `502` 외부 서비스 실패 |
+| `POST /auth/social/signup/` | signup_token, nickname, region_code(선택) | `201` 로그인 응답 / `400` 닉네임 중복, `409` 토큰 만료·이미 가입 |
+| `POST /users/me/withdraw/` | password (소셜로 가입한 계정은 보내지 않음) | `204`, 이 계정의 모든 refresh 블랙리스트 / `400` (비밀번호 불일치) |
 | `GET /users/{user_id}/` | — | id, nickname, profile_image_url, bio, region, is_public, is_withdrawn, can_view(비공개·비승인이면 false), this_week_score(can_view = false면 null), badges[{code, name, icon, count}](can_view = false면 빈 배열), follower_cnt, following_cnt, follow_status, is_me |
 | `GET /users/{user_id}/posts/` | board=`feed`(기본)/`share`, cursor | 피드 카드 또는 나눔 목록 항목 (can_view = false면 feed는 빈 목록, 나눔 글은 그대로 보임) |
 
@@ -1451,6 +1486,8 @@ multipart로 `image`와 `purpose`를 보냅니다.
 | `POST /recommendations/` (trigger=`ingredient`) | item_id | 추천 응답과 같음 / 후보 없으면 recipes = [] |
 | `GET /recipes/` | q, dish_type, source=`all`/`public`/`user`(최근에 올린 것 먼저)/`favorite`(내가 좋아요를 누른 레시피), sort=`relevance`/`owned_ratio`/`owned_cnt`, page | recipe_id, recipe_name, image_url, dish_type, source, owned_cnt, total_cnt, like_cnt, is_liked (비공개 계정이 공유한 레시피는 본인과 승인된 팔로워에게만) |
 | `POST /recipes/{recipe_id}/like/` · `DELETE` | — | is_liked, like_cnt (여러 번 보내도 결과가 같음) / 없거나 삭제된 레시피 `404`, 비공개 계정의 레시피 `403` |
+| `GET /recipes/{recipe_id}/share/` | — | results: id, nickname, profile_image_url, is_sent (나를 팔로우하는 사람, 닉네임순) / 없거나 삭제된 레시피 `404`, 볼 수 없는 레시피 `403` |
+| `POST /recipes/{recipe_id}/share/` | user_ids (1~20명) | sent_cnt (새로 보낸 사람 수, 이미 보낸 사람은 세지 않음) / 팔로워가 아닌 사람이 섞이면 `400`, 아무에게도 보내지 않음 |
 
 - `GET /recipes/` (v2, P0): 인증 `선택`, 메인(첫 화면)이자 비회원 기본 화면(레시피 목록)
   - `q`: 메뉴명 포함 또는 유사도 0.3 이상, 재료명 일치, 재료 그룹명 일치 중 하나면 찾음. 띄어 쓴 검색어는 단어마다 찾아 모두 맞는 레시피만
@@ -1645,7 +1682,7 @@ multipart로 `image`와 `purpose`를 보냅니다.
 
 - 삭제한 알림은 행을 남기고 `is_deleted`로 숨깁니다. (행을 지우면 `dedup_key`가 사라져 같은 알림이 다시 생김) 안 읽은 알림이면 읽음 처리도 함께 합니다.
 
-- `notif_type`: comment, reply, reaction, follow, follow_request, follow_accepted, trade_status, badge_earned, chat_message (`expiring_summary`·`expiry_check`·`weekly_report`는 v2 제외)
+- `notif_type`: comment, reply, reaction, follow, follow_request, follow_accepted, trade_status, badge_earned, chat_message, recipe_shared (`expiring_summary`·`expiry_check`·`weekly_report`는 v2 제외)
 - 프론트는 `target.type`·`target.id`로 이동 경로를 정하고, `exists = false`면 "삭제된 콘텐츠예요"를 안내합니다. (`follow_request`는 받은 요청 목록으로 이동)
 
 ### 3.8 장보기 메모 (REC-08, v2 신규)

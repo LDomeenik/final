@@ -10,7 +10,11 @@ from rest_framework.response import Response
 from common.pagination import ApiCursorPagination
 
 from .models import Notification
-from .serializers import NotificationSerializer, get_existing_post_ids
+from .serializers import (
+    NotificationSerializer,
+    get_existing_post_ids,
+    get_existing_recipe_ids,
+)
 from .services import get_notifications, hide_notifications, mark_as_read
 
 
@@ -38,7 +42,11 @@ def notification_list(request):
     notifications = get_notifications(request.user).select_related("actor")
     page = paginator.paginate_queryset(notifications, request)
 
-    context = {"request": request, "existing_post_ids": get_existing_post_ids(page)}
+    context = {
+        "request": request,
+        "existing_post_ids": get_existing_post_ids(page),
+        "existing_recipe_ids": get_existing_recipe_ids(page),
+    }
     serializer = NotificationSerializer(page, many=True, context=context)
     return paginator.get_paginated_response(serializer.data)
 

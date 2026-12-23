@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import Follow, Region, User
+from .models import Follow, Region, SocialAccount, User
 
 
 # 시·군·구 관리 화면
@@ -80,3 +80,17 @@ class FollowAdmin(admin.ModelAdmin):
     search_fields = ("follower__nickname", "following__nickname")
     list_select_related = ("follower", "following")
     raw_id_fields = ("follower", "following")
+
+
+# 소셜 계정 연결 화면
+@admin.register(SocialAccount)
+class SocialAccountAdmin(admin.ModelAdmin):
+    """
+    어느 사용자가 어느 서비스로 가입했는지 조회합니다.
+    """
+
+    list_display = ("social_account_id", "user", "provider", "created_at")
+    list_filter = ("provider",)
+    search_fields = ("user__nickname",)
+    list_select_related = ("user",)
+    raw_id_fields = ("user",)
