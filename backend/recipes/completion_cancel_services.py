@@ -19,6 +19,7 @@ from scores.badge_services import revoke_badges, summarize_awarded
 from scores.models import ScoreEvent, WeeklyScore
 from scores.services import get_week_start, no_score, reverse_score_events
 
+from .completion_services import get_completion_score_events
 from .models import RecipeCompletion
 
 
@@ -84,6 +85,26 @@ def restore_items(completion):
     return items
 
 
+# 같은 날 다른 요리가 남아 있으면 하루 한 번 받는 요리 완료 점수를 그 요리로 옮김
+def keep_cooked_score(completion, completed_date):
+    """
+    점수는 그대로 두고 출처만 바꿉니다. (그날 요리한 사실은 바뀌지 않으므로 빼지 않음)
+    """
+    other = (
+        RecipeCompletion.objects.filter(
+            user_id=completion.user_id,
+            cancelled_at__isnull=True,
+            created_at__date=completed_date,
+        )
+        .order_by("created_at")
+        .first()
+    )
+    if other is not None:
+        ScoreEvent.objects.filter(completion=completion, reverted_score_event__isnull=True).update(
+            completion=other
+        )
+
+
 # 요리 완료 취소 (하나의 트랜잭션, 하나라도 안 되면 전부 그대로)
 @transaction.atomic
 def cancel_completion(user, completion_id, delete_posts=False, now=None):
@@ -128,7 +149,7 @@ def cancel_completion(user, completion_id, delete_posts=False, now=None):
 
     items = restore_items(completion)
 
-    # 점수와 뱃지 (주간 점수 행이 없으면 받은 점수도 뱃지도 없음 → 행을 새로 만들지 않음)
+    # 점수와 뱃지 (주간 점수 행이 없으면 받은 점수도 없음 → 행을 새로 만들지 않음)
     completed_date = timezone.localdate(completion.created_at)
     weekly = (
         WeeklyScore.objects.select_for_update()
@@ -140,11 +161,14 @@ def cancel_completion(user, completion_id, delete_posts=False, now=None):
         if weekly.is_finalized:
             raise RevertNotAllowed("점수가 확정된 주의 요리는 취소할 수 없어요.")
         before = weekly.current_score
-        cook_delta = reverse_score_events(
-            weekly, list(ScoreEvent.objects.filter(inventory_event__completion=completion))
-        )
-        badges = revoke_badges(user, weekly)
+        keep_cooked_score(completion, completed_date)
+        events = get_completion_score_events(completion).filter(reverted_score_event__isnull=True)
+        cook_delta = reverse_score_events(weekly, list(events))
+        badges = revoke_badges(user, get_week_start(completed_date), weekly)
         delta = weekly.current_score - before
+    else:
+        # 점수 집계 시간에 한 요리처럼 점수는 없어도 뱃지는 받았을 수 있음
+        badges = revoke_badges(user, get_week_start(completed_date), None)
 
     post_rows = []
     for post in posts:

@@ -350,9 +350,9 @@ class TradeStatusTests(ShareTestBase):
         self.change_status(post, "done")
         for trade_status in ["done", "open"]:
             self.assertEqual(self.change_status(post, trade_status).status_code, 409)
-        # 나눔 점수와 첫 나눔 뱃지 보너스가 한 번씩
+        # 첫 나눔 뱃지에는 점수가 없음
         codes = ScoreEvent.objects.values_list("rule__code", flat=True)
-        self.assertEqual(sorted(codes), ["badge_bonus", "shared_done"])
+        self.assertEqual(sorted(codes), ["shared_done"])
 
     def test_재고가_먼저_처리됐으면_점수_없이_완료됨(self):
         item = self.make_item(status="used_up")

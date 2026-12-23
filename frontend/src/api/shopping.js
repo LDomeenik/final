@@ -20,7 +20,7 @@ export async function createShoppingMemo(body) {
   return data
 }
 
-// PATCH /shopping-memos/{id}/ -> 메모 (샀음 표시·해제)
+// PATCH /shopping-memos/{id}/ -> 메모와 badges_earned (샀음 표시·해제)
 export async function updateShoppingMemo(memoId, isDone) {
   const { data } = await client.patch(`/shopping-memos/${memoId}/`, { is_done: isDone })
   return data

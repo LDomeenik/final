@@ -41,8 +41,9 @@ class WeeklyScoreAdmin(admin.ModelAdmin):
 # 뱃지 (조건 값·보너스 조정, ADM-04)
 @admin.register(Badge)
 class BadgeAdmin(admin.ModelAdmin):
-    list_display = ("code", "name", "badge_type", "params", "bonus_points", "is_active")
+    list_display = ("code", "name", "category", "badge_type", "params", "bonus_points", "is_active")
     list_editable = ("bonus_points", "is_active")
+    list_filter = ("category",)
 
     # 판정 로직이 코드와 연결되어 있어서 여기서 만들거나 지우지 않음
     def has_add_permission(self, request):

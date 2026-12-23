@@ -62,7 +62,7 @@ class CancelItemAndScoreTests(CancelTestBase):
         tofu = self.make_item(self.tofu, date(2026, 12, 10))
         onion = self.make_item(self.onion, date(2026, 12, 20))
         result = self.cook("2026-12-23 12:00", self.tofu, self.onion)
-        self.assertEqual((result["score"]["delta"], self.score()), (5, 55))
+        self.assertEqual((result["score"]["delta"], self.score()), (7, 57))
 
         response = self.cancel(result["completion_id"])
 
@@ -72,7 +72,7 @@ class CancelItemAndScoreTests(CancelTestBase):
             [(row["ingredient_name"], row["purchase_date"]) for row in data["restored_items"]],
             [("두부", "2026-12-10"), ("양파", "2026-12-20")],
         )
-        self.assertEqual((data["score"]["delta"], data["score"]["current_score"]), (-5, 50))
+        self.assertEqual((data["score"]["delta"], data["score"]["current_score"]), (-7, 50))
         for item in (tofu, onion):
             item.refresh_from_db()
             self.assertEqual(item.status, InventoryItem.Status.ACTIVE)
@@ -81,7 +81,9 @@ class CancelItemAndScoreTests(CancelTestBase):
         reverted = InventoryEvent.objects.filter(event_type="reverted")
         self.assertEqual({event.effective_date for event in reverted}, {date(2026, 12, 23)})
         self.assertEqual(reverted.count(), 2)
-        self.assertEqual(sorted(ScoreEvent.objects.values_list("delta", flat=True)), [-3, -2, 2, 3])
+        self.assertEqual(
+            sorted(ScoreEvent.objects.values_list("delta", flat=True)), [-3, -2, -2, 2, 2, 3]
+        )
         self.assertEqual(self.score(), 50)
 
     # 다음 날 취소해도 점수는 요리한 날짜에서 빠짐
@@ -89,21 +91,23 @@ class CancelItemAndScoreTests(CancelTestBase):
         self.make_item(self.tofu, date(2026, 12, 10))
         result = self.cook("2026-12-22 18:00", self.tofu)
         self.cancel(result["completion_id"], "2026-12-23 09:00")
-        event = ScoreEvent.objects.get(delta__lt=0)
-        self.assertEqual((event.effective_date, event.week_start), (date(2026, 12, 22), MONDAY))
-        self.assertTrue(event.reason_text.startswith("취소: "))
+        events = ScoreEvent.objects.filter(delta__lt=0)
+        self.assertEqual(len(events), 2)
+        for event in events:
+            self.assertEqual((event.effective_date, event.week_start), (date(2026, 12, 22), MONDAY))
+            self.assertTrue(event.reason_text.startswith("취소: "))
 
     # 같은 재고를 하루에 두 번 완료·취소해도 점수 기록의 유니크 제약에 걸리지 않음
     def test_같은_재료로_두_번_완료하고_취소(self):
         self.make_item(self.tofu, date(2026, 12, 10))
         for hour in (12, 14):
             result = self.cook(f"2026-12-23 {hour}:00", self.tofu)
-            self.assertEqual(result["score"]["delta"], 3)
+            self.assertEqual(result["score"]["delta"], 5)
             response = self.cancel(result["completion_id"], f"2026-12-23 {hour}:30")
             self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(self.score(), 50)
 
-    # 취소한 가점은 하루 상한(20점)에서 빠져서, 다시 요리하면 점수를 받을 수 있음
+    # 취소한 가점은 하루 상한에서 빠져서, 다시 요리하면 점수를 받을 수 있음
     def test_취소한_점수는_하루_상한에서_빠짐(self):
         self.make_item(self.tofu, date(2026, 12, 10))
         self.make_item(self.onion, date(2026, 12, 20))
@@ -113,12 +117,31 @@ class CancelItemAndScoreTests(CancelTestBase):
             second = self.cook("2026-12-23 14:00", self.tofu)
         self.assertEqual(second["score"]["delta"], 3)
 
-    # 점수가 없던 완료는 주간 점수 행을 새로 만들지 않음 (랭킹에 끼어들지 않게)
     def test_재료_없이_완료한_것도_취소(self):
         result = self.cook("2026-12-23 12:00")
         response = self.cancel(result["completion_id"])
+        self.assertEqual(response.json()["score"]["delta"], -2)
+        self.assertEqual(self.score(), 50)
+
+    # 점수가 없던 완료는 주간 점수 행을 새로 만들지 않음 (랭킹에 끼어들지 않게)
+    def test_집계_시간에_한_요리도_취소하고_뱃지는_회수(self):
+        result = self.cook("2026-12-21 03:00")
+        with time_machine.travel("2026-12-21 06:00 +0900", tick=False):
+            self.assertEqual([badge.code for badge in award_badges(self.user)], ["first_cook"])
+        response = self.cancel(result["completion_id"], "2026-12-21 07:00")
         self.assertEqual(response.json()["score"]["delta"], 0)
         self.assertFalse(WeeklyScore.objects.exists())
+        self.assertFalse(UserBadge.objects.exists())
+
+    # 하루 한 번 받는 요리 점수: 그날 다른 요리가 남아 있으면 유지, 마지막 요리까지 취소하면 빠짐
+    def test_같은_날_다른_요리가_있으면_요리_점수는_유지(self):
+        first = self.cook("2026-12-23 12:00")
+        second = self.cook("2026-12-23 12:30")
+        self.assertEqual((first["score"]["delta"], second["score"]["delta"]), (2, 0))
+        response = self.cancel(first["completion_id"])
+        self.assertEqual((response.json()["score"]["delta"], self.score()), (0, 52))
+        response = self.cancel(second["completion_id"])
+        self.assertEqual((response.json()["score"]["delta"], self.score()), (-2, 50))
 
 
 # 취소한 요리는 어디에서도 세지 않음
@@ -166,28 +189,51 @@ class CancelBadgeTests(CancelTestBase):
     def test_이_요리로_받은_뱃지와_보너스와_알림이_사라짐(self):
         result = self.cook_four_days()
         self.assertEqual([b["code"] for b in result["badges_earned"]], ["weekly_cooked_days"])
-        self.assertEqual(self.score(), 53)
+        self.assertEqual(self.score(), 61)  # 요리 4일 +8, 뱃지 +3
 
         data = self.cancel(result["completion_id"], "2026-12-24 20:00").json()
 
         self.assertEqual([b["code"] for b in data["badges_revoked"]], ["weekly_cooked_days"])
-        self.assertEqual(data["score"]["delta"], -3)
-        self.assertEqual(self.score(), 50)
-        self.assertFalse(UserBadge.objects.exists())
-        self.assertFalse(Notification.objects.filter(notif_type="badge_earned").exists())
+        self.assertEqual(data["score"]["delta"], -5)
+        self.assertEqual(self.score(), 56)
+        badges = UserBadge.objects.filter(badge__code="weekly_cooked_days")
+        self.assertFalse(badges.exists())
+        self.assertEqual(Notification.objects.filter(notif_type="badge_earned").count(), 1)
 
         # 다시 요리하면 뱃지와 알림을 다시 받음
         again = self.cook("2026-12-24 21:00")
         self.assertEqual([b["code"] for b in again["badges_earned"]], ["weekly_cooked_days"])
-        self.assertEqual(Notification.objects.filter(notif_type="badge_earned").count(), 1)
-        self.assertEqual(self.score(), 53)
+        self.assertEqual(Notification.objects.filter(notif_type="badge_earned").count(), 2)
+        self.assertEqual(self.score(), 61)
 
     def test_다른_요리로도_조건을_채우면_그대로(self):
         self.cook_four_days()
         extra = self.cook("2026-12-24 20:00")  # 같은 날 한 번 더 요리
         data = self.cancel(extra["completion_id"], "2026-12-24 21:00").json()
         self.assertEqual(data["badges_revoked"], [])
-        self.assertEqual(self.score(), 53)
+        self.assertEqual(self.score(), 61)
+
+    # 레시피 뱃지는 글에 보이므로, 받게 한 요리를 취소하면 남은 요리에 다시 연결
+    def test_남은_요리로_조건을_채우면_뱃지를_그_요리에_연결(self):
+        fourth = self.cook_four_days()
+        extra = self.cook("2026-12-24 20:00")
+        badge = UserBadge.objects.get(badge__code="weekly_cooked_days")
+        self.assertEqual(badge.completion_id, fourth["completion_id"])
+        self.cancel(fourth["completion_id"], "2026-12-24 21:00")
+        badge.refresh_from_db()
+        self.assertEqual(badge.completion_id, extra["completion_id"])
+
+    # 횟수가 모자라게 되면 누적 뱃지도 회수, 다른 요리로 채우고 있으면 유지
+    def test_요리_누적_뱃지도_다시_판정(self):
+        Badge.objects.filter(code="cook_10").update(params={"count": 2})
+        first = self.cook("2026-12-23 12:00")
+        second = self.cook("2026-12-23 12:10")
+        self.assertEqual([b["code"] for b in second["badges_earned"]], ["cook_10"])
+        data = self.cancel(second["completion_id"]).json()
+        self.assertEqual([b["code"] for b in data["badges_revoked"]], ["cook_10"])
+        data = self.cancel(first["completion_id"]).json()
+        self.assertEqual([b["code"] for b in data["badges_revoked"]], ["first_cook"])
+        self.assertFalse(Notification.objects.filter(notif_type="badge_earned").exists())
 
     # 뱃지를 받게 한 요리가 아니어도, 빠지면 조건이 깨지는 요리면 회수
     def test_먼저_한_요리를_취소해도_조건이_깨지면_회수(self):
@@ -198,7 +244,7 @@ class CancelBadgeTests(CancelTestBase):
         data = self.cancel(third["completion_id"], "2026-12-24 20:00").json()
         self.assertEqual(len(data["badges_revoked"]), 1)
 
-    # 78점 + 요리 3점 = 81점으로 받은 연속 뱃지: 보너스 5점을 빼고 다시 판정해야 회수됨
+    # 76점 + 요리 2점 + 두부 3점 = 81점으로 받은 연속 뱃지: 보너스 5점을 빼고 다시 판정해야 회수됨
     def make_streak(self, score):
         for days in (14, 7):
             WeeklyScore.objects.create(
@@ -207,20 +253,24 @@ class CancelBadgeTests(CancelTestBase):
         WeeklyScore.objects.create(user=self.user, week_start=MONDAY, current_score=score)
         self.make_item(self.tofu, date(2026, 12, 10))
         result = self.cook("2026-12-23 12:00", self.tofu)
-        self.assertEqual([b["code"] for b in result["badges_earned"]], ["streak_80_3weeks"])
+        self.assertEqual(
+            [b["code"] for b in result["badges_earned"]], ["first_cook", "streak_80_3weeks"]
+        )
         return result
 
     def test_연속_뱃지는_자기_보너스를_빼고_판정(self):
-        result = self.make_streak(78)
+        result = self.make_streak(76)
         self.assertEqual(self.score(), 86)
         data = self.cancel(result["completion_id"]).json()
-        self.assertEqual([b["code"] for b in data["badges_revoked"]], ["streak_80_3weeks"])
-        self.assertEqual(self.score(), 78)
+        self.assertEqual(
+            [b["code"] for b in data["badges_revoked"]], ["first_cook", "streak_80_3weeks"]
+        )
+        self.assertEqual(self.score(), 76)
 
     def test_요리를_빼도_80점이면_연속_뱃지_유지(self):
         result = self.make_streak(80)
         data = self.cancel(result["completion_id"]).json()
-        self.assertEqual(data["badges_revoked"], [])
+        self.assertEqual([b["code"] for b in data["badges_revoked"]], ["first_cook"])
         self.assertEqual(self.score(), 85)
 
     # 첫 캡처·첫 나눔은 요리와 관계없는 뱃지
@@ -251,7 +301,7 @@ class CancelPostTests(CancelTestBase):
         response = self.cancel(self.result["completion_id"])
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["error"]["code"], "conflict")
-        self.assertEqual(self.score(), 53)
+        self.assertEqual(self.score(), 55)
         self.assertFalse(Post.objects.filter(is_deleted=True).exists())
 
     def test_확인하면_연결한_글만_삭제(self):
@@ -271,7 +321,7 @@ class CancelPostTests(CancelTestBase):
         [row] = data["deleted_posts"]
         self.assertEqual((row["like_cnt"], row["comment_cnt"]), (1, 1))
 
-        self.assertEqual(self.score(), 53)
+        self.assertEqual(self.score(), 55)
         self.assertFalse(Post.objects.filter(is_deleted=True).exists())
         self.assertFalse(InventoryEvent.objects.filter(event_type="reverted").exists())
         self.assertIsNone(RecipeCompletion.objects.get().cancelled_at)

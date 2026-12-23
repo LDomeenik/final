@@ -9,6 +9,7 @@ from common.uploads import get_image_url, is_own_image
 from ingredients.models import IngredientGroup
 from recipes.serializers import DISH_TYPES
 
+from .badge_tags import BadgeCodesField
 from .serializers import CONTENT_MAX_LENGTH
 
 
@@ -48,6 +49,7 @@ class RecipePostSerializer(serializers.Serializer):
     - image_path: 완성 사진 1장 (글의 대표 사진이면서 레시피 탭의 사진)
     - image_paths: 자유 사진 0~4장
     - content: 하고 싶은 말 (선택)
+    - badge_codes: 태그로 붙일, 내가 받은 뱃지 (선택)
     """
 
     recipe_name = serializers.CharField(max_length=100)
@@ -66,6 +68,7 @@ class RecipePostSerializer(serializers.Serializer):
     content = serializers.CharField(
         required=False, allow_blank=True, default="", max_length=CONTENT_MAX_LENGTH
     )
+    badge_codes = BadgeCodesField()
     ingredients = RecipePostIngredientSerializer(
         many=True,
         min_length=1,

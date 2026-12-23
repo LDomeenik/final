@@ -10,6 +10,7 @@ from rest_framework.test import APIClient
 from accounts.models import Follow
 from ingredients.models import SEASONING_CATEGORY, IngredientGroup
 from recipes.models import Recipe
+from scores.models import Badge, UserBadge
 
 from .models import FeedDetail, Post
 from .test_posts import BragTestBase
@@ -137,6 +138,19 @@ class RecipePostCreateTests(RecipePostTestBase):
                 self.assertIn(field, response.data["error"]["fields"])
         self.assertFalse(Recipe.objects.filter(source="user").exists())
         self.assertFalse(Post.objects.exists())
+
+    def test_뱃지_태그를_붙이고_수정에서_보내지_않으면_그대로(self):
+        UserBadge.objects.create(user=self.user, badge=Badge.objects.get(code="cook_10"))
+        response = self.create(badge_codes=["cook_10"])
+        self.assertEqual(response.status_code, 201)
+        codes = ["first_recipe_post", "cook_10"]  # 이 글로 받은 뱃지는 자동으로
+        self.assertEqual([tag["code"] for tag in response.data["feed"]["badge_tags"]], codes)
+
+        url = f"/api/v1/posts/{response.data['post_id']}/"
+        for changes, expected in (({}, codes), ({"badge_codes": ["cook_10"]}, ["cook_10"])):
+            response = self.client.patch(url, self.make_body(**changes), format="json")
+            tags = [tag["code"] for tag in response.data["feed"]["badge_tags"]]
+            self.assertEqual(tags, expected)
 
     def test_비회원은_401(self):
         response = APIClient().post(reverse("recipe_post_create"), {}, format="json")

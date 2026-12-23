@@ -15,12 +15,19 @@ export async function fetchRegionRanking(params) {
   return data
 }
 
-// GET /badges/ -> 내 뱃지 전체 (못 받은 뱃지도 포함)
-// [{ code, name, description, icon, badge_type, bonus_points, is_earned, earned_count, last_earned_at, progress: { current, target } }]
+// GET /badges/ -> { results: 내 뱃지 전체 (못 받은 뱃지도 포함), equipped: 프로필에 보이는 업적 뱃지 코드 }
+// results: [{ code, name, description, icon, category, badge_type, bonus_points, is_earned, earned_count, last_earned_at, progress: { current, target } }]
+// category: recipe(요리를 연결한 글에 표시) | feature(도감) | achievement(프로필에 붙임)
 // is_earned: 한 번만 받는 뱃지는 받은 적이 있는지, 주마다 받는 뱃지는 이번 주에 받았는지
 export async function fetchBadges() {
   const { data } = await client.get('/badges/')
-  return data.results
+  return data
+}
+
+// PUT /badges/equipped/ -> 프로필에 붙인 뱃지 코드 (받은 업적 뱃지 3개까지, 고른 순서대로)
+export async function equipBadges(codes) {
+  const { data } = await client.put('/badges/equipped/', { codes })
+  return data.equipped
 }
 
 // GET /scores/weekly/ -> 이번 주 점수 요약

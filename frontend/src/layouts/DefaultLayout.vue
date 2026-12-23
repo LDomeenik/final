@@ -1,5 +1,5 @@
 <!--
-  상단 메뉴가 있는 화면들의 공통 틀입니다. (상단 메뉴 + 가운데 정렬된 본문 + 휴대폰 하단 탭)
+  상단 메뉴가 있는 화면들의 공통 틀입니다. (상단 메뉴 + 가운데 정렬된 본문 + 맨 위로 버튼 + 휴대폰 하단 탭)
   레시피·내 재료·커뮤니티·랭킹·알림·마이페이지에서 사용합니다.
 -->
 
@@ -10,6 +10,7 @@
     <main class="content">
       <RouterView />
     </main>
+    <ScrollTopButton />
     <BottomTabs />
   </div>
 </template>
@@ -17,6 +18,7 @@
 <script setup>
 import AppHeader from '@/components/layout/AppHeader.vue'
 import BottomTabs from '@/components/layout/BottomTabs.vue'
+import ScrollTopButton from '@/components/layout/ScrollTopButton.vue'
 </script>
 
 <style scoped>

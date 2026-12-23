@@ -121,6 +121,7 @@ import IngredientSearch from '@/components/fridge/IngredientSearch.vue'
 import ShoppingMemoRow from '@/components/shopping/ShoppingMemoRow.vue'
 import { useShoppingStore } from '@/stores/shopping'
 import { useToastStore } from '@/stores/toast'
+import { earnedBadgeText } from '@/utils/badge'
 
 const shopping = useShoppingStore()
 const toast = useToastStore()
@@ -173,7 +174,10 @@ async function addByName() {
 }
 
 function setDone(memo, isDone) {
-  save(() => shopping.setDone(memo, isDone))
+  save(async () => {
+    const { badges_earned: badges } = await shopping.setDone(memo, isDone)
+    if (badges.length > 0) toast.show(earnedBadgeText(badges).trim(), { type: 'success' })
+  })
 }
 
 function remove(memo) {

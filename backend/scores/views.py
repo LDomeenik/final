@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from common.pagination import ApiCursorPagination
 from common.uploads import get_image_url
 
-from .badge_services import get_badge_list
+from .badge_services import equip_badges, get_badge_list, get_equipped_badges
 from .ranking_services import (
     get_my_rank,
     get_my_status,
@@ -19,7 +19,11 @@ from .ranking_services import (
     get_ranking_week_start,
     get_region_scores,
 )
-from .serializers import RegionRankingQuerySerializer, ScoreEventSerializer
+from .serializers import (
+    EquipBadgesSerializer,
+    RegionRankingQuerySerializer,
+    ScoreEventSerializer,
+)
 from .services import is_settling
 from .weekly_services import get_score_events, get_weekly_summary
 
@@ -92,7 +96,23 @@ def region_ranking(request):
 # 내 뱃지 목록 (SCR-03, 못 받은 뱃지도 진행과 함께)
 @api_view(["GET"])
 def badge_list(request):
-    return Response({"results": get_badge_list(request.user)})
+    return Response(
+        {"results": get_badge_list(request.user), "equipped": equipped_codes(request.user)}
+    )
+
+
+# 프로필에 붙일 업적 뱃지 고르기 (PUT, 고른 목록 전체를 보냄)
+@api_view(["PUT"])
+def badge_equip(request):
+    serializer = EquipBadgesSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    equip_badges(request.user, serializer.validated_data["codes"])
+    return Response({"equipped": equipped_codes(request.user)})
+
+
+# 지금 프로필에 보이는 뱃지 코드 (순서대로)
+def equipped_codes(user):
+    return [badge["code"] for badge in get_equipped_badges(user)]
 
 
 # 이번 주 점수 요약 (SCR-02, 게이지·요일별 점수·최근 기록·요리한 날 진행)

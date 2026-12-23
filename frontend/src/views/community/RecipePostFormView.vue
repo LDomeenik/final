@@ -202,6 +202,9 @@
           </p>
         </div>
 
+        <!-- 7. 뱃지 태그 -->
+        <BadgeTagPicker v-model="badgeCodes" :error="getError('badge_codes')" />
+
         <p v-if="errorMessage" class="alert alert-danger mb-0" role="alert">{{ errorMessage }}</p>
 
         <div class="d-flex align-items-center justify-content-end gap-2">
@@ -223,10 +226,12 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { createRecipePost, fetchPost, updatePost } from '@/api/community'
 import BaseButton from '@/components/common/BaseButton.vue'
+import BadgeTagPicker from '@/components/community/BadgeTagPicker.vue'
 import ImagePicker from '@/components/community/ImagePicker.vue'
 import PostTypeTabs from '@/components/community/PostTypeTabs.vue'
 import IngredientSearch from '@/components/fridge/IngredientSearch.vue'
 import { useToastStore } from '@/stores/toast'
+import { earnedBadgeText } from '@/utils/badge'
 
 const route = useRoute()
 const router = useRouter()
@@ -248,6 +253,7 @@ const ingredients = ref([]) // [{ key, ingredient_name, amount_text, group_id }]
 const steps = ref([makeStep()]) // [{ key, text, images }]
 const freeImages = ref([])
 const content = ref('')
+const badgeCodes = ref([]) // 태그로 붙일 뱃지
 
 const loading = ref(false)
 const loadError = ref('')
@@ -311,6 +317,7 @@ async function loadPost() {
     mainImage.value = post.images.slice(0, 1)
     freeImages.value = post.images.slice(1)
     content.value = post.content
+    badgeCodes.value = post.feed.badge_tags.map((tag) => tag.code)
     for (const row of form.ingredients) {
       ingredients.value.push({ key: nextKey++, ...row })
     }
@@ -395,6 +402,7 @@ function buildBody() {
     image_path: mainImage.value[0].image_path,
     image_paths: imagePaths,
     content: content.value,
+    badge_codes: badgeCodes.value,
     ingredients: ingredientRows,
     steps: stepRows,
   }
@@ -413,7 +421,8 @@ async function submit() {
       toast.show('레시피를 수정했어요', { type: 'success' })
     } else {
       post = await createRecipePost(buildBody())
-      toast.show('레시피를 올렸어요. 레시피 탭에서도 볼 수 있어요', { type: 'success' })
+      const message = '레시피를 올렸어요. 레시피 탭에서도 볼 수 있어요.'
+      toast.show(message + earnedBadgeText(post.badges_earned), { type: 'success' })
     }
     // 뒤로 가기로 작성 화면에 돌아와 두 번 올리지 않게 주소를 바꿔치기
     router.replace({ name: 'post-detail', params: { id: post.post_id } })

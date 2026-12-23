@@ -111,6 +111,7 @@ class FeedListTests(CommunityTestBase):
                 ),
                 "content_preview": "두부조림 완성",
                 "completion_badge": {"use_first_used_cnt": 2},
+                "badge_tags": [],
                 "recipe": {"recipe_id": self.recipe.recipe_id, "recipe_name": "두부조림"},
                 "like_cnt": 0,
                 "comment_cnt": 0,
@@ -203,7 +204,7 @@ class FeedListTests(CommunityTestBase):
     def test_글_수가_늘어도_쿼리_수는_같음(self):
         for number in range(8):
             self.make_post(self.other, minutes=number, completion=self.make_completion(self.other))
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(3):  # 글, 사진, 뱃지 태그
             self.get_feed()
 
     def test_비회원은_401(self):

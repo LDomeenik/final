@@ -19,21 +19,21 @@ export async function fetchPost(id) {
 }
 
 // GET /posts/feed/completions/ -> 자랑 글에 연결할 수 있는 최근 7일의 내 요리 완료 기록 (최신순)
-// [{ completion_id, recipe_id, recipe_name, use_first_used_cnt, created_at }]
+// [{ completion_id, recipe_id, recipe_name, use_first_used_cnt, badge_codes, created_at }] (badge_codes: 그 요리로 받은 뱃지)
 export async function fetchLinkableCompletions() {
   const { data } = await client.get('/posts/feed/completions/')
   return data.results
 }
 
 // POST /posts/feed/brag/ -> 201 게시글 상세
-// body: { content, image_paths, completion_id } (image_paths는 uploadImage가 준 경로 1~5개, completion_id는 선택)
+// body: { content, image_paths, completion_id, badge_codes } (badge_codes는 태그로 붙일 내 뱃지 0~5개, image_paths는 uploadImage가 준 경로 1~5개, completion_id는 선택)
 export async function createBrag(body) {
   const { data } = await client.post('/posts/feed/brag/', body)
   return data
 }
 
 // POST /posts/feed/recipe/ -> 201 게시글 상세 (레시피 탭에도 추가됨)
-// body: { recipe_name, servings, dish_type, image_path, image_paths, content, ingredients, steps }
+// body: { recipe_name, servings, dish_type, image_path, image_paths, content, badge_codes, ingredients, steps }
 // ingredients: [{ ingredient_name, amount_text, group_id }], steps: [{ text, image_path }]
 export async function createRecipePost(body) {
   const { data } = await client.post('/posts/feed/recipe/', body)
@@ -62,7 +62,7 @@ export async function changeTradeStatus(id, tradeStatus) {
 }
 
 // PATCH /posts/{id}/ -> 게시글 상세 (레시피 공유 글은 createRecipePost와 같은 양식 전체를 보냄)
-// body: { content, image_paths } 중 바꿀 값, 나눔 글은 title·share_type·region_code도 (image_paths는 남길 사진까지 포함한 전체 목록)
+// body: { content, image_paths, badge_codes } 중 바꿀 값, 나눔 글은 title·share_type·region_code도 (image_paths는 남길 사진까지 포함한 전체 목록)
 export async function updatePost(id, body) {
   const { data } = await client.patch(`/posts/${id}/`, body)
   return data

@@ -7,6 +7,8 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from scores.badge_services import award_badges, summarize_awarded
+
 from .models import ShoppingMemo
 from .serializers import (
     RebuyGroupSerializer,
@@ -59,4 +61,6 @@ def shopping_memo_detail(request, memo_id):
     serializer = ShoppingMemoUpdateSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     memo = set_memo_done(memo, serializer.validated_data["is_done"])
-    return Response(ShoppingMemoSerializer(memo).data)
+    data = ShoppingMemoSerializer(memo).data
+    data["badges_earned"] = summarize_awarded(award_badges(request.user))
+    return Response(data)

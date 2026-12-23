@@ -12,6 +12,7 @@ from django.test import TestCase
 
 from .models import ScoreEvent, ScoreRule, WeeklyScore
 from .services import (
+    DAILY_BONUS_CAP,
     get_week_start,
     judge_completion_use,
     no_score,
@@ -69,7 +70,7 @@ class RecordScoreTests(TestCase):
         )
 
     def test_상한에_걸리면_남은_만큼만_반영(self):
-        self.add_event(18)
+        self.add_event(DAILY_BONUS_CAP - 2)
 
         result = record_score(self.user, "used_up", 3, "두부 다 씀")
 
@@ -78,7 +79,7 @@ class RecordScoreTests(TestCase):
         self.assertIn("오늘 가점 상한 도달", result["reason"])
 
     def test_상한에_도달했으면_이벤트를_만들지_않음(self):
-        self.add_event(20)
+        self.add_event(DAILY_BONUS_CAP)
 
         result = record_score(self.user, "used_up", 3, "두부 다 씀")
 
@@ -89,7 +90,7 @@ class RecordScoreTests(TestCase):
     def test_감점은_상한과_관계없음(self):
         # v2에서 끈 감점 규칙을 이 테스트에서만 켜서 record_score의 감점 처리 확인
         ScoreRule.objects.filter(code="discarded").update(is_active=True)
-        self.add_event(20)
+        self.add_event(DAILY_BONUS_CAP)
 
         result = record_score(self.user, "discarded", -4, "두부 폐기")
 
@@ -98,14 +99,14 @@ class RecordScoreTests(TestCase):
 
     def test_감점이_있어도_가점_한도는_늘지_않음(self):
         self.add_event(-5)
-        self.add_event(18)
+        self.add_event(DAILY_BONUS_CAP - 2)
 
         result = record_score(self.user, "used_up", 3, "두부 다 씀")
 
         self.assertEqual(result["delta"], 2)
 
     def test_어제_가점은_오늘_상한에_들어가지_않음(self):
-        self.add_event(20, day=date(2026, 12, 10))
+        self.add_event(DAILY_BONUS_CAP, day=date(2026, 12, 10))
 
         result = record_score(self.user, "used_up", 3, "두부 다 씀")
 

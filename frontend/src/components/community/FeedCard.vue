@@ -35,6 +35,7 @@
     >
       {{ post.content_preview }}
     </RouterLink>
+    <BadgeTags :tags="post.badge_tags" class="mb-1" />
     <RouterLink
       v-if="post.recipe"
       :to="{ name: 'recipe-detail', params: { id: post.recipe.recipe_id } }"
@@ -49,6 +50,7 @@
 import { computed } from 'vue'
 
 import AuthorLine from './AuthorLine.vue'
+import BadgeTags from './BadgeTags.vue'
 import CompletionBadge from './CompletionBadge.vue'
 import LikeButton from './LikeButton.vue'
 

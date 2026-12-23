@@ -77,7 +77,10 @@ def create_recipe_post(user, data):
     save_ingredients(recipe, data["ingredients"])
 
     post = Post.objects.create(author=user, board=Post.Board.FEED, content=data["content"])
-    FeedDetail.objects.create(post=post, feed_type=FeedDetail.FeedType.RECIPE, recipe=recipe)
+    detail = FeedDetail.objects.create(
+        post=post, feed_type=FeedDetail.FeedType.RECIPE, recipe=recipe
+    )
+    detail.badges.set(data.get("badge_codes", []))
     save_post_images(post, [data["image_path"], *data["image_paths"]])
     return post
 
@@ -89,7 +92,12 @@ def update_recipe_post(post, recipe, data):
     이미 이 레시피로 요리한 사람의 완료 기록은 그대로 둡니다. (레시피 번호가 바뀌지 않음)
     """
 
-    update_post(post, data["content"], [data["image_path"], *data["image_paths"]])
+    update_post(
+        post,
+        data["content"],
+        [data["image_path"], *data["image_paths"]],
+        data.get("badge_codes"),
+    )
 
     # 바꾼 컬럼만 저장 (is_active 등 다른 값을 덮어쓰지 않도록)
     values = build_recipe_values(data)
