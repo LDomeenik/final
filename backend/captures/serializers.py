@@ -90,7 +90,7 @@ class CaptureConfirmSerializer(serializers.Serializer):
 
     def validate_purchase_date(self, value):
         if value > timezone.localdate():
-            raise serializers.ValidationError("구매일은 오늘 이후로 정할 수 없어요.")
+            raise serializers.ValidationError("구매일은 오늘보다 늦은 날짜로 정할 수 없어요.")
         return value
 
 

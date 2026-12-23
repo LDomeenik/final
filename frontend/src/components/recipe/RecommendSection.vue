@@ -92,9 +92,12 @@
     </div>
 
     <template v-else>
-      <p v-if="useFirstText" class="mb-4">
-        <strong>먼저 쓸 재료</strong> <span class="text-body-secondary">{{ useFirstText }}</span>
-      </p>
+      <div v-if="useFirstText" class="mb-4">
+        <p class="mb-0">
+          <strong>먼저 쓸 재료</strong> <span class="text-body-secondary">{{ useFirstText }}</span>
+        </p>
+        <p class="small text-body-secondary mb-0">오래된 재료는 상태를 확인하고 쓰세요.</p>
+      </div>
 
       <!-- 묶음별 카드 -->
       <div v-for="section in sections" :key="section.key" class="mb-5">

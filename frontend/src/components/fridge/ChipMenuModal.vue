@@ -75,7 +75,8 @@
     </div>
 
     <p class="small text-body-secondary mt-3 mb-0">
-      없음 처리는 알림에서 되돌릴 수 있고, 얼림 표시는 다시 눌러 바꿀 수 있어요.
+      없음 처리는 아래에 뜨는 되돌리기 버튼으로 취소할 수 있고, 얼림 표시는 다시 눌러 바꿀 수
+      있어요.
     </p>
   </BaseModal>
 </template>
