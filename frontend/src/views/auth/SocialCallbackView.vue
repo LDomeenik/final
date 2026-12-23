@@ -2,15 +2,15 @@
   구글·카카오·네이버 로그인 화면에서 돌아오는 화면입니다. (AUTH-06)
   - 가입한 사람: 바로 로그인하고 가려던 화면(없으면 내 재료)으로 이동
   - 처음 온 사람: 닉네임과 활동 지역(선택)을 정하면 가입
-  - 내 재료 화면으로 갈 때는 로그인 화면처럼 냉장고 안으로 들어가는 효과를 보여줌 (utils/fridgeEntrance.js)
+  - 확인하는 동안 로그인 화면을 그대로 띄우고, 내 재료 화면으로 갈 때는 똑같이 냉장고 안으로 들어감
   - 취소했거나 확인에 실패하면 안내와 함께 로그인 화면으로 가는 버튼
 -->
 <template>
-  <!-- 확인하는 중: 냉장고 그림 (꾸밈이라 화면 낭독기는 건너뜀) -->
-  <section v-if="isChecking" ref="picture" class="checking">
-    <img ref="image" :src="fridgeImageUrl" alt="" width="1200" height="1600" />
-    <p class="mb-0" role="status">로그인하는 중이에요.</p>
-  </section>
+  <!-- 확인하는 중 -->
+  <div v-if="isChecking">
+    <p class="visually-hidden" role="status">로그인하는 중이에요.</p>
+    <LoginView ref="loginView" checking />
+  </div>
 
   <section v-else class="min-vh-100 d-flex align-items-center justify-content-center p-4">
     <!-- 처음 온 사람: 가입 -->
@@ -104,17 +104,11 @@ import { nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { socialLogin, socialSignup } from '@/api/auth'
-import fridgeImageUrl from '@/assets/images/fridge-open.webp'
 import BaseButton from '@/components/common/BaseButton.vue'
 import RegionSelect from '@/components/common/RegionSelect.vue'
 import { CUISINES } from '@/utils/cuisines'
-import {
-  createEntranceVideo,
-  isEntranceReady,
-  playEntrance,
-  waitForEntrance,
-} from '@/utils/fridgeEntrance'
 import { finishSocialLogin, PROVIDER_NAMES } from '@/utils/socialLogin'
+import LoginView from '@/views/auth/LoginView.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -123,11 +117,7 @@ const { provider } = route.params
 const isChecking = ref(true)
 const errorMessage = ref('')
 let target = { name: 'fridge' } // 로그인한 뒤 갈 화면
-
-// 냉장고로 들어가는 효과 (내 재료 화면으로 갈 때만)
-const picture = ref(null)
-const image = ref(null)
-let video = null
+const loginView = ref(null)
 
 // 가입 (처음 온 사람만)
 const signupToken = ref(null)
@@ -148,7 +138,6 @@ async function check() {
     if (!started) throw new Error('로그인 요청을 확인하지 못했어요. 다시 로그인해 주세요.')
     if (!code) throw new Error('로그인을 취소했어요.') // 동의하지 않고 돌아오면 code 대신 error가 옴
     if (started.redirect) target = started.redirect
-    if (router.resolve(target).name === 'fridge') video = createEntranceVideo()
 
     signupToken.value = await socialLogin(provider, code, state)
     if (signupToken.value === null) await enter()
@@ -161,10 +150,10 @@ async function check() {
 
 // 로그인이 끝나면 이동
 async function enter() {
-  isChecking.value = true // 가입 칸에서 온 경우 냉장고 그림으로 바꿈
-  await Promise.all([nextTick(), waitForEntrance(video)])
-  if (isEntranceReady(video)) {
-    playEntrance(video, picture.value, image.value, () => router.replace(target))
+  isChecking.value = true // 가입 칸에서 온 경우 로그인 화면으로 바꿈
+  await nextTick()
+  if (router.resolve(target).name === 'fridge') {
+    await loginView.value.enterAfterSocial(() => router.replace(target))
   } else {
     router.replace(target)
   }
@@ -195,22 +184,6 @@ async function submit() {
 </script>
 
 <style scoped>
-.checking {
-  display: grid;
-  min-height: 100vh;
-  align-content: center;
-  justify-items: center;
-  gap: 16px;
-  overflow: hidden;
-  background: var(--color-primary-soft);
-}
-
-/* 그림 비율(가로 3 : 세로 4)을 지키면서 화면 안에 맞춤 */
-.checking img {
-  width: min(80%, 480px, 60vh);
-  height: auto;
-}
-
 .callback-card {
   max-width: 440px;
 }
