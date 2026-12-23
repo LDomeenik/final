@@ -99,7 +99,7 @@ const shelves = computed(() => {
 
 /* 냉장고 안쪽 */
 .room {
-  background: var(--color-bg);
+  background: #faf7f2; /* 흰 재료도 잘 보이게 바탕보다 조금 진하게 */
   box-shadow: inset 0 5px 9px -4px rgb(37 34 30 / 20%);
 }
 
@@ -117,13 +117,9 @@ const shelves = computed(() => {
   border-radius: 4px 4px 4px 20px;
 }
 
-/* 선반: 통이 유리판 위에 놓인 모습 */
+/* 분류 한 칸 */
 .shelf {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 14px 20px 0;
-  border-bottom: 7px solid var(--color-glass);
+  padding: 14px 20px 6px;
 }
 
 /* 선반이 홀수 개면 마지막 선반이 한 줄을 다 씀 */
@@ -139,6 +135,8 @@ const shelves = computed(() => {
   border: 1px solid #d5e6dd; /* 채소 칸의 옅은 테두리 */
   border-radius: 16px;
   background: var(--color-mint);
+
+  --shelf-color: #cfe3d9; /* 채소 칸 바닥 */
 }
 
 /* 서랍 손잡이 */
@@ -160,28 +158,36 @@ const shelves = computed(() => {
   border-radius: 4px 20px 20px 4px;
 }
 
-/* 문 선반: 양념병을 두 개씩 놓고, 줄마다 앞에 투명한 칸막이 */
+/* 문 선반: 양념을 세 개씩 놓고, 남는 자리에도 빈 선반이 이어짐 */
+.door-inside {
+  display: flex;
+  flex-direction: column;
+}
+
 .door-inside :deep(.chips) {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px 0;
-}
-
-.door-inside :deep(.jar) {
   position: relative;
-  padding: 0 7px;
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(3, 1fr);
+  align-content: start;
 }
 
-.door-inside :deep(.jar)::after {
+.door-inside :deep(.chip) {
+  width: 100%;
+}
+
+/* 병이 떨어지지 않게 막는 투명한 칸막이 (선반과 같은 간격으로 반복) */
+.door-inside :deep(.chips)::after {
   position: absolute;
-  right: 0;
-  bottom: -8px;
-  left: 0;
-  height: 32px;
-  border: 1px solid var(--color-border);
-  border-width: 1px 0;
-  background: rgb(255 255 255 / 80%);
+  inset: 0;
+  background: repeating-linear-gradient(
+    transparent 0 66px,
+    #c6dbd1 66px 67px,
+    rgb(214 232 224 / 45%) 67px 88px,
+    transparent 88px 164px
+  );
   content: '';
+  pointer-events: none;
 }
 
 /* 휴대폰 너비: 문을 본체 아래로 */
@@ -223,12 +229,8 @@ const shelves = computed(() => {
   }
 
   .door-inside {
-    padding: 14px 12px 22px;
+    padding: 14px 12px;
     border-radius: 4px 4px 18px 18px;
-  }
-
-  .door-inside :deep(.chips) {
-    grid-template-columns: repeat(3, 1fr);
   }
 }
 </style>

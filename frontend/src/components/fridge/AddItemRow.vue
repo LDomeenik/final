@@ -6,9 +6,9 @@
 
 <template>
   <div class="add-item-row">
-    <!-- 재료: 아이콘 + 그룹 이름 + 분류 -->
+    <!-- 재료: 그림 + 그룹 이름 + 분류 -->
     <div class="add-item-row__ingredient">
-      <IngredientIcon :name="row.group.group_name" :icon="row.group.icon" size="sm" />
+      <IngredientIcon :name="row.group.group_name" size="sm" />
       <div>
         <p class="add-item-row__name">{{ row.group.group_name }}</p>
         <p class="add-item-row__group">{{ row.group.category }}</p>

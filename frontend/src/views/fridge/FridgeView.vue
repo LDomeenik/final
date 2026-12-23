@@ -50,7 +50,7 @@
     <template v-else>
       <FridgeCabinet :frozen-chips="frozenChips" :sections="sections" @select="onSelectChip" />
       <p class="small text-body-secondary mt-4 mb-0">
-        넣은 지 오래된 재료부터 보여 줘요. 점선은 최근에 다 쓴 재료이고, 누르면 다시 넣어요.<br />
+        넣은 지 오래된 재료부터 보여 줘요. 흐린 그림은 최근에 다 쓴 재료이고, 누르면 다시 넣어요.<br />
         먼저 쓸 재료는 넣은 날짜와 재료마다 다른 보관 기간을 함께 보고 골라요.
       </p>
     </template>

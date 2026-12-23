@@ -156,7 +156,6 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { addCaptureItems, confirmCapture, fetchCapture, retryCapture } from '@/api/captures'
-import { searchIngredientGroups } from '@/api/ingredients'
 import { revertEvents } from '@/api/inventory'
 import CaptureItemRow from '@/components/capture/CaptureItemRow.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
@@ -164,7 +163,6 @@ import BaseModal from '@/components/common/BaseModal.vue'
 import MiniFridge from '@/components/fridge/MiniFridge.vue'
 import { useToastStore } from '@/stores/toast'
 import { earnedBadgeText } from '@/utils/badge'
-import { lidColor } from '@/utils/chips'
 import { todayString } from '@/utils/format'
 
 const PLATFORM_LABELS = {
@@ -226,8 +224,7 @@ const saveLabel = computed(() => {
   return count > 0 ? `재료 ${count}개 넣기` : '넣을 재료 없이 마치기'
 })
 
-// 작은 냉장고에 보여 줄 재료 (같은 재료를 여러 개 사도 통은 하나)
-const categoryByName = ref({}) // { 재료 그룹 이름: 분류 } (뚜껑 색)
+// 작은 냉장고에 보여 줄 재료 (같은 재료를 여러 개 사도 그림은 하나)
 const fridgeItems = computed(() => {
   const freezer = new Map()
   const cold = new Map()
@@ -235,24 +232,12 @@ const fridgeItems = computed(() => {
     if (!row.choice) continue
     const { name } = row.choice
     const room = row.isFrozen ? freezer : cold
-    room.set(name, { key: name, name, lid: lidColor(categoryByName.value[name], row.isFrozen) })
+    room.set(name, { key: name, name })
   }
   return { freezer: [...freezer.values()], cold: [...cold.values()] }
 })
 
-// 캡처 응답에는 재료 분류가 없어서 재료 그룹 목록에서 찾음 (실패하면 뚜껑이 모두 회색)
-async function loadCategories() {
-  try {
-    for (const group of await searchIngredientGroups()) {
-      categoryByName.value[group.group_name] = group.category
-    }
-  } catch {
-    // 뚜껑 색은 꾸밈이라 안내하지 않음
-  }
-}
-
 onMounted(async () => {
-  loadCategories()
   try {
     setCapture(await fetchCapture(captureId))
   } catch (error) {

@@ -35,7 +35,7 @@
         :aria-disabled="isAdded(group)"
         @mousedown.prevent="choose(group)"
       >
-        <IngredientIcon :name="group.group_name" :icon="group.icon" size="sm" />
+        <IngredientIcon :name="group.group_name" size="sm" />
         <span class="ingredient-search__name">{{ group.group_name }}</span>
         <span class="ingredient-search__group">
           {{ isAdded(group) ? '추가됨' : group.category }}
