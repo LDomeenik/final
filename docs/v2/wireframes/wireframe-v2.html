@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>와이어프레임 v2 합의 반영본</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Noto Sans KR","Malgun Gothic",sans-serif;background:#F5F6F2;color:#1c211d;font-size:13px;line-height:1.5}
+section{display:none}
+section:target{display:block}
+.nav{background:#fff;border-bottom:1px solid #e3e6df;height:50px;display:flex;align-items:center;padding:0 34px;gap:24px}
+.nav .logo{color:#1F7A4D;font-weight:700;font-size:16px;margin-right:6px}
+.nav a{color:#555c56;font-size:13px}
+.nav a.on{color:#1c211d;font-weight:700}
+.nav .right{margin-left:auto;color:#555c56}
+.wrap{padding:26px 34px 30px}
+.card{background:#fff;border:1px solid #e6e9e2;border-radius:12px;padding:20px 22px}
+.row{display:flex;gap:16px}
+.label{font-size:12px;color:#555c56}
+h1{font-size:21px;font-weight:700}
+h2{font-size:16px;font-weight:700}
+.muted{color:#6b726c;font-size:12px}
+.btn{display:inline-block;background:#1F7A4D;color:#fff;font-weight:700;border-radius:9px;padding:10px 18px;font-size:13px}
+.btn.line{background:#fff;color:#1F7A4D;border:1px solid #1F7A4D;font-weight:500}
+.chip{display:inline-block;border-radius:999px;padding:5px 13px;font-size:12px;margin:0 5px 6px 0;border:1px solid #d7dbd3;background:#fff;color:#555c56}
+.chip.on{background:#1F7A4D;border-color:#1F7A4D;color:#fff;font-weight:700}
+.chip.soft{background:#eef1ec;border-color:#eef1ec;color:#333a34}
+.bar{height:7px;border-radius:4px;background:#e3e6df;overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%;background:#1F7A4D}
+.input{background:#fff;border:1px solid #e3e6df;border-radius:9px;padding:9px 14px;color:#8b918b;font-size:12px}
+.input b{color:#333a34;font-weight:500;margin-right:8px}
+.grid{display:grid;gap:14px}
+.thumb{background:#dde5db;height:96px;border-radius:11px 11px 0 0}
+.rcard{background:#fff;border:1px solid #e6e9e2;border-radius:12px;overflow:hidden}
+.rcard .body{padding:12px 14px 14px}
+.rcard .t{font-weight:700;font-size:13px}
+.tag{display:inline-block;font-size:11px;border-radius:5px;padding:2px 7px;background:#eef1ec;color:#333a34;margin-right:4px}
+.tag.g{background:#e4f0e9;color:#1F7A4D}
+.note{font-size:11px;color:#8b918b;margin-top:14px;border-top:1px dashed #d7dbd3;padding-top:8px}
+</style>
+</head>
+<body>
+
+<!-- 1. 레시피 기본 화면 -->
+<section id="s1">
+<div class="nav"><span class="logo">냉장고 비우기</span><a class="on">레시피</a><a>내 재료</a><a>커뮤니티</a><a>랭킹</a><span class="right">알림 · 마이</span></div>
+<div class="wrap">
+  <div class="row">
+    <div class="card" style="flex:1">
+      <div class="label">먼저 쓸 재료</div>
+      <h1 style="margin:8px 0 10px">대파랑 두부, 이번 주 안에 써 볼까요?</h1>
+      <span class="chip soft">대파 · 6일째</span><span class="chip soft">두부 · 5일째</span><span class="chip soft">감자 · 4일째</span>
+      <div style="margin-top:10px"><span class="btn">내 재료로 추천받기</span> <span class="muted" style="margin-left:10px">지난번 고른 재료 12개가 미리 체크돼 있어요</span></div>
+    </div>
+    <div class="card" style="width:300px">
+      <div class="label">이번 주 챌린지</div>
+      <div style="font-weight:700;font-size:14px;margin-top:6px">이번 주 요리한 날 4일 채우기</div>
+      <div class="bar"><i style="width:50%"></i></div>
+      <div class="muted">2일 완료 · 2일 남았어요</div>
+      <div style="margin-top:10px;font-size:12px">이번 주 점수 <b>72점</b></div>
+    </div>
+  </div>
+  <div style="display:flex;align-items:center;margin:26px 0 14px"><h2>전체 레시피</h2><div class="input" style="margin-left:auto;width:260px"><b>검색</b>레시피나 재료 이름</div></div>
+  <div><span class="chip on">전체</span><span class="chip">밥</span><span class="chip">국&amp;찌개</span><span class="chip">반찬</span><span class="chip">일품</span><span class="chip">후식</span></div>
+  <div class="grid" style="grid-template-columns:repeat(5,1fr);margin-top:10px">
+    <div class="rcard"><div class="thumb"></div><div class="body"><div class="t">두부조림</div><div class="muted">반찬 · 내 재료 5/5</div></div></div>
+    <div class="rcard"><div class="thumb"></div><div class="body"><div class="t">대파 달걀볶음밥</div><div class="muted">밥 · 내 재료 4/4</div></div></div>
+    <div class="rcard"><div class="thumb"></div><div class="body"><div class="t">애호박전</div><div class="muted">반찬 · 내 재료 3/4</div></div></div>
+    <div class="rcard"><div class="thumb"></div><div class="body"><div class="t">된장찌개</div><div class="muted">국&amp;찌개 · 내 재료 7/7</div></div></div>
+    <div class="rcard"><div class="thumb"></div><div class="body"><div class="t">감자조림</div><div class="muted">반찬 · 내 재료 2/5</div></div></div>
+    <div class="rcard"><div class="thumb"></div><div class="body"><div class="t">김치찌개</div><div class="muted">국&amp;찌개 · 내 재료 3/6</div></div></div>
+    <div class="rcard"><div class="thumb"></div><div class="body"><div class="t">시금치나물</div><div class="muted">반찬 · 내 재료 2/4</div></div></div>
+    <div class="rcard"><div class="thumb"></div><div class="body"><div class="t">닭가슴살 샐러드</div><div class="muted">일품 · 내 재료 1/5</div></div></div>
+  </div>
+  <div class="note">비로그인: 위 두 카드(먼저 쓸 재료·챌린지)와 "내 재료 N/M"은 보이지 않고, 전체 레시피 목록과 검색만 보임</div>
+</div>
+</section>
+
+<!-- 2. 내 재료 칩 확인 -->
+<section id="s2">
+<div class="nav"><span class="logo">냉장고 비우기</span><a>레시피</a><a class="on">내 재료</a><a>커뮤니티</a><a>랭킹</a><span class="right">알림 · 마이</span></div>
+<div class="wrap">
+  <div style="display:flex;align-items:flex-start">
+    <div><h1>지금 냉장고에 있는 재료를 확인해 주세요</h1><div class="muted" style="margin-top:4px">지난번 고른 재료를 미리 체크해 뒀어요. 없어진 재료만 눌러서 빼 주세요.</div></div>
+    <div style="margin-left:auto;display:flex;gap:8px"><span class="btn line">캡처로 재료 체크</span><div class="input" style="width:230px"><b>추가</b>재료 이름 검색</div><span class="btn line">장보기 메모</span></div>
+  </div>
+  <div class="muted" style="margin:14px 0 12px"><span style="display:inline-block;width:9px;height:9px;background:#1F7A4D;border-radius:2px"></span> 있음 &nbsp; <span style="display:inline-block;width:9px;height:9px;border:1px solid #b9beb6;border-radius:2px"></span> 없음 &nbsp;&nbsp; 넣은 지 오래된 순으로 보여 줘요 · ×2는 같은 재료를 두 번 넣었다는 뜻</div>
+  <div class="card" style="margin-bottom:12px"><div style="font-weight:700;margin-bottom:10px">채소·과일</div>
+    <span class="chip on">대파 · 6일째</span><span class="chip on">감자 · 4일째</span><span class="chip on">애호박 · 3일째</span><span class="chip on">양파 · 2일째 ×2</span><span class="chip">당근</span><span class="chip">시금치</span></div>
+  <div class="card" style="margin-bottom:12px"><div style="font-weight:700;margin-bottom:10px">육류</div>
+    <span class="chip">닭가슴살</span><span class="chip">돼지고기</span></div>
+  <div class="card" style="margin-bottom:12px"><div style="font-weight:700;margin-bottom:10px">유제품·계란</div>
+    <span class="chip on">계란 · 2일째</span><span class="chip on">우유 · 1일째</span><span class="chip">모짜렐라치즈</span><span class="chip">치즈</span></div>
+  <div class="card" style="margin-bottom:12px"><div style="font-weight:700;margin-bottom:10px">가공식품</div>
+    <span class="chip on">두부 · 5일째</span></div>
+  <div class="card" style="margin-bottom:14px"><div style="font-weight:700;margin-bottom:10px">소스·양념 <span class="muted" style="font-weight:400">날짜 없이 계속 있음</span></div>
+    <span class="chip on">간장</span><span class="chip on">고추장</span><span class="chip on">고춧가루</span><span class="chip on">된장</span><span class="chip on">참기름</span></div>
+  <div style="background:#1c241e;border-radius:12px;padding:14px 18px;display:flex;align-items:center;color:#fff">
+    <div>있음 <b>12개</b> · 먼저 쓸 재료 <b>3개</b> <span style="color:#b9c2ba;font-size:12px">(대파 · 두부 · 감자)</span></div><span class="btn" style="margin-left:auto">이 재료로 추천받기</span></div>
+  <div class="note">분류 묶음은 재료 그룹 분류 7개 중 칩이 있는 것만 보임 (수산물, 곡류·가루는 칩이 없어 숨김) · 묶음 안 정렬: N일째 큰 순 → 가나다순, 없음 칩은 뒤 · 색 강조 없음</div>
+</div>
+</section>
+
+<!-- 3. 추천 결과 -->
+<section id="s3">
+<div class="nav"><span class="logo">냉장고 비우기</span><a class="on">레시피</a><a>내 재료</a><a>커뮤니티</a><a>랭킹</a><span class="right">알림 · 마이</span></div>
+<div class="wrap">
+  <div style="color:#1F7A4D;font-size:12px;margin-bottom:6px">← 재료 다시 고르기</div>
+  <div style="display:flex;align-items:center"><h1>내 재료 12개로 만들 수 있는 레시피</h1><div class="input" style="margin-left:auto;width:290px"><b>요청</b>예: 매콤한 국물 요리</div></div>
+  <div style="background:#eef1ec;border-radius:10px;padding:12px 16px;margin:18px 0 22px"><b style="margin-right:8px">먼저 쓸 재료</b><span class="chip" style="margin-bottom:0">대파 · 6일째</span><span class="chip" style="margin-bottom:0">두부 · 5일째</span><span class="chip" style="margin-bottom:0">감자 · 4일째</span><span class="muted">이 재료를 쓰는 레시피를 위에 보여 드려요</span></div>
+  <h2 style="margin-bottom:12px">지금 바로 만들 수 있어요 <span class="muted" style="font-weight:400">양념은 빼고 셌어요</span></h2>
+  <div class="grid" style="grid-template-columns:repeat(3,1fr)">
+    <div class="rcard"><div class="thumb" style="height:110px"></div><div class="body"><span class="tag">먼저 쓸 재료 2개</span><span class="tag g">내 재료 5/5</span><div class="t" style="margin-top:8px">두부조림</div><div class="muted">대파와 두부를 한 번에 쓰고, 저녁 반찬으로 좋아요.</div></div></div>
+    <div class="rcard"><div class="thumb" style="height:110px"></div><div class="body"><span class="tag">먼저 쓸 재료 1개</span><span class="tag g">내 재료 4/4</span><div class="t" style="margin-top:8px">대파 달걀볶음밥</div><div class="muted">대파를 넉넉히 쓰고 15분 안에 끝나요.</div></div></div>
+    <div class="rcard"><div class="thumb" style="height:110px"></div><div class="body"><span class="tag">먼저 쓸 재료 3개</span><span class="tag g">내 재료 7/7</span><div class="t" style="margin-top:8px">된장찌개</div><div class="muted">두부·대파·감자를 함께 쓰는 국물 요리예요.</div></div></div>
+  </div>
+  <h2 style="margin:24px 0 12px">하나만 더 있으면 <span class="muted" style="font-weight:400">재료 1개만 사면 만들 수 있어요</span></h2>
+  <div class="grid" style="grid-template-columns:repeat(3,1fr)">
+    <div class="card" style="display:flex;gap:14px;border-style:dashed;padding:16px"><div style="width:56px;height:56px;background:#e9ece6;border-radius:9px"></div><div><div class="t" style="font-weight:700">마파두부</div><div style="font-size:12px;margin:2px 0 8px"><b>다진 돼지고기</b>만 있으면 돼요</div><span class="btn line" style="padding:5px 11px;font-size:12px">장보기 메모에 추가</span></div></div>
+    <div class="card" style="display:flex;gap:14px;border-style:dashed;padding:16px"><div style="width:56px;height:56px;background:#e9ece6;border-radius:9px"></div><div><div class="t" style="font-weight:700">감자채볶음</div><div style="font-size:12px;margin:2px 0 8px"><b>당근</b>만 있으면 돼요</div><span class="btn line" style="padding:5px 11px;font-size:12px">장보기 메모에 추가</span></div></div>
+    <div class="card" style="display:flex;gap:14px;border-style:dashed;padding:16px"><div style="width:56px;height:56px;background:#e9ece6;border-radius:9px"></div><div><div class="t" style="font-weight:700">시금치 된장국</div><div style="font-size:12px;margin:2px 0 8px"><b>시금치</b>만 있으면 돼요</div><span class="btn line" style="padding:5px 11px;font-size:12px">메모에 있어요</span></div></div>
+  </div>
+  <div class="note">색 강조 없음 · "지금 바로"와 "하나만 더"는 양념(소스·양념 분류)을 빼고 셈 · 메모에 이미 있는 재료는 다시 추가되지 않음</div>
+</div>
+</section>
+
+<!-- 4. 요리 완료 -->
+<section id="s4">
+<div class="nav"><span class="logo">냉장고 비우기</span><a class="on">레시피</a><a>내 재료</a><a>커뮤니티</a><a>랭킹</a><span class="right">알림 · 마이</span></div>
+<div class="wrap">
+  <div class="row" style="align-items:flex-start">
+    <div class="card" style="flex:1">
+      <div class="label">된장찌개 요리 완료</div>
+      <h1 style="margin:6px 0 2px">다 쓴 재료만 체크해 주세요</h1>
+      <div class="muted" style="margin-bottom:12px">체크하지 않은 재료는 내 재료에 그대로 남아요.</div>
+      <style>
+      .li{display:flex;align-items:center;border:1px solid #e3e6df;border-radius:10px;padding:11px 14px;margin-bottom:9px}
+      .li.on{border-color:#1F7A4D;background:#f0f6f2}
+      .cb{width:19px;height:19px;border:1px solid #b9beb6;border-radius:4px;margin-right:12px;text-align:center;line-height:17px;color:#fff;font-size:12px}
+      .li.on .cb{background:#1F7A4D;border-color:#1F7A4D}
+      .li b{font-size:13px}.li span{margin-left:auto;font-size:12px;color:#555c56}
+      </style>
+      <div class="li on"><div class="cb">✓</div><b>대파</b><span>6일째 · 다 씀</span></div>
+      <div class="li on"><div class="cb">✓</div><b>두부</b><span>5일째 · 다 씀</span></div>
+      <div class="li"><div class="cb"></div><b>감자</b><span>4일째 · 남아 있음</span></div>
+      <div class="li on"><div class="cb">✓</div><b>양파</b><span>2일째 · 다 씀 · 1건 더 있음</span></div>
+      <div class="li"><div class="cb"></div><b>애호박</b><span>3일째 · 남아 있음</span></div>
+      <div class="li"><div class="cb"></div><b>된장</b><span>양념 · 계속 있음</span></div>
+      <div style="margin-top:6px"><span class="btn">요리 완료 · 3개 다 씀</span></div>
+    </div>
+    <div style="width:300px">
+      <div class="card" style="background:#e4efe8;border-color:#e4efe8;margin-bottom:12px">
+        <div class="label">완료 후 바로 보여 줄 결과</div>
+        <div style="font-size:24px;font-weight:700;color:#14532f;margin:4px 0">+8점</div>
+        <div style="font-size:12px">먼저 쓸 재료 2개 소진 +6 (대파, 두부)<br>다 쓴 재료 1개 +2 (양파)</div>
+      </div>
+      <div class="card" style="margin-bottom:12px">
+        <div class="label">이번 주 챌린지</div>
+        <div style="font-weight:700;margin-top:6px">이번 주 요리한 날 4일 채우기</div>
+        <div class="bar"><i style="width:75%"></i></div>
+        <div class="muted">3일 완료 · 1일 남았어요</div>
+      </div>
+      <div class="card" style="margin-bottom:12px">
+        <div style="font-weight:700;margin-bottom:8px">장보기 메모</div>
+        <span class="chip soft">대파 · 방금 추가</span><span class="chip soft">두부 · 방금 추가</span><span class="chip soft">시금치</span>
+        <div class="muted" style="margin-top:4px">다 쓴 재료는 자동으로 메모에 쌓여요. 양파는 1건 더 있어서 넣지 않았어요.</div>
+      </div>
+      <div class="btn line" style="display:block;text-align:center">피드에 자랑하기</div>
+    </div>
+  </div>
+  <div class="note">레시피 재료 중 내 재료만 보임 · 체크하면 그 재료의 가장 오래된 건 하나만 없음 처리 · 먼저 쓸 재료를 다 쓰면 +3, 그 외 재료는 +2 (겹치지 않음)</div>
+</div>
+</section>
+
+<!-- 5. 랭킹 (신규) -->
+<section id="s5">
+<div class="nav"><span class="logo">냉장고 비우기</span><a>레시피</a><a>내 재료</a><a>커뮤니티</a><a class="on">랭킹</a><span class="right">알림 · 마이</span></div>
+<div class="wrap">
+  <h1>우리 동네 이번 주 랭킹</h1>
+  <div class="muted" style="margin:4px 0 18px">활동 지역이 같은 사용자끼리 이번 주 점수로 순위를 매겨요. 비공개 계정은 순위에 나오지 않아요.</div>
+  <div class="row" style="align-items:flex-start">
+    <div class="card" style="flex:1">
+      <div style="display:flex;align-items:center;margin-bottom:12px"><b>○○시 ○○구</b><span class="muted" style="margin-left:8px">12월 3주 (월~일)</span><span class="chip" style="margin:0 0 0 auto">지난주 보기</span></div>
+      <style>
+      .rk{display:flex;align-items:center;padding:10px 6px;border-top:1px solid #eef0eb;font-size:13px}
+      .rk .n{width:34px;font-weight:700;color:#555c56}
+      .rk .av{width:26px;height:26px;border-radius:50%;background:#dde5db;margin-right:10px}
+      .rk .sc{margin-left:auto;font-weight:700}
+      .rk.me{background:#f0f6f2;border-radius:8px;border-top-color:transparent}
+      </style>
+      <div class="rk"><span class="n">1</span><div class="av"></div>알뜰한냉장고<span class="sc">96점</span></div>
+      <div class="rk"><span class="n">2</span><div class="av"></div>오늘도집밥<span class="sc">91점</span></div>
+      <div class="rk"><span class="n">3</span><div class="av"></div>파송송<span class="sc">88점</span></div>
+      <div class="rk"><span class="n">4</span><div class="av"></div>두부한모<span class="sc">80점</span></div>
+      <div class="rk me"><span class="n">5</span><div class="av"></div>나 (닉네임)<span class="sc">72점</span></div>
+      <div class="rk"><span class="n">6</span><div class="av"></div>계란말이<span class="sc">65점</span></div>
+      <div class="rk"><span class="n">7</span><div class="av"></div>냉털고수<span class="sc">58점</span></div>
+    </div>
+    <div style="width:340px">
+      <div class="card" style="margin-bottom:12px">
+        <div class="label">내 순위</div>
+        <div style="font-size:24px;font-weight:700;margin:2px 0">5위 <span style="font-size:13px;font-weight:400;color:#555c56">/ 23명 · 72점</span></div>
+        <div class="muted">4위까지 8점 남았어요</div>
+      </div>
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:10px">내 뱃지</div>
+        <style>
+        .bd{display:flex;align-items:center;padding:8px 0;border-top:1px solid #eef0eb;font-size:12px}
+        .bd .ic{width:30px;height:30px;border-radius:50%;background:#1F7A4D;margin-right:10px}
+        .bd.off .ic{background:#e3e6df}.bd.off{color:#8b918b}
+        .bd span{margin-left:auto;color:#555c56}
+        </style>
+        <div class="bd"><div class="ic"></div>첫 캡처 등록<span>획득</span></div>
+        <div class="bd"><div class="ic"></div>이번 주 먼저 쓸 재료 모두 소진<span>획득 · +3점</span></div>
+        <div class="bd off"><div class="ic"></div>이번 주 요리한 날 4일<span>3/4일</span></div>
+        <div class="bd off"><div class="ic"></div>3주 연속 80점<span>1/3주</span></div>
+        <div class="bd off"><div class="ic"></div>첫 나눔 완료<span>아직</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="note">신규 화면 (SCR-04 지역 랭킹 + SCR-03 뱃지) · 리포트 메뉴 자리를 대체 · 뱃지는 마이페이지에서도 보임 · 닉네임·점수는 예시 값</div>
+</div>
+</section>
+
+<!-- 6. 장보기 메모 (신규) -->
+<section id="s6">
+<div class="nav"><span class="logo">냉장고 비우기</span><a>레시피</a><a class="on">내 재료</a><a>커뮤니티</a><a>랭킹</a><span class="right">알림 · 마이</span></div>
+<div class="wrap">
+  <div style="color:#1F7A4D;font-size:12px;margin-bottom:6px">← 내 재료로 돌아가기</div>
+  <div style="display:flex;align-items:center;margin-bottom:16px"><div><h1>장보기 메모</h1><div class="muted" style="margin-top:4px">다 쓴 재료는 자동으로 쌓이고, 필요한 재료는 직접 추가할 수 있어요.</div></div><div class="input" style="margin-left:auto;width:290px"><b>추가</b>재료 이름 검색 또는 직접 입력</div></div>
+  <div class="card" style="margin-bottom:12px">
+    <div style="font-weight:700;margin-bottom:10px">살 것 <span class="muted" style="font-weight:400">4개</span></div>
+    <div class="li"><div class="cb"></div><b>대파</b><span>요리 완료에서 자동 추가 · 오늘 &nbsp;&nbsp;삭제</span></div>
+    <div class="li"><div class="cb"></div><b>두부</b><span>요리 완료에서 자동 추가 · 오늘 &nbsp;&nbsp;삭제</span></div>
+    <div class="li"><div class="cb"></div><b>시금치</b><span>"하나만 더 있으면"에서 추가 · 어제 &nbsp;&nbsp;삭제</span></div>
+    <div class="li"><div class="cb"></div><b>키친타월</b><span>직접 입력 · 어제 &nbsp;&nbsp;삭제</span></div>
+  </div>
+  <div class="card">
+    <div style="font-weight:700;margin-bottom:10px">샀어요 <span class="muted" style="font-weight:400">2개</span></div>
+    <div class="li on" style="opacity:.6"><div class="cb">✓</div><b style="text-decoration:line-through">계란</b><span>2일 전</span></div>
+    <div class="li on" style="opacity:.6"><div class="cb">✓</div><b style="text-decoration:line-through">우유</b><span>3일 전</span></div>
+  </div>
+  <div class="note">신규 화면 (REC-08) · 내 재료 화면의 "장보기 메모" 버튼으로 들어옴 · 같은 재료가 "살 것"에 이미 있으면 다시 추가되지 않음 · 체크하면 "샀어요"로 이동</div>
+</div>
+</section>
+
+</body>
+</html>

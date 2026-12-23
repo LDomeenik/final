@@ -1,0 +1,191 @@
+/*
+  * 모든 화면에 공통으로 적용되는 기본 스타일입니다.
+  * 색·글꼴 값은 variables.css에서 바꾸고, 이 파일은 어디에 어떤 변수를 쓸지만 정합니다.
+*/
+
+@import './variables.css';
+@import './effects.css';
+
+/* 크기 계산에 테두리·안쪽 여백 포함 */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* 키보드로 옮긴 요소가 화면 아래에 붙은 바에 가리지 않게 */
+html {
+  scroll-padding-bottom: calc(var(--tabbar-height) + 112px);
+}
+
+/* 페이지 전체 */
+body {
+  margin: 0;
+  background: var(--color-bg); /* 페이지 배경 */
+  color: var(--color-text); /* 기본 글자색 */
+  font-family: var(--font-base); /* 기본 글꼴 */
+  word-break: keep-all; /* 한글을 단어 중간에서 끊지 않음 */
+  overflow-wrap: break-word; /* 띄어쓰기 없이 긴 글자는 칸 안에서 끊음 */
+}
+
+/* 화면 제목 28px, 작은 제목 20px */
+h1,
+h1.h3,
+h1.h4 {
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+  text-wrap: balance; /* 두 줄이 되면 길이를 비슷하게 */
+}
+
+h2,
+h2.h5 {
+  font-size: 1.25rem;
+  letter-spacing: -0.015em;
+}
+
+/* 링크 */
+a {
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--color-primary-dark);
+}
+
+/* 버튼: 서비스 글꼴 사용, 손가락 커서 */
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+button,
+a {
+  touch-action: manipulation; /* 두 번 눌러 확대를 막아 바로 반응하게 */
+}
+
+/* 키보드로 옮겨 다닐 때 지금 위치를 분명하게 */
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+.btn:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* 화면 아래에 붙는 바: 가장 중요한 버튼 자리 (휴대폰에서는 하단 탭 바로 위) */
+.bottom-bar {
+  position: fixed;
+  right: 0;
+  bottom: var(--tabbar-height);
+  left: 0;
+  z-index: 100;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+/* 한 줄로 늘어놓은 탭·필터: 좁은 화면에서는 줄을 바꾸지 않고 옆으로 밀어서 봄 */
+.scroll-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin-right: calc(var(--content-padding-x) * -1);
+  margin-left: calc(var(--content-padding-x) * -1);
+  padding: 3px var(--content-padding-x); /* 위아래는 키보드 테두리 자리 */
+  scrollbar-width: none;
+}
+
+.scroll-row > * {
+  flex-shrink: 0;
+}
+
+/* 커뮤니티: 헤더를 고정해서 스크롤할 때 글만 움직이게 함 */
+html:has(.community-layout) {
+  scroll-padding-top: calc(var(--header-height) + 16px);
+}
+
+.layout:has(.community-layout) > header {
+  position: sticky;
+  z-index: 101; /* 하단 탭보다 위 (펼친 알림 목록이 가리지 않게) */
+  top: 0;
+}
+
+/* 커뮤니티: 넓은 화면에서는 왼쪽 메뉴 + 내용 (피드는 오른쪽 동네 소식까지 세 칸) */
+@media (min-width: 992px) {
+  .community-layout {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 48px;
+  }
+
+  .community-layout.has-aside {
+    grid-template-columns: 200px minmax(0, 1fr) 280px;
+  }
+}
+
+/* 화면 끝의 저장·취소 버튼 묶음: 넓은 화면에서는 내용 아래, 휴대폰에서는 화면 아래에 붙음 */
+.action-panel {
+  display: grid;
+  gap: 8px;
+}
+
+/* 로그인할 때 냉장고 안으로 들어가는 효과 (utils/fridgeEntrance.js) */
+.fridge-entrance {
+  position: fixed;
+  inset: 0;
+  z-index: 2000; /* 모든 화면 요소 위 */
+  overflow: hidden;
+  background: var(--color-primary-soft);
+}
+
+.fridge-entrance.is-covered {
+  background: var(--color-bg);
+}
+
+.fridge-entrance video {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* 휴대폰 너비 */
+@media (max-width: 767.98px) {
+  h1,
+  h1.h3,
+  h1.h4 {
+    font-size: 1.5rem;
+  }
+
+  .action-panel {
+    position: fixed;
+    right: 0;
+    bottom: var(--tabbar-height);
+    left: 0;
+    z-index: 100;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 10px 20px;
+    border-top: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  /* 안내 문구는 버튼 위 한 줄 */
+  .action-panel > p {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 기기에서 움직임 줄이기를 켠 경우 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
