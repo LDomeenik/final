@@ -5,6 +5,7 @@
 from django.contrib.auth import get_user_model
 from django.core.files.storage import default_storage
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.services import withdraw_user
@@ -373,6 +374,9 @@ class ChatListTests(ChatTestBase):
         self.send_ok(second, self.stranger, "저도요")
         self.send_ok(first, content="마지막")
 
+        # 메시지 시각이 똑같이 찍혀도 순서가 바뀌지 않음
+        ChatRoom.objects.update(last_message_at=timezone.now())
+
         rows = self.list_rooms(self.other)
         self.assertEqual([rows[0]["room_id"], rows[1]["room_id"]], [first, second])
         self.assertEqual(rows[0]["last_message"]["content"], "마지막")
@@ -388,6 +392,50 @@ class ChatListTests(ChatTestBase):
         self.send_ok(self.make_room(self.stranger), self.stranger)
         with self.assertNumQueries(3):
             client.get(reverse("chat_list"))
+
+
+class ChatDeleteRoomTests(ChatTestBase):
+    def delete_room(self, room_id, user=None):
+        return self.client_of(user or self.user).delete(reverse("chat_detail", args=[room_id]))
+
+    def test_내_화면에서만_사라지고_새_메시지부터_다시_보임(self):
+        room_id = self.make_room()
+        self.send_ok(room_id, content="지난 대화")
+        self.send_ok(room_id, self.other, "안 읽은 메시지")
+
+        self.assertEqual(self.delete_room(room_id).status_code, 204)
+
+        self.assertEqual(self.list_rooms(), [])
+        self.assertEqual(self.messages(room_id).data["results"], [])
+        self.assertFalse(Notification.objects.filter(recipient=self.user, is_read=False).exists())
+        # 상대에게는 그대로 남음
+        self.assertEqual(len(self.list_rooms(self.other)), 1)
+        self.assertEqual(len(self.messages(room_id, self.other).data["results"]), 2)
+
+        self.send_ok(room_id, self.other, "새 메시지")
+        rows = self.list_rooms()
+        self.assertEqual(rows[0]["last_message"]["content"], "새 메시지")
+        self.assertEqual(rows[0]["unread_cnt"], 1)
+        results = self.messages(room_id).data["results"]
+        self.assertEqual(len(results), 1)
+        # 이전 메시지 보기로도 지운 대화는 나오지 않음
+        before = self.messages(room_id, before=results[0]["message_id"]).data
+        self.assertEqual((before["results"], before["has_more"]), ([], False))
+
+    def test_글쓴이가_지워도_채팅을_건_사람에게는_남음(self):
+        room_id = self.make_room()
+        self.send_ok(room_id)
+
+        self.delete_room(room_id, self.other)
+
+        self.assertEqual(self.list_rooms(self.other), [])
+        self.assertEqual(len(self.list_rooms()), 1)
+
+    def test_메시지가_없는_방도_지울_수_있고_남의_방은_404(self):
+        room_id = self.make_room()
+
+        self.assertEqual(self.delete_room(room_id, self.stranger).status_code, 404)
+        self.assertEqual(self.delete_room(room_id).status_code, 204)
 
 
 class ChatNotificationTests(ChatTestBase):

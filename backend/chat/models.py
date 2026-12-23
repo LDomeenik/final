@@ -15,6 +15,9 @@ class ChatRoom(models.Model):
     - guest: 채팅을 건 사람 (DB 컬럼명: guest_id)
     - author_last_read_id: 글 작성자가 마지막으로 읽은 메시지 번호 (없으면 0)
     - guest_last_read_id: 채팅을 건 사람이 마지막으로 읽은 메시지 번호 (없으면 0)
+    - author_cleared_id: 글 작성자가 채팅방을 삭제할 때의 마지막 메시지 번호 (안 지웠으면 0)
+    - guest_cleared_id: 채팅을 건 사람이 채팅방을 삭제할 때의 마지막 메시지 번호 (안 지웠으면 0)
+      삭제한 사람에게는 이 번호까지의 메시지를 보여 주지 않음
     - last_message_at: 마지막 메시지 시각 (아직 메시지가 없으면 NULL, 목록에 나오지 않음)
     - created_at: 생성 시각
     """
@@ -27,6 +30,8 @@ class ChatRoom(models.Model):
     )
     author_last_read_id = models.BigIntegerField(default=0)
     guest_last_read_id = models.BigIntegerField(default=0)
+    author_cleared_id = models.BigIntegerField(default=0)
+    guest_cleared_id = models.BigIntegerField(default=0)
     last_message_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

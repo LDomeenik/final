@@ -7,10 +7,10 @@
     <CommunityHeader :write-link="{ name: 'share-new' }" />
 
     <ul v-if="rows.length > 0" class="list-unstyled card overflow-hidden mb-3">
-      <li v-for="row in rows" :key="row.room_id" class="chat-row">
+      <li v-for="row in rows" :key="row.room_id" class="chat-row d-flex align-items-center">
         <RouterLink
           :to="{ name: 'chat-room', params: { id: row.room_id } }"
-          class="d-flex align-items-center gap-3 p-3 text-body"
+          class="text flex-grow-1 d-flex align-items-center gap-3 p-3 text-body"
         >
           <UserAvatar :user="row.partner" />
           <span class="text flex-grow-1">
@@ -36,6 +36,15 @@
             </span>
           </span>
         </RouterLink>
+        <BaseButton
+          variant="outline"
+          size="sm"
+          class="me-3"
+          :aria-label="`${row.partner.nickname}님과의 채팅방 삭제`"
+          @click="removing = row"
+        >
+          삭제
+        </BaseButton>
       </li>
     </ul>
 
@@ -53,23 +62,46 @@
     <BaseButton v-else-if="hasNext" variant="outline" size="sm" block @click="load">
       더 보기
     </BaseButton>
+
+    <!-- 채팅방 삭제 확인 창 -->
+    <BaseModal
+      :open="removing !== null"
+      title="채팅방을 삭제할까요?"
+      :closable="!saving"
+      @close="removing = null"
+    >
+      내 목록과 지난 대화가 사라지고 되돌릴 수 없어요. 상대에게는 대화가 그대로 남고, 상대가 새
+      메시지를 보내면 다시 나타나요.
+      <template #footer>
+        <BaseButton variant="outline" :disabled="saving" @click="removing = null">취소</BaseButton>
+        <BaseButton variant="danger" :disabled="saving" @click="remove">삭제</BaseButton>
+      </template>
+    </BaseModal>
   </section>
 </template>
 
 <script setup>
 import { ref } from 'vue'
 
-import { fetchChats } from '@/api/chats'
+import { deleteChat, fetchChats } from '@/api/chats'
 import BaseButton from '@/components/common/BaseButton.vue'
+import BaseModal from '@/components/common/BaseModal.vue'
 import CommunityHeader from '@/components/community/CommunityHeader.vue'
 import UserAvatar from '@/components/profile/UserAvatar.vue'
+import { useNotificationStore } from '@/stores/notification'
+import { useToastStore } from '@/stores/toast'
 import { formatDateTime } from '@/utils/format'
+
+const notification = useNotificationStore()
+const toast = useToastStore()
 
 const rows = ref([])
 const nextCursor = ref(undefined)
 const hasNext = ref(false)
 const loading = ref(false)
 const errorMessage = ref('')
+const removing = ref(null) // 삭제하려는 채팅방 (null이면 확인 창 닫힘)
+const saving = ref(false) // 삭제 처리 중
 
 load()
 
@@ -85,6 +117,20 @@ async function load() {
     errorMessage.value = error.message
   } finally {
     loading.value = false
+  }
+}
+
+async function remove() {
+  saving.value = true
+  try {
+    await deleteChat(removing.value.room_id)
+    rows.value.splice(rows.value.indexOf(removing.value), 1)
+    notification.refresh() // 이 방의 안 읽은 알림도 읽음 처리됨
+  } catch (error) {
+    toast.show(error.message, { type: 'warning' })
+  } finally {
+    saving.value = false
+    removing.value = null
   }
 }
 

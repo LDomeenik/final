@@ -23,6 +23,7 @@ from .serializers import (
 from .services import (
     block_partner,
     delete_message,
+    delete_room,
     get_block_status,
     get_closed_reason,
     get_messages,
@@ -42,7 +43,8 @@ from .services import (
 # 최근에 대화한 순 20개씩
 class ChatRoomPagination(ApiCursorPagination):
     page_size = 20
-    ordering = ("-last_message_at", "-room_id")
+    # 메시지 번호는 보낸 순서라 시각이 같아도 순서가 정해짐
+    ordering = ("-last_message_id",)
 
 
 # 채팅방 정보 응답 모양
@@ -93,6 +95,13 @@ def chat_list(request):
     return paginator.get_paginated_response(rows)
 
 
+# 채팅방 삭제 (DELETE /chats/{room_id}/, 내 목록에서만)
+@api_view(["DELETE"])
+def chat_detail(request, room_id):
+    delete_room(request.user, get_my_room(request.user, room_id))
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 # 메시지 목록 (GET, 화면이 3초마다 부름) · 보내기 (POST), /chats/{room_id}/messages/
 @api_view(["GET", "POST"])
 def message_list(request, room_id):
@@ -102,7 +111,7 @@ def message_list(request, room_id):
     if request.method == "GET":
         query = MessageQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
-        messages, has_more = get_messages(room, query.validated_data.get("before"))
+        messages, has_more = get_messages(request.user, room, query.validated_data.get("before"))
         return Response(
             {
                 "room": room_info(request, room),

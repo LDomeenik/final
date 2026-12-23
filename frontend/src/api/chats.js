@@ -20,6 +20,11 @@ export async function fetchChats(cursor) {
   return data
 }
 
+// DELETE /chats/{id}/ -> 204 (내 화면에서만 사라지고, 새 메시지가 오면 그 메시지부터 다시 보임)
+export async function deleteChat(roomId) {
+  await client.delete(`/chats/${roomId}/`)
+}
+
 // GET /chats/{id}/messages/ -> { room, results, has_more } (오래된 순 최대 30개)
 // before: 이 번호보다 앞의 메시지 (없으면 가장 최근 메시지)
 export async function fetchMessages(roomId, before) {
