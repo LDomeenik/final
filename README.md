@@ -104,21 +104,18 @@ flowchart LR
 
 ## 4. 실행 화면
 
-<!-- TODO: 프론트 작업이 끝난 뒤 docs/screenshots/에 캡처를 넣고 표를 이미지로 바꿉니다. 예: ![레시피](docs/screenshots/01-recipes.png) -->
+예시 데이터로 찍은 화면입니다. (2026-12-23)
 
-| 화면 | 주소 | 캡처 |
-| :--- | --- | :---: |
-| 레시피 목록 (첫 화면) | `/recipes` | 추가 예정 |
-| 레시피 상세 | `/recipes/:id` | 추가 예정 |
-| 내 재료 | `/fridge` | 추가 예정 |
-| 캡처 인식 결과 확인 | `/captures/:id` | 추가 예정 |
-| 추천 결과 (자동 / 한 문장 요청) | `/fridge?recommend=1` | 추가 예정 |
-| 요리 완료 | `/recipes/:id/complete` | 추가 예정 |
-| 장보기 | `/fridge/shopping` | 추가 예정 |
-| 피드, 게시글 상세 | `/community` | 추가 예정 |
-| 나눔 게시판, 채팅 | `/community/share` | 추가 예정 |
-| 지역 랭킹, 뱃지 | `/ranking` | 추가 예정 |
-| 마이페이지 | `/mypage` | 추가 예정 |
+| | |
+| :---: | :---: |
+| **레시피 목록 (첫 화면)** `/recipes`<br>![레시피 목록 (첫 화면)](docs/screenshots/01-recipes.jpg) | **레시피 상세** `/recipes/:id`<br>![레시피 상세](docs/screenshots/02-recipe-detail.jpg) |
+| **내 재료** `/fridge`<br>![내 재료](docs/screenshots/03-fridge.jpg) | **캡처 인식 결과 확인** `/captures/:id`<br>![캡처 인식 결과 확인](docs/screenshots/04-capture-review.jpg) |
+| **자동 추천** `/fridge?recommend=1`<br>![자동 추천](docs/screenshots/05-recommend-auto.jpg) | **한 문장 요청 추천** `/fridge?recommend=1`<br>![한 문장 요청 추천](docs/screenshots/06-recommend-query.jpg) |
+| **요리 완료: 다 쓴 재료 고르기** `/recipes/:id/complete`<br>![요리 완료: 다 쓴 재료 고르기](docs/screenshots/07-complete.jpg) | **요리 완료: 점수와 뱃지** `/recipes/:id/complete`<br>![요리 완료: 점수와 뱃지](docs/screenshots/08-complete-result.jpg) |
+| **장보기** `/fridge/shopping`<br>![장보기](docs/screenshots/09-shopping.jpg) | **마이페이지** `/mypage`<br>![마이페이지](docs/screenshots/15-mypage.jpg) |
+| **피드** `/community`<br>![피드](docs/screenshots/10-community.jpg) | **게시글 상세** `/community/posts/:id`<br>![게시글 상세](docs/screenshots/11-post-detail.jpg) |
+| **나눔 게시판** `/community/share`<br>![나눔 게시판](docs/screenshots/12-share.jpg) | **1:1 채팅** `/community/chats/:id`<br>![1:1 채팅](docs/screenshots/13-chat.jpg) |
+| **지역 랭킹, 뱃지** `/ranking`<br>![지역 랭킹, 뱃지](docs/screenshots/14-ranking.jpg) |  |
 
 ---
 
@@ -391,6 +388,8 @@ erDiagram
     users ||--o{ weekly_score : "user_id"
     users ||--o{ user_badge : "user_id"
     badge ||--o{ user_badge : "badge_id"
+    recipe_completion |o--o{ score_event : "completion_id"
+    recipe_completion |o--o{ user_badge : "completion_id"
     score_rule {
         bigint rule_id PK
         varchar code UK
@@ -405,6 +404,7 @@ erDiagram
         bigint rule_id FK
         bigint item_id FK
         bigint inventory_event_id FK
+        bigint completion_id FK
         date week_start
         date effective_date
         int delta
@@ -434,6 +434,7 @@ erDiagram
         bigint user_badge_id PK
         bigint user_id FK
         bigint badge_id FK
+        bigint completion_id FK
         date week_start
         timestamptz earned_at
     }
@@ -845,7 +846,7 @@ fix(INV-06): 시각이 같은 재고 이벤트의 순서 고정
 
 ### 원칙이 지켜졌는지 점검
 
-- **커밋 형식**: 병합 커밋을 뺀 284개 중 281개가 원칙을 지켰습니다. 나머지는 초기 설정 때의 2개와 `pref`로 잘못 적은 1개입니다. (2026-12-23, `develop` 기준)
+- **커밋 형식**: 병합 커밋을 뺀 289개 중 286개가 원칙을 지켰습니다. 나머지는 초기 설정 때의 2개와 `pref`로 잘못 적은 1개입니다. (2026-12-23, `develop` 기준)
 - **브랜치 정리**: 한 번 쓰는 브랜치는 병합 뒤 지우기로 했는데, 기능별로 나눈 `dev/dang-*`가 아직 남아 있습니다.
 
 ### 겪은 문제와 원인
